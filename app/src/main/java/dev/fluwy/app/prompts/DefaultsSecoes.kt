@@ -33,14 +33,14 @@ Skills do time:
             group = "Seções",
             title = "create_section · nenhuma skill válida",
             description = "Erro quando skills_json não traz nenhuma skill instalada e ativa.",
-            default = """ERRO: nenhuma skill válida em skills_json. Use nomes exatos de skills ativas: {{available}}.""",
+            default = """ERRO: nenhuma skill válida em skills_json. Use nomes exatos de skills ativas: {{available}}. Se a seção precisa de uma skill que não existe, ofereça ao usuário criá-la com o skill-creator (ferramenta skill_create) e crie a seção depois que ela estiver instalada.""",
         ),
         PromptDef(
             id = "section.created",
             group = "Seções",
             title = "create_section · seção criada",
             description = "Resultado de create_section enquanto o card de autorização aguarda o usuário.",
-            default = """Seção "{{title}}" criada com {{members}} skill(s) + coordenador. O card de autorização está na tela: o usuário escolhe as permissões e toca em Ativar. Ao ativar, a primeira skill começa a trabalhar na hora. Responda em 1-2 frases o que foi criado e aguarde; não delegue nada daqui.""",
+            default = """Seção "{{title}}" criada com {{members}} skill(s) + coordenador. O card de autorização está na tela: o usuário escolhe as permissões e toca em Ativar. Ao ativar, a primeira skill começa a trabalhar na hora. Responda em 1-2 frases o que foi criado e aguarde; não delegue nada daqui.{{#missing}} Skills pedidas que não existem: {{missing_list}}. Ofereça ao usuário criá-las com o skill-creator (skill_create) e adicioná-las à seção depois.{{/missing}}""",
         ),
     )
 }

@@ -10,6 +10,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -38,13 +42,15 @@ fun codePalette(): CodePalette {
     else CodePalette(Color(0xFF8A3FD1), Color(0xFF2E7D32), Color(0xFF8A8F98), Color(0xFFD35400), Color(0xFF1F5FD1), Color(0xFFB26A00), Color(0xFF00838F), c.ink3)
 }
 
-/** Aplica os trechos do [SyntaxHighlighter] como estilos; o texto não muda, então o mapeamento é identidade. */
-class CodeVisualTransformation(private val lang: SyntaxHighlighter.Lang, private val p: CodePalette) : VisualTransformation {
+/** Aplica os trechos já calculados ([tokens] de [source]) como estilos; o texto não muda, então o mapeamento é identidade. */
+class CodeVisualTransformation(private val source: String, private val tokens: List<SyntaxHighlighter.Token>, private val p: CodePalette) : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {
         val raw = text.text
-        if (lang == SyntaxHighlighter.Lang.PLAIN || raw.length > MAX_HIGHLIGHT) return TransformedText(text, OffsetMapping.Identity)
+        if (tokens.isEmpty()) return TransformedText(text, OffsetMapping.Identity)
+        // Texto mudou e o realce novo ainda não chegou: reaproveita os trechos fora da região editada.
+        val use = if (raw == source) tokens else IncrementalHighlight.reuse(source, tokens, raw)
         val b = AnnotatedString.Builder(raw)
-        SyntaxHighlighter.tokenize(raw, lang).forEach { t ->
+        use.forEach { t ->
             val s = t.start.coerceIn(0, raw.length); val e = t.end.coerceIn(s, raw.length)
             if (e > s) b.addStyle(style(t.kind), s, e)
         }
@@ -62,10 +68,8 @@ class CodeVisualTransformation(private val lang: SyntaxHighlighter.Lang, private
         SyntaxHighlighter.Kind.PUNCT -> SpanStyle(color = p.punct)
     }
 
-    override fun equals(other: Any?) = other is CodeVisualTransformation && other.lang == lang && other.p == p
-    override fun hashCode() = lang.hashCode() * 31 + p.hashCode()
-
-    companion object { const val MAX_HIGHLIGHT = 200_000 }
+    override fun equals(other: Any?) = other is CodeVisualTransformation && other.source === source && other.tokens === tokens && other.p == p
+    override fun hashCode() = System.identityHashCode(tokens) * 31 + p.hashCode()
 }
 
 /** Editor de código: números de linha, realce e rolagem nos dois eixos (sem quebra de linha). */
@@ -74,7 +78,14 @@ fun CodeEditor(text: String, onChange: (String) -> Unit, fileName: String, modif
     val c = Fluwy.c
     val palette = codePalette()
     val lang = remember(fileName) { SyntaxHighlighter.langFor(fileName) }
-    val transformation = remember(lang, palette) { CodeVisualTransformation(lang, palette) }
+    // Tokenização em segundo plano com debounce (arquivos grandes); a transformação usa o último resultado.
+    var hl by remember(lang) { mutableStateOf("" to emptyList<SyntaxHighlighter.Token>()) }
+    LaunchedEffect(text, lang) {
+        if (lang == SyntaxHighlighter.Lang.PLAIN || text.length > IncrementalHighlight.MAX_CHARS) { hl = text to emptyList(); return@LaunchedEffect }
+        kotlinx.coroutines.delay(IncrementalHighlight.debounceMs(text.length))
+        hl = text to kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { SyntaxHighlighter.tokenize(text, lang) }
+    }
+    val transformation = remember(hl, palette) { CodeVisualTransformation(hl.first, hl.second, palette) }
     val style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 19.sp, color = c.ink)
     val lines = remember(text) { text.count { it == '\n' } + 1 }
     Row(modifier.background(c.surface).verticalScroll(rememberScrollState())) {

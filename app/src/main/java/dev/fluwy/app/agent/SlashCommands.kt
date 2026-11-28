@@ -19,6 +19,7 @@ object SlashCommands {
         Cmd("/clear", "Reinicia a sessão do zero (contexto e workspace)", Group.CONTEXTO),
         Cmd("/usage", "Uso de tokens e contexto", Group.CONTEXTO),
         Cmd("/skill", "Usar uma skill nesta mensagem", Group.AGENTES, "<skill>"),
+        Cmd("/skill-creator", "Cria, testa e instala uma skill nova com IA", Group.AGENTES, "<descrição>"),
         Cmd("/skills", "Abre as skills", Group.ABRIR),
         Cmd("/agente", "Abre as configurações do agente", Group.ABRIR),
         Cmd("/connectors", "Abre os conectores", Group.ABRIR),

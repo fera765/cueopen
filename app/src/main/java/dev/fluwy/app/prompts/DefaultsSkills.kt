@@ -1,6 +1,6 @@
 package dev.fluwy.app.prompts
 
-// Textos que o motor de skills envia ao modelo (resultado de skill_load e erros).
+// Textos que o motor de skills envia ao modelo (resultado de skill_load, erros e o skill-creator).
 internal object DefaultsSkills {
     val all = listOf(
         PromptDef(
@@ -25,5 +25,5 @@ Siga as instruções abaixo. Arquivos complementares: leia com file_read (ou cat
             description = "Quando o nome pedido não existe ou está desativado.",
             default = """ERRO: não há skill ativa chamada "{{name}}". Skills ativas: {{available}}. Use exatamente um destes nomes, ou siga sem skill.""",
         ),
-    )
+    ) + DefaultsSkillCreator.all
 }

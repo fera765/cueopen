@@ -337,6 +337,12 @@ internal suspend fun AgentRunner.runTool(
             return ToolResult(if (sk != null) dev.fluwy.app.prompts.Prompts.render("skills.load", dev.fluwy.app.skills.SkillLoader.vars(sk))
                 else dev.fluwy.app.prompts.Prompts.render("skills.not_found", mapOf("name" to s("name"), "available" to repo.enabled().joinToString { it.name }.ifBlank { "nenhuma" })))
         }
+        "skill_create" -> {
+            val req = s("description").trim()
+            if (req.isBlank()) return ToolResult("ERRO: informe description.")
+            val ok = dev.fluwy.app.skills.creator.SkillCreatorRunner.start(sessionId, req)
+            return ToolResult(dev.fluwy.app.prompts.Prompts.render(if (ok) "skill_creator.started" else "skill_creator.busy"))
+        }
         "ask_user" -> {
             if (autoSectionSession(sessionId)) return ToolResult("MODO AUTÔNOMO: o usuário não vai responder. Decida você mesmo a melhor opção com os dados que tem, registre a escolha em 1 frase e continue o trabalho agora.")
             store.addItem(sessionId, ChatItem.Assistant(text = s("question"), final = true))

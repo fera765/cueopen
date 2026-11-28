@@ -142,6 +142,15 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
         }
     }
 
+    // Links fluwy://skill/<nome> (resultado do skill-creator) abrem a skill na tela Skills.
+    val baseUri = androidx.compose.ui.platform.LocalUriHandler.current
+    val chatUri = remember(baseUri) { object : androidx.compose.ui.platform.UriHandler {
+        override fun openUri(uri: String) {
+            val p = dev.fluwy.app.skills.creator.SkillCreatorRunner.LINK_PREFIX
+            if (uri.startsWith(p)) nav.navigate("skill/" + uri.removePrefix(p)) else baseUri.openUri(uri)
+        }
+    } }
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides chatUri) {
     Scaffold(containerColor = c.bg, topBar = {
         TopAppBar(
             colors = TopAppBarDefaults.topAppBarColors(containerColor = c.bg),
@@ -286,6 +295,18 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
                 replyAuthor = agent?.name ?: "Fluwy Bot",
                 onClearReply = { replyingTo = null },
                 onSend = { rawText, files ->
+                    // @skill-creator / /skill-creator: fluxo de criação de skill com avaliação (SkillCreatorRunner).
+                    dev.fluwy.app.skills.creator.SkillCreatorRunner.parseCommand(rawText)?.let { req ->
+                        draft = ""
+                        app.store.addItem(sessionId, ChatItem.User(text = rawText.trim()))
+                        val msg = when {
+                            req.isBlank() -> "Diga o que a skill deve fazer, ex.: `@skill-creator roteiros curtos de vídeo para Reels`."
+                            !dev.fluwy.app.skills.creator.SkillCreatorRunner.start(sessionId, req) -> "Já há um skill-creator em andamento neste chat."
+                            else -> null
+                        }
+                        msg?.let { app.store.addItem(sessionId, ChatItem.Assistant(text = it, final = false)) }
+                        return@Composer
+                    }
                     // /skill Nome … vira a menção "@Nome …" que o agente já entende.
                     val text = dev.fluwy.app.agent.SlashCommands.resolveArgCommand(rawText, app.skills.enabled().map { it.name }) ?: rawText
                     val tt = text.trim()
@@ -365,6 +386,7 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
             )
           }
         }
+    }
     }
     if (connectorsDialog) {
         AlertDialog(

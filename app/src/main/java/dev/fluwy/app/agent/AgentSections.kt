@@ -128,6 +128,7 @@ internal fun AgentRunner.createSection(
     val library = dev.fluwy.app.FluwyApp.instance.skills
     val wanted = SectionSkills.parse(skillsJson)
     val skills = wanted.mapNotNull { library.find(it)?.takeIf { sk -> sk.enabled && sk.valid }?.name }.distinct().take(12)
+    val missing = wanted.filter { library.find(it) == null }.distinct().take(6)
     if (skills.isEmpty()) return ToolResult(dev.fluwy.app.prompts.Prompts.render("section.no_skills",
         mapOf<String, Any?>("available" to library.enabled().joinToString(", ") { it.name }.take(1_500))))
     val sectionId = newId()
@@ -147,7 +148,8 @@ internal fun AgentRunner.createSection(
     val caps = (capsCsv.split(',').map { it.trim() } + (if (scheduleMinutes > 0) listOf(dev.fluwy.app.device.DeviceCapPolicy.BACKGROUND) else emptyList())).filter { it in allowedCaps }.distinct()
     store.addItem(sessionId, ChatItem.SectionSetup(sectionId = sectionId, sectionName = title,
         agentNames = listOf("Coordenador") + skills, suggestedCaps = caps, suggestWallet = suggestWallet, suggestAuto = autonomous || scheduleMinutes > 0))
-    return ToolResult(dev.fluwy.app.prompts.Prompts.render("section.created", mapOf<String, Any?>("title" to title, "members" to skills.size)), SessionStatus.WAITING_USER)
+    return ToolResult(dev.fluwy.app.prompts.Prompts.render("section.created", mapOf<String, Any?>("title" to title, "members" to skills.size, "missing_list" to missing.joinToString(", ")),
+        mapOf("missing" to missing.isNotEmpty())), SessionStatus.WAITING_USER)
 }
 
 /**

@@ -82,4 +82,42 @@ class SkillRepository(val root: File, private val stateFile: File) {
     @Synchronized
     fun createFromEditor(skillMd: String): SkillDraft.Result =
         SkillDraft.create(root, skillMd) { n -> find(n) != null }.also { refresh() }
+
+    /**
+     * Instala uma skill gerada pelo skill-creator. Nome repetido ganha sufixo (-2, -3…) e o frontmatter é ajustado.
+     * [enabled] = false guarda como rascunho desativado. Devolve o nome final, ou null se a pasta não pôde ser gravada.
+     */
+    @Synchronized
+    fun installGenerated(files: Map<String, String>, enabled: Boolean): String? {
+        val md = files["SKILL.md"] ?: return null
+        val base = SkillFrontmatter.parse(md).name.takeIf { SkillFrontmatter.isValidName(it) } ?: return null
+        val name = uniqueName(base)
+        val fixed = if (name == base) md else md.replaceFirst(Regex("(?m)^name:[ \\t]*.*$"), "name: $name")
+        val tmp = File(root, ".gen-${System.nanoTime()}")
+        try {
+            tmp.mkdirs()
+            (files + ("SKILL.md" to fixed)).forEach { (p, c) ->
+                val f = File(tmp, p)
+                if (!f.canonicalPath.startsWith(tmp.canonicalPath + File.separator)) return null
+                f.parentFile?.mkdirs(); f.writeText(c)
+            }
+            if (!tmp.renameTo(File(root, name))) return null
+        } finally { if (tmp.exists()) tmp.deleteRecursively() }
+        val st = state()
+        saveState(st.copy(disabled = if (enabled) st.disabled - name else st.disabled + name))
+        refresh()
+        return name
+    }
+
+    fun uniqueName(base: String): String {
+        fun taken(n: String) = find(n) != null || File(root, n).exists()
+        if (!taken(base)) return base
+        var i = 2
+        while (true) {
+            val suffix = "-$i"
+            val n = base.take(SkillFrontmatter.NAME_MAX - suffix.length).trimEnd('-') + suffix
+            if (!taken(n)) return n
+            i++
+        }
+    }
 }

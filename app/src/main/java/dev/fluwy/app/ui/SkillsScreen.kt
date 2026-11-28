@@ -20,6 +20,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.navigation.NavController
 import dev.fluwy.app.FluwyApp
 import dev.fluwy.app.skills.SkillZipImporter
@@ -38,6 +39,7 @@ fun SkillsScreen(nav: NavController) {
     val scope = rememberCoroutineScope()
     var report by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf<String?>(null) }
+    var aiDialog by remember { mutableStateOf(false) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             report = withContext(Dispatchers.IO) {
@@ -64,6 +66,8 @@ fun SkillsScreen(nav: NavController) {
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SmallFloatingActionButton(onClick = { pick.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) },
                     containerColor = c.surface2, contentColor = c.ink) { Icon(Icons.Rounded.FileUpload, "Importar .zip") }
+                ExtendedFloatingActionButton(onClick = { aiDialog = true }, containerColor = c.surface2, contentColor = c.ink, shape = CircleShape,
+                    icon = { Icon(Icons.Rounded.AutoAwesome, null) }, text = { Text("Criar com IA") })
                 ExtendedFloatingActionButton(onClick = { nav.navigate("skillnew") },
                     containerColor = c.ink, contentColor = c.bg, shape = CircleShape,
                     icon = { Icon(Icons.Rounded.Add, null) }, text = { Text("Nova skill") })
@@ -103,6 +107,15 @@ fun SkillsScreen(nav: NavController) {
             confirmButton = { TextButton(onClick = { repo.delete(name); confirmDelete = null }) { Text("Apagar", color = c.err) } },
             dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancelar") } },
         )
+    }
+    if (aiDialog) SkillCreatorDialog(onDismiss = { aiDialog = false }) { req ->
+        aiDialog = false
+        val app = FluwyApp.instance
+        val sess = dev.fluwy.app.data.Session(title = "Skill: " + req.take(40))
+        app.store.upsertSession(sess)
+        app.store.addItem(sess.id, dev.fluwy.app.data.ChatItem.User(text = "@skill-creator $req"))
+        dev.fluwy.app.skills.creator.SkillCreatorRunner.start(sess.id, req)
+        nav.navigate("chat/${android.net.Uri.encode(sess.id)}")
     }
     report?.let { r ->
         AlertDialog(onDismissRequest = { report = null }, title = { Text("Importar skill") }, text = { Text(r) },

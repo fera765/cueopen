@@ -411,6 +411,10 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
             "Depois, leia referências (conhecimento/*.md) com file_read só quando o SKILL.md pedir e rode scripts/ pelo terminal com o caminho completo. " +
             "Não use para listar skills (a lista já está no prompt) nem para skills fora da lista.",
         buildJsonObject { put("name", str("Nome exato da skill, como aparece na lista (ex.: escritor-de-newsletter)")) }, listOf("name")))
+    add(tool("skill_create",
+        "Abre o skill-creator: planeja, gera, testa em contexto separado (10 casos + casos de não acionamento) e instala uma skill nova; o progresso aparece no chat. " +
+            "Use quando o usuário pedir uma skill nova (\"@skill-creator …\") ou quando uma tarefa/seção precisar de uma skill que não existe, depois de confirmar com o usuário. Não use para skills que já estão na lista.",
+        buildJsonObject { put("description", str("O que a skill deve fazer e quando usar, com detalhes do pedido do usuário")) }, listOf("description")))
     if (builder) add(tool("connector_spec", "Devolve a especificação YAML completa do UI Connector SDK (campos, tipos, limites e guardrails), sem presets. Chame antes de escrever uma definição.", buildJsonObject {}))
     if (builder) add(tool("connector_validate", "Valida o parsing e a estrutura de uma definição YAML de UI Connector. Não executa o conector nem os guardrails estáticos do dry-run. Devolve OK ou erros acionáveis, com caminho e motivo.", buildJsonObject {
         put("yaml", str("Definição YAML completa do conector"))

@@ -46,8 +46,11 @@ fun composerSuggestions(text: String, token: String, skills: List<dev.fluwy.app.
             ComposerSuggestion(c.name + (c.arg?.let { " $it" } ?: ""), c.description, SlashCommands.insertText(c), Icons.Rounded.Terminal, replaceAll = true, header = header)
         }
     }
+    // "@skill-creator": comando de criação de skill (ver SkillCreatorRunner).
+    val creator = if (token.startsWith("@") && token.length > 1 && "skill-creator".startsWith(token.drop(1), true))
+        listOf(ComposerSuggestion("@skill-creator", "Cria, testa e instala uma skill nova", "@skill-creator ", Icons.Rounded.AutoAwesome, replaceAll = true)) else emptyList()
     val names: (String) -> String = { slug -> runCatching { dev.fluwy.app.browser.WebApiHub.find(FluwyApp.instance, slug)?.name }.getOrNull() ?: "" }
-    return MentionSuggest.suggest(token, targets, targets, names).map {
+    return creator + MentionSuggest.suggest(token, targets, targets, names).map {
         ComposerSuggestion(it.label, it.description, it.insert, if (it.kind == Mentions.Kind.WEBAPI) Icons.Rounded.Api else Icons.Rounded.Cable)
     }
 }

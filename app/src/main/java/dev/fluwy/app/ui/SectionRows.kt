@@ -181,6 +181,7 @@ internal fun AddSkillToSectionDialog(sec: dev.fluwy.app.data.Section, onDone: ()
     val app = FluwyApp.instance
     var query by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf<String?>(null) }
+    var aiDialog by remember { mutableStateOf(false) }
     val all by app.skills.skills.collectAsState()
     val shown = remember(all, sec, query) {
         all.filter { it.enabled && it.valid && dev.fluwy.app.data.GeneralAgent.memberId(it.name) !in sec.agentIds }
@@ -202,8 +203,14 @@ internal fun AddSkillToSectionDialog(sec: dev.fluwy.app.data.Section, onDone: ()
                 }
             }
         },
-        confirmButton = {},
+        // Skill que não existe: o skill-creator cria no chat da seção e, se passar nos testes, ela entra no time.
+        confirmButton = { TextButton({ aiDialog = true }) { Text("Criar com IA") } },
         dismissButton = { TextButton(onDone) { Text("Fechar") } })
+    if (aiDialog) SkillCreatorDialog(initial = query, onDismiss = { aiDialog = false }) { req ->
+        aiDialog = false
+        val started = dev.fluwy.app.skills.creator.SkillCreatorRunner.start(sec.sessionId, req) { name -> app.agent.addSkillToSection(sec.id, name) }
+        notice = if (started) "Criando a skill no chat da seção; ao passar nos testes ela entra no time." else "Já há um skill-creator em andamento nesta seção."
+    }
 }
 
 @Composable
