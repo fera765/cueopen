@@ -35,10 +35,8 @@ internal suspend fun nodeAgent(c: WfCall): NodeResult {
     return kotlin.run {
                 val prompt = r("prompt").trim()
                 if (prompt.isBlank()) return NodeResult(error = "Instrução vazia.")
-                val agentName = r("agent").trim()
-                val agent = app.store.state.value.agents.firstOrNull { agentName.isNotBlank() && it.name.equals(agentName, true) }
-                if (agentName.isNotBlank() && agent == null) return NodeResult(error = "Agente \"$agentName\" não existe.")
-                val session = Session(title = "[Workflow] ${w.name} · ${WfLogic.label(node)}", agentId = agent?.id)
+                // Agente geral único: o campo "agent" antigo é ignorado (a tarefa roda com o agente geral).
+                val session = Session(title = "[Workflow] ${w.name} · ${WfLogic.label(node)}", agentId = null)
                 app.store.upsertSession(session)
                 val timeoutMin = (r("timeout").toIntOrNull() ?: 15).coerceIn(1, 120)
                 val msg = "[Fluxo automático \"${w.name}\" — ninguém está acompanhando agora; execute e responda com o resultado final, sem perguntas. " +

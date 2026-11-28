@@ -142,6 +142,15 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
         }
     }
 
+    // Links fluwy://skill/<nome> (resultado do skill-creator) abrem a skill na tela Skills.
+    val baseUri = androidx.compose.ui.platform.LocalUriHandler.current
+    val chatUri = remember(baseUri) { object : androidx.compose.ui.platform.UriHandler {
+        override fun openUri(uri: String) {
+            val p = dev.fluwy.app.skills.creator.SkillCreatorRunner.LINK_PREFIX
+            if (uri.startsWith(p)) nav.navigate("skill/" + uri.removePrefix(p)) else baseUri.openUri(uri)
+        }
+    } }
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides chatUri) {
     Scaffold(containerColor = c.bg, topBar = {
         TopAppBar(
             colors = TopAppBarDefaults.topAppBarColors(containerColor = c.bg),
@@ -286,29 +295,24 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
                 replyAuthor = agent?.name ?: "Fluwy Bot",
                 onClearReply = { replyingTo = null },
                 onSend = { rawText, files ->
-                    // /skill Nome … e /agent Nome … viram a menção "@Nome …" que o agente já entende.
-                    val st0 = app.store.state.value
-                    val text = dev.fluwy.app.agent.SlashCommands.resolveArgCommand(rawText, st0.skills.filter { it.enabled }.map { it.name }, st0.agents.map { it.name }) ?: rawText
-                    val tt = text.trim()
-                    if (tt.startsWith("/skill ", true) || tt.equals("/skill", true) || tt.startsWith("/agent ", true) || tt.equals("/agent", true)) {
+                    // @skill-creator / /skill-creator: fluxo de criação de skill com avaliação (SkillCreatorRunner).
+                    dev.fluwy.app.skills.creator.SkillCreatorRunner.parseCommand(rawText)?.let { req ->
                         draft = ""
-                        app.store.addItem(sessionId, ChatItem.Assistant(text = "Não encontrei esse nome. Digite `/skill ` ou `/agent ` e escolha na lista.", final = false))
+                        app.store.addItem(sessionId, ChatItem.User(text = rawText.trim()))
+                        val msg = when {
+                            req.isBlank() -> "Diga o que a skill deve fazer, ex.: `@skill-creator roteiros curtos de vídeo para Reels`."
+                            !dev.fluwy.app.skills.creator.SkillCreatorRunner.start(sessionId, req) -> "Já há um skill-creator em andamento neste chat."
+                            else -> null
+                        }
+                        msg?.let { app.store.addItem(sessionId, ChatItem.Assistant(text = it, final = false)) }
                         return@Composer
                     }
-                    if (tt.startsWith("/create-agent", true) || tt.startsWith("@create-agent", true)) {
-                        val desc = tt.drop("/create-agent".length).trim()
+                    // /skill Nome … vira a menção "@Nome …" que o agente já entende.
+                    val text = dev.fluwy.app.agent.SlashCommands.resolveArgCommand(rawText, app.skills.enabled().map { it.name }) ?: rawText
+                    val tt = text.trim()
+                    if (tt.startsWith("/skill ", true) || tt.equals("/skill", true)) {
                         draft = ""
-                        if (desc.isBlank()) app.store.addItem(sessionId, ChatItem.Assistant(text = "Descreva o agente após /create-agent. Ex.: `/create-agent um analista de ações que todo dia de manhã resume o mercado`", final = false))
-                        else {
-                            app.store.addItem(sessionId, ChatItem.Assistant(text = "Criando agente…", final = false))
-                            cmdScope.launch {
-                                val a = runCatching { app.agent.createAgentFromPrompt(desc, conversationId = sessionId) }.getOrNull()
-                                val okMsg = "✅ Agente **" + a?.name + "** criado e salvo em Agents" + (if (a?.autonomous == true) " · autônomo a cada ${a.heartbeatMinutes} min" else "") + ".\n\n" + (a?.instructions ?: "")
-                                app.store.addItem(sessionId, if (a != null)
-                                    ChatItem.Assistant(text = okMsg, final = true)
-                                    else ChatItem.Assistant(text = "Não consegui gerar o agente. Tente descrever de outro jeito.", final = true))
-                            }
-                        }
+                        app.store.addItem(sessionId, ChatItem.Assistant(text = "Não encontrei essa skill. Digite `/skill ` e escolha na lista.", final = false))
                         return@Composer
                     }
                     val cmd = text.trim().lowercase()
@@ -343,7 +347,7 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
                             "/memory" -> nav.navigate("memory")
                             "/skills" -> nav.navigate("skills")
                             "/connectors" -> nav.navigate("connectors")
-                            "/agents" -> nav.navigate("agents")
+                            "/agente" -> nav.navigate("settings/agent")
                             "/new" -> nav.navigate("home") { launchSingleTop = true }
                             else -> app.store.addItem(sessionId, ChatItem.Assistant(text =
                                 (if (cmd == "/help") "" else "Comando desconhecido: `$cmd`.\n\n") + dev.fluwy.app.agent.SlashCommands.helpMarkdown(), final = false))
@@ -382,6 +386,7 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
             )
           }
         }
+    }
     }
     if (connectorsDialog) {
         AlertDialog(

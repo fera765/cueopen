@@ -12,7 +12,6 @@ import dev.fluwy.app.data.SectionTask
 import dev.fluwy.app.data.TaskStatus
 import dev.fluwy.app.data.newId
 import dev.fluwy.app.data.SessionStatus
-import dev.fluwy.app.data.Skill
 import dev.fluwy.app.data.StepStatus
 import dev.fluwy.app.data.Store
 import dev.fluwy.app.files.AtomicTextFile
@@ -156,30 +155,32 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
     // O coordenador só coordena: o trabalho (browser, terminal, Android) é dos agentes do time.
     val agent = if (sectionHere != null && agentIn?.id == sectionHere.coordinatorAgentId)
         agentIn.copy(useTerminal = false, useBrowser = false, deviceCaps = emptyList(), uiConnectorIds = emptyList())
+    else if (sectionHere != null && agentIn != null)
+        agentIn.copy(useBrowser = agentIn.useBrowser && sectionHere.useBrowser, useTerminal = agentIn.useTerminal && sectionHere.useTerminal)
     else agentIn
     if (allowMultiAgent && sectionId == null) add(tool("create_section",
-        "Cria uma seção na sidebar: um time de Agents com um coordenador e um chat próprio. Use apenas quando o usuário pedir explicitamente uma seção, time ou equipe de agentes. " +
-            "Cada agente recebe nome, descrição e regras fixas exatamente como o usuário pediu. Depois de criar, o app mostra um card de autorização para o usuário escolher as permissões; aguarde ele ativar antes de qualquer outra ação. " +
-            "REUTILIZE a biblioteca: se um agente necessário já existe, coloque no agents_json só {\"existing\": \"<nome exato>\"} (ele entra na seção sem duplicar); crie novo só o que não existir." +
-            store.state.value.agents.filterNot { it.name.startsWith("Coordenador ·") }.take(80).joinToString("", prefix = " Biblioteca atual:") { "\n- ${it.name}: ${it.mission.take(60)}" },
+        "Cria uma seção na sidebar: um time com coordenador e chat próprio, formado por SKILLS. Use apenas quando o usuário pedir explicitamente uma seção, time ou equipe. " +
+            "Cada membro é o agente geral trabalhando num chat próprio com uma skill carregada; escolha as skills instaladas que cobrem o pedido (nomes exatos). " +
+            "Depois de criar, o app mostra um card de autorização para o usuário escolher as permissões; aguarde ele ativar antes de qualquer outra ação." +
+            dev.fluwy.app.FluwyApp.instance.skills.enabled().take(80).joinToString("", prefix = " Skills disponíveis:") { "\n- ${it.name}: ${it.description.take(80)}" },
         buildJsonObject {
             put("name", str("Nome da seção, como o usuário pediu (ex.: Direct Response)"))
             put("description", str("Objetivo da seção em 1-2 frases"))
             put("coordinator_instructions", str("Como o coordenador deve agir (dividir tarefas, cobrar prazos, formato do relatório, idioma), nas palavras do usuário"))
-            put("agents_json", str("JSON array: [{\"name\":\"Radar\",\"role\":\"minerador\",\"description\":\"o que faz\",\"rules\":\"regras fixas\",\"needs_browser\":true,\"needs_terminal\":false}]"))
+            put("skills_json", str("JSON array com os nomes exatos das skills do time (1 a 12), ex.: [\"pesquisa-de-mercado\", \"roteirista\"]"))
             put("first_task", str("Primeira tarefa executável, que o time começa no instante em que a seção é ativada — normalmente o pedido do usuário escrito como ação concreta. Não use \"aguardar o usuário\" nem \"esperar instruções\": se faltar algum detalhe, a primeira tarefa é o primeiro agente iniciar o levantamento ou a pesquisa com o que já se sabe."))
             put("suggested_android_caps", str("Permissões Android a sugerir no card, separadas por vírgula, entre: background, notif_post, notif_read, accessibility, screen (opcional)"))
             put("suggest_wallet", bool("true se o time precisa da carteira"))
             put("autonomous", bool("true quando o usuário pedir que a seção funcione de forma autônoma, sozinha, sem intervenção ou 100% automática"))
             put("schedule_minutes", int("Repetição pedida pelo usuário, em minutos: 60 = a cada hora, 1440 = uma vez por dia, 10080 = semanal; 0 = roda uma única vez. O próprio app faz o agendamento na ativação, então não use set_schedule para isso."))
-        }, listOf("name", "agents_json")))
+        }, listOf("name", "skills_json")))
     if (allowMultiAgent && sectionHere != null && agent?.id == sectionHere.coordinatorAgentId) {
         add(tool("team_delegate",
-            "Passa uma tarefa a um Agent do seu time, pelo nome. Ele começa na hora, no próprio chat, com as próprias regras e permissões, e o usuário vê a pílula dele trabalhando. " +
+            "Passa uma tarefa a um membro do time, pelo nome da skill. O agente geral começa na hora, num chat próprio, com essa skill carregada, e o usuário vê a pílula dele trabalhando. " +
                 "A chamada não bloqueia: você pode acionar vários agentes em paralelo, e recebe um [Relatório automático] quando cada um terminar. " +
                 "Escreva a tarefa de forma específica: objetivo, entregável, prazo e critério de pronto. Use wait=true apenas se precisar do resultado antes de seguir.",
             buildJsonObject {
-                put("agent", str("Nome exato do Agent do time"))
+                put("agent", str("Nome exato da skill do time"))
                 put("task", str("Tarefa completa e autossuficiente (objetivo e critério de pronto): o agente não vê a sua conversa, só este texto"))
                 put("output_format", str("Formato da entrega (ex.: tabela em resultados.md com colunas X/Y; lista de 10 links com nota)"))
                 put("tools_hint", str("Ferramentas/fontes a usar (ex.: web_search + web_fetch em sites oficiais)"))
@@ -188,11 +189,11 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
                 put("timeout_minutes", int("Com wait=true, a espera máxima em minutos (1-30; padrão 15)"))
             }, listOf("agent", "task")))
         add(tool("team_plan",
-            "Registra o plano da seção: etapas, agente responsável e dependências. O app salva o plano (ele sobrevive ao fechamento do app), inicia na hora as etapas sem dependência " +
+            "Registra o plano da seção: etapas, skill responsável e dependências. O app salva o plano (ele sobrevive ao fechamento do app), inicia na hora as etapas sem dependência " +
                 "e, a cada etapa que você aprova com team_review, inicia sozinho as seguintes, passando as entregas anteriores como insumo. Use no começo de todo pedido com mais de uma etapa.",
             buildJsonObject {
                 put("goal", str("Objetivo final do usuário em uma frase"))
-                put("tasks_json", str("Array JSON: [{\"id\":\"T1\",\"agent\":\"Pesquisador\",\"task\":\"tarefa completa, com entregável e critério de pronto\",\"depends_on\":[]}, {\"id\":\"T2\",\"agent\":\"Separador\",\"task\":\"...\",\"depends_on\":[\"T1\"]}]. Etapas sem dependência entre si rodam em paralelo."))
+                put("tasks_json", str("Array JSON: [{\"id\":\"T1\",\"agent\":\"pesquisa-de-mercado\",\"task\":\"tarefa completa, com entregável e critério de pronto\",\"depends_on\":[]}, {\"id\":\"T2\",\"agent\":\"roteirista\",\"task\":\"...\",\"depends_on\":[\"T1\"]}]. Etapas sem dependência entre si rodam em paralelo."))
             }, listOf("goal", "tasks_json")))
         add(tool("team_review",
             "Valida a entrega de uma etapa do plano. approve = aprovada (as etapas dependentes começam sozinhas); redo = refazer com o ajuste descrito em note (máx. 3 tentativas); block = depende do usuário; cancel = a etapa deixou de ser necessária.",
@@ -205,16 +206,16 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
             buildJsonObject { put("summary", str("Relatório final consolidado: entregáveis, arquivos, números")) }, listOf("summary")))
         add(tool("team_reassign",
             "Passa uma etapa do plano para outro agente do time e a reinicia do zero com ele. Se o agente atual estiver trabalhando nela, ele é parado. Use quando o agente travou, não tem a capacidade necessária (ex.: sem browser) ou outro faria melhor. Etapas já aprovadas não podem ser reatribuídas.",
-            buildJsonObject { put("task_id", str("Id da etapa (ex.: T2)")); put("agent", str("Nome do agente que assume a etapa")); put("note", str("Opcional: orientação para o novo responsável (o que mudar em relação à tentativa anterior)")) },
+            buildJsonObject { put("task_id", str("Id da etapa (ex.: T2)")); put("agent", str("Nome da skill que assume a etapa")); put("note", str("Opcional: orientação para o novo responsável (o que mudar em relação à tentativa anterior)")) },
             listOf("task_id", "agent")))
-        add(tool("team_status", "Mostra o estado de cada Agent do time (trabalhando, aguardando o usuário, concluído) e a última resposta de cada um.", buildJsonObject {}))
+        add(tool("team_status", "Mostra o estado de cada membro (skill) do time (trabalhando, aguardando o usuário, concluído) e a última resposta de cada um.", buildJsonObject {}))
         add(tool("team_message",
             "Envia agora uma orientação ou correção a um agente do time; ele a recebe no próximo passo, sem interromper o trabalho. Use quando um checkpoint mostrar desvio, travamento ou falta de insumo.",
-            buildJsonObject { put("agent", str("Nome do agente")); put("message", str("Orientação objetiva: o que fazer ou parar de fazer e qual é o critério de pronto")) },
+            buildJsonObject { put("agent", str("Nome da skill do time")); put("message", str("Orientação objetiva: o que fazer ou parar de fazer e qual é o critério de pronto")) },
             listOf("agent", "message")))
         add(tool("team_stop",
             "Para um agente do time imediatamente — quando a tarefa já foi cumprida ou há desvio, loop ou insumo ausente — e devolve o que ele entregou até ali. Se for o caso, redirecione depois com team_delegate.",
-            buildJsonObject { put("agent", str("Nome do agente")); put("reason", str("Motivo curto")) },
+            buildJsonObject { put("agent", str("Nome da skill do time")); put("reason", str("Motivo curto")) },
             listOf("agent", "reason")))
     }
     if (!connectorEditId.isNullOrBlank()) {
@@ -359,12 +360,13 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
     add(tool("file_list", "Lista um diretório do workspace da tarefa ou, somente para leitura, de /root/connectors/<id>/workspace/.", buildJsonObject { put("path", str("Diretório relativo ao workspace, ou /root/workspace/, ou /root/connectors/<id>/workspace/")) }))
     if (web) {
         add(tool("browser_navigate", "Abre uma URL (ou termos de busca) no browser. Erros HTTP 4xx/5xx e falhas de rede na página principal são erros, não conteúdo válido. Para localhost, valide antes o processo, a porta e a saúde HTTP no mesmo ambiente de rede do WebView; CONNECTION_REFUSED pede correção do listener ou do endereço, não uma nova tentativa. PARTIAL significa que há texto mas o carregamento não foi confirmado — a aplicação pode não estar pronta, então verifique DOM, console e um sinal funcional. Use mode=desktop para sites que só funcionam no computador (ex.: web.whatsapp.com redireciona para /mobile/ no celular).",
-            buildJsonObject { put("url", str("URL ou termos de busca")); put("mode", str("desktop ou mobile (opcional; vale para as próximas páginas desta conversa)")) }, listOf("url")))
+            buildJsonObject { put("url", str("URL ou termos de busca")); put("mode", str("desktop ou mobile (opcional; vale para as próximas páginas desta conversa)")); put("session", str(SESSION_ARG)) }, listOf("url")))
+        add(tool("browser_sessions", "Lista os browsers já abertos em outros chats e seções (id da sessão, chat, página). Use o id no parâmetro session de browser_navigate, browser_read e browser_js para operar o browser daquele chat (ex.: um login já feito lá).", buildJsonObject {}))
         add(tool("browser_new_tab", "Cria uma aba no browser desta conversa e, opcionalmente, abre uma URL pública. O resultado informa o id da aba.", buildJsonObject { put("url", str("URL pública opcional")) }))
         add(tool("browser_select_tab", "Seleciona uma aba pelo id informado por browser_read ou browser_new_tab. As ferramentas seguintes passam a operar somente nessa aba.", buildJsonObject { put("tab_id", str("Id da aba")) }, listOf("tab_id")))
         add(tool("browser_close_tab", "Fecha a aba informada desta conversa. A última aba aberta não pode ser fechada.", buildJsonObject { put("tab_id", str("Id da aba")) }, listOf("tab_id")))
         add(tool("browser_snapshot", "Gera um snapshot semântico da página atual, com headings, conteúdo, links e controles nomeados. As refs e os índices deixam de valer depois de uma navegação.", buildJsonObject { put("max_chars", int("Limite de caracteres (padrão 9000)")) }))
-        add(tool("browser_read", "Lê o snapshot e o texto da página atual, com os índices dos elementos para browser_click e browser_type.", buildJsonObject {}))
+        add(tool("browser_read", "Lê o snapshot e o texto da página atual, com os índices dos elementos para browser_click e browser_type.", buildJsonObject { put("session", str(SESSION_ARG)) }))
         add(tool("browser_click", "Clica no elemento [índice] listado por browser_read. Os índices deixam de valer quando o DOM muda, então leia a página imediatamente antes de clicar; se o elemento não existir mais, releia e use o índice novo em vez de repetir o antigo.", buildJsonObject { put("index", int("Índice do elemento")) }, listOf("index")))
         add(tool("browser_type", "Digita um texto no campo [índice] listado por browser_read; com submit=true, envia o formulário em seguida.", buildJsonObject {
             put("index", int("Índice do campo")); put("text", str("Texto a digitar")); put("submit", bool("true = envia o formulário depois de digitar"))
@@ -372,7 +374,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
         add(tool("browser_scroll", "Rola a página, espera novos itens carregarem e informa quantas páginas ainda faltam.", buildJsonObject { put("direction", str("up ou down")) }))
         add(browserWaitForTool())
         add(tool("browser_back", "Volta para a página anterior da aba ativa (como o botão voltar). Use depois de seguir um link errado; confira o resultado com browser_read.", buildJsonObject {}))
-        add(tool("browser_js", "Executa JavaScript na página atual e devolve o resultado da expressão.", buildJsonObject { put("code", str("Código JS (uma expressão)")) }, listOf("code")))
+        add(tool("browser_js", "Executa JavaScript na página atual e devolve o resultado da expressão.", buildJsonObject { put("code", str("Código JS (uma expressão)")); put("session", str(SESSION_ARG)) }, listOf("code")))
     }
     // Busca, leitura HTTP e Web APIs não usam o browser da sessão: valem também para workers e fluxos
     // (sem elas, os nós de fluxo tentavam raspar sites com curl e estouravam o limite de passos).
@@ -403,7 +405,16 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
         put("limit", int("Quantos documentos devolver (1 a 8; padrão 4)"))
     }, listOf("query")))
     add(tool("memory_search", "Busca fatos na memória de longo prazo, do mais ao menos relevante. Cada linha traz id, título, categoria e notas ligadas (→ [[…]]). Use palavras-chave (nomes, projetos, temas), não frases longas.", buildJsonObject { put("query", str("O que procurar")) }, listOf("query")))
-    add(tool("skill_load", "Carrega as instruções completas de uma skill da lista de skills disponíveis.", buildJsonObject { put("name", str("Nome da skill")) }, listOf("name")))
+    add(tool("skill_load",
+        "Carrega uma skill da lista \"Skills disponíveis\" do prompt: devolve as instruções do SKILL.md e a árvore de arquivos da skill com caminhos completos em /root/skills/<nome>/. " +
+            "Chame ANTES de começar uma tarefa que corresponda à descrição de uma skill, uma vez por skill (o resultado continua valendo na conversa). " +
+            "Depois, leia referências (conhecimento/*.md) com file_read só quando o SKILL.md pedir e rode scripts/ pelo terminal com o caminho completo. " +
+            "Não use para listar skills (a lista já está no prompt) nem para skills fora da lista.",
+        buildJsonObject { put("name", str("Nome exato da skill, como aparece na lista (ex.: escritor-de-newsletter)")) }, listOf("name")))
+    add(tool("skill_create",
+        "Abre o skill-creator: planeja, gera, testa em contexto separado (10 casos + casos de não acionamento) e instala uma skill nova; o progresso aparece no chat. " +
+            "Use quando o usuário pedir uma skill nova (\"@skill-creator …\") ou quando uma tarefa/seção precisar de uma skill que não existe, depois de confirmar com o usuário. Não use para skills que já estão na lista.",
+        buildJsonObject { put("description", str("O que a skill deve fazer e quando usar, com detalhes do pedido do usuário")) }, listOf("description")))
     if (builder) add(tool("connector_spec", "Devolve a especificação YAML completa do UI Connector SDK (campos, tipos, limites e guardrails), sem presets. Chame antes de escrever uma definição.", buildJsonObject {}))
     if (builder) add(tool("connector_validate", "Valida o parsing e a estrutura de uma definição YAML de UI Connector. Não executa o conector nem os guardrails estáticos do dry-run. Devolve OK ou erros acionáveis, com caminho e motivo.", buildJsonObject {
         put("yaml", str("Definição YAML completa do conector"))
@@ -426,19 +437,6 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
     if (allowMultiAgent && sectionHere != null && agent?.id != sectionHere.coordinatorAgentId) add(tool("team_peer_message",
         "Envia uma mensagem direta a outro agente do time, ou ao coordenador, sem criar uma nova tarefa: avisar que um arquivo ficou pronto, tirar uma dúvida sobre a entrega dele, combinar quem mexe em qual arquivo. O destinatário lê no próximo passo, se estiver trabalhando. Não substitui a sua entrega ao coordenador.",
         buildJsonObject { put("to", str("Nome do agente do time, ou \"coordenador\"")); put("message", str("Mensagem objetiva e autossuficiente (cite caminhos de arquivo exatos)")) }, listOf("to", "message")))
-    if (allowMultiAgent) add(tool("skill_list", "Lista as skills da biblioteca do usuário (nome, descrição, se está ativa, se é embutida e quantas versões anteriores tem).", buildJsonObject {}))
-    if (allowMultiAgent) add(tool("skill_revise",
-        "Revisa uma skill existente da biblioteca: substitui as instruções (e, se informada, a descrição) e guarda a versão anterior no histórico. Use quando uma skill se mostrou incompleta ou errada na prática. Skills embutidas do app não podem ser revisadas; crie uma nova com create_skill.",
-        buildJsonObject { put("name", str("Nome exato da skill")); put("instructions", str("Novas instruções completas, passo a passo")); put("description", str("Opcional: nova descrição curta (quando usar)")) }, listOf("name", "instructions")))
-    if (allowMultiAgent) add(tool("skill_install",
-        "Instala uma skill a partir de um link (como o OpenBot): repositório/pasta/arquivo do GitHub (fixa o commit e baixa a pasta inteira: SKILL.md + scripts/templates) " +
-            "ou URL direta de um SKILL.md (baixa também os arquivos que ele cita). Valida o frontmatter, salva na biblioteca e copia os arquivos para /root/workspace/skills/<nome>/. " +
-            "Devolve o SKILL.md: depois, siga as instruções dele para o que o usuário pediu (configurar, rodar, montar o dashboard…).",
-        buildJsonObject { put("source", str("Link do GitHub (owner/repo, …/tree/<branch>/<pasta>, …/blob/…/SKILL.md) ou URL https do SKILL.md")); put("name", str("Nome local pedido pelo usuário (opcional)")) },
-        listOf("source")))
-    if (allowMultiAgent) add(tool("create_skill", "Cria uma skill nova na biblioteca do usuário, reutilizável em outras tarefas.", buildJsonObject {
-        put("name", str("Nome da skill")); put("description", str("Descrição curta: quando usar")); put("instructions", str("Instruções detalhadas, passo a passo"))
-    }, listOf("name", "description", "instructions")))
     if (allowMultiAgent) {
         add(tool("trigger_create", "Cria um GATILHO que acorda ESTA conversa quando algo novo acontecer (\"quando chegar e-mail…\", \"sempre que mudar o site…\"). Fonte 'connector': uma ação de LEITURA de um conector do hub (ex.: buscar e-mails recentes, listar mensagens), checada periodicamente; só itens novos acordam você. Fonte 'site': mudança no texto de uma página. Teste a ação com conector_executar antes.",
             buildJsonObject {
@@ -728,3 +726,5 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
         put("summary", str("Resumo do resultado: o que foi feito e o que o usuário recebe")); put("files", strArray("Caminhos dos arquivos entregues"))
     }, listOf("summary")))
 }
+
+private const val SESSION_ARG = "Opcional: id (ou trecho do título do chat) de um browser aberto de outro chat/seção, de browser_sessions. Vazio = o browser desta conversa."

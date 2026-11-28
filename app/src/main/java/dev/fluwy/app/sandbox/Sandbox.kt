@@ -124,6 +124,8 @@ class Sandbox(private val ctx: Context) {
     fun hostFile(guestPath: String, sessionId: String): File {
         val p = guestPath.trim()
         return when {
+            // Skills: bind de filesDir/skills em /root/skills (ver init-sandbox.sh).
+            p == "/root/skills" || p.startsWith("/root/skills/") -> File(ctx.filesDir, "skills/" + p.removePrefix("/root/skills").trimStart('/'))
             p.startsWith("/root/") || p == "/root" -> File(publicFor(sessionId), p.removePrefix("/root").trimStart('/'))
             p.startsWith("/home/") -> File(publicFor(sessionId), p.removePrefix("/home").trimStart('/'))
             // /public, /home e /root são o MESMO bind no proot; tracebacks do Python mostram /public/workspace/...
@@ -159,6 +161,7 @@ class Sandbox(private val ctx: Context) {
         "ANDROID_TZ" to TimeZone.getDefault().id,
         "PATH" to "/system/bin:/system/xbin",
         "CONNECTORS_ROOT" to connectorsDir.absolutePath,
+        "SKILLS_ROOT" to File(ctx.filesDir, "skills").absolutePath,
     )
     private fun terminalProxyEnv(): Map<String, String> {
         val app = FluwyApp.instance

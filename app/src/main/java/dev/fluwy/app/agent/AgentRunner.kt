@@ -2,6 +2,7 @@ package dev.fluwy.app.agent
 
 import dev.fluwy.app.browser.BrowserHost
 import dev.fluwy.app.data.AgentProfile
+import dev.fluwy.app.data.GeneralAgent
 import dev.fluwy.app.data.ChatItem
 import dev.fluwy.app.data.KnowledgeItem
 import dev.fluwy.app.data.LlmMessage
@@ -12,7 +13,6 @@ import dev.fluwy.app.data.SectionTask
 import dev.fluwy.app.data.TaskStatus
 import dev.fluwy.app.data.newId
 import dev.fluwy.app.data.SessionStatus
-import dev.fluwy.app.data.Skill
 import dev.fluwy.app.data.StepStatus
 import dev.fluwy.app.data.Store
 import dev.fluwy.app.files.AtomicTextFile
@@ -221,9 +221,8 @@ class AgentRunner(
         store.session(sessionId)?.sectionId?.let { autoNudges.remove(it); autoDone.remove(it) }
         list.forEach { q ->
             store.addItem(sessionId, ChatItem.User(text = q.text, attachments = q.attachments, replyTo = q.quote))
-            skillsFor(q.text).forEach { sk -> store.addItem(sessionId, ChatItem.Step(tool = "skill_load", title = "Skill ativa: ${sk.name}", args = sk.description.take(90), result = "", status = StepStatus.OK)) }
         }
-        store.editSession(sessionId) { it.copy(llm = it.llm + list.map { q -> LlmMessage("user", queuedAsPrompt(q) + skillsFor(q.text).joinToString("") { sk -> skillBlock(sk) }) }) }
+        store.editSession(sessionId) { it.copy(llm = it.llm + list.map { q -> LlmMessage("user", queuedAsPrompt(q)) }) }
     }
 
     /** Agente parado com mensagens na fila (e fila não pausada): envia tudo como um novo pedido. */
@@ -251,14 +250,6 @@ class AgentRunner(
     /** Mensagens ainda na fila de um chat. */
     fun queuedCount(sessionId: String): Int = messageQueue.value[sessionId]?.size ?: 0
 
-    /** Skills que este pedido aciona (ver [SkillMatcher]). */
-    internal fun skillsFor(text: String): List<Skill> {
-        val enabled = store.state.value.skills.filter { it.enabled }
-        return SkillMatcher.select(text, enabled.map { SkillMatcher.Candidate(it.name, it.description) })
-            .mapNotNull { c -> enabled.firstOrNull { it.name == c.name } }.distinctBy { it.id }
-    }
-    internal fun skillBlock(sk: Skill) = "\n\n[Skill ativada para este pedido: ${sk.name}. Siga as instruções abaixo para cumprir o pedido; os valores que o usuário informou entram como parâmetros.]\n${sk.instructions}"
-
     /** Envia uma mensagem do usuário e (re)inicia o loop. */
     fun send(sessionId: String, text: String, attachments: List<String> = emptyList(), onDone: (() -> Unit)? = null, quotedReply: String? = null, showUserMessage: Boolean = true,
              directiveSuffix: String = ""): Job {
@@ -284,43 +275,22 @@ class AgentRunner(
         if (showUserMessage) store.state.value.sections.firstOrNull { it.sessionId == sessionId && it.archived }?.let { store.upsertSection(it.copy(archived = false)) }
         // Mensagem do usuário retoma a seção pausada, inclusive o ciclo agendado (exceto a ordem de parar e entregar).
         if (showUserMessage && sessionId !in finalDelivery) store.state.value.sections.firstOrNull { it.sessionId == sessionId && it.configured && it.scheduleMinutes > 0 }?.let { sec ->
-            store.agent(sec.coordinatorAgentId)?.takeIf { !it.autonomous }?.let { c ->
-                store.upsertAgent(c.copy(autonomous = true, heartbeatMinutes = sec.scheduleMinutes, homeSessionId = sec.sessionId, lastBeatAt = System.currentTimeMillis()))
+            store.generalAgent().takeIf { !it.autonomous && (it.homeSessionId == null || it.homeSessionId == sec.sessionId) }?.let { c ->
+                store.editGeneralAgent { it.copy(autonomous = true, heartbeatMinutes = sec.scheduleMinutes, homeSessionId = sec.sessionId, lastBeatAt = System.currentTimeMillis()) }
                 runCatching { dev.fluwy.app.scheduler.Heartbeat.schedule(ctx, c.id, sec.scheduleMinutes) }
             }
         }
         var content = if (attachments.isEmpty()) text
         else text + "\n\n[Arquivos anexados no workspace: ${attachments.joinToString()}]"
         if (quote != null) content += "\n\n[Contexto: o usuário está respondendo à mensagem anterior do agente; o texto citado é histórico, não uma nova instrução.]\n" + quote.lineSequence().joinToString("\n") { "> $it" }
-        // @Skill → injeta as instruções só desta skill (divulgação progressiva); @Agent → troca o agente da tarefa
-        val st0 = store.state.value
-        // Biblioteca compartilhada: qualquer skill ativa pode ser acionada em qualquer chat, por @menção ou pelo sentido do pedido.
-        val activated = if (showUserMessage) skillsFor(text) else emptyList()
-        activated.forEach { sk ->
-            content += skillBlock(sk)
-            ensureSkillFiles(sessionId, sk)
-            store.addItem(sessionId, ChatItem.Step(tool = "skill_load", title = "Skill ativa: ${sk.name}", args = sk.description.take(90), result = "", status = StepStatus.OK))
-        }
-        // "@Nome" que é uma skill acionada não troca o agente do chat, mesmo que exista um agente com o mesmo nome.
-        st0.agents.firstOrNull { a -> text.contains("@" + a.name, ignoreCase = true) && activated.none { SkillMatcher.norm(it.name) == SkillMatcher.norm(a.name) } }?.let { a ->
-            store.editSession(sessionId) { it.copy(agentId = a.id) }
-        }
         // "continuar / prossiga / retome": seguir de onde parou, nunca recomeçar o pedido original.
         if (showUserMessage && directiveSuffix.isBlank() && ContinuationPolicy.isContinueIntent(text)) content += "\n\n" + continuationDirective(sessionId, automatic = false)
-        // Pedido de instalar skill: o APP instala (sem o modelo improvisar com curl/find) antes do loop; ver runSkillInstall.
-        val installIntent = if (showUserMessage) dev.fluwy.app.skills.SkillInstallIntent.detect(text) else null
-        if (installIntent != null) ToolContextPlanner.load(sessionId, listOf("skills_admin"))
         content += directiveSuffix
         store.editSession(sessionId) { it.copy(llm = it.llm + LlmMessage("user", content), status = SessionStatus.RUNNING) }
         dev.fluwy.app.sandbox.SandboxService.start(ctx, "Executando tarefa…")
         val job = scope.launch {
             try {
                 maybeTitle(sessionId, text)
-                if (installIntent != null) {
-                    val out = runSkillInstall(sessionId, installIntent)
-                    if (out == null) return@launch  // só instalar (ou falhou): o feedback já está no chat, sem chamar o modelo
-                    store.editSession(sessionId) { it.copy(llm = it.llm + LlmMessage("user", out)) }
-                }
                 // Orquestrador: cada rodada é uma execução registrada (tarefa, objetivo, operações, estado final).
                 ExecutionLedger.begin(sessionId, store.session(sessionId)?.items?.lastOrNull { it is ChatItem.User }?.id ?: "auto", text.take(500))
                 try { loop(sessionId) } finally {
@@ -477,7 +447,8 @@ class AgentRunner(
      */
     internal suspend fun actionGate(sessionId: String, call: dev.fluwy.app.llm.ToolCall): ToolResult? {
         val sess = store.session(sessionId) ?: return null
-        val agent = store.agent(sess.agentId)
+        // Seção ativada como "100% autônomo": vale para o coordenador e os membros dela (o agente geral é um só).
+        val agent = store.agent(sess.agentId).let { a -> if (store.section(sess.sectionId)?.fullAuto == true) a.copy(confirmMode = "auto") else a }
         // Política por ferramenta do conector (como no Executor): "ask" sempre pede aprovação; "allow" nunca pede.
         val mcpPolicy = if (call.name.startsWith("mcp_")) dev.fluwy.app.connectors.Connectors.policyFor(store, call.name) else null
         if (mcpPolicy == dev.fluwy.app.connectors.Connectors.POLICY_ALLOW) return null
@@ -532,49 +503,27 @@ class AgentRunner(
     internal val WAIT_TASK = Regex("^\\W*(aguard|esper|wait|await|fico no aguardo)", RegexOption.IGNORE_CASE)
     internal val sectionColors = listOf(0xFFFF6B3DL, 0xFF4D8DFFL, 0xFF2FBF71L, 0xFFFFC53DL, 0xFFB57BFFL, 0xFFFF5C8AL, 0xFF2EC4C4L, 0xFF9C978EL)
 
-    /**
-     * Adiciona um agente (da biblioteca ou recém-criado) a uma seção: entra em agentIds, a lista "Seu time" do coordenador
-     * é refeita e o coordenador é avisado no chat da seção — passa a poder delegar para ele na hora.
-     */
-    fun addAgentToSection(sectionId: String, agentId: String): String {
+    /** Adiciona uma skill ao time da seção (membro = agente geral com a skill) e avisa o coordenador. */
+    fun addSkillToSection(sectionId: String, skill: String): String {
         val sec = store.section(sectionId) ?: return "Seção não encontrada."
-        val ag = store.agent(agentId) ?: return "Agente não encontrado."
-        if (agentId in sec.agentIds) return "${ag.name} já faz parte da seção."
-        val updated = sec.copy(agentIds = sec.agentIds + agentId)
-        store.upsertSection(updated)
-        store.agent(sec.coordinatorAgentId)?.let { coord ->
-            val ins = coord.instructions
-            val start = ins.indexOf("Seu time:\n")
-            val newIns = if (start >= 0) {
-                val end = ins.indexOf("\nUse team_plan", start).takeIf { it > 0 } ?: ins.length
-                ins.substring(0, start) + "Seu time:\n" + rosterOf(updated) + ins.substring(end)
-            } else ins + "\nSeu time:\n" + rosterOf(updated)
-            store.upsertAgent(coord.copy(instructions = newIns))
-        }
+        val sk = dev.fluwy.app.FluwyApp.instance.skills.find(skill) ?: return "Skill não encontrada."
+        val id = GeneralAgent.memberId(sk.name)
+        if (id in sec.agentIds) return "${sk.name} já faz parte da seção."
+        store.upsertSection(sec.copy(agentIds = sec.agentIds + id))
         store.session(sec.sessionId)?.let { chat ->
-            store.editSession(chat.id) { it.copy(llm = it.llm + LlmMessage("user", "[Sistema] ${ag.name} entrou no time desta seção" +
-                (if (ag.mission.isNotBlank()) " (função: ${ag.mission})" else "") + dev.fluwy.app.prompts.Prompts.render("runner.31", mapOf<String, Any?>("lb" to "{{")))) }
+            store.editSession(chat.id) { it.copy(llm = it.llm + LlmMessage("user", dev.fluwy.app.prompts.Prompts.render("section.skill_added",
+                mapOf<String, Any?>("skill" to sk.name, "description" to sk.description.take(300))))) }
         }
-        return "${ag.name} adicionado à seção ${sec.name}."
+        return "${sk.name} adicionada à seção ${sec.name}."
     }
 
-    /** Tira um agente do time (e, se [delete], apaga da biblioteca); a lista do coordenador é refeita e ele é avisado. */
-    fun removeAgentFromSection(sectionId: String, agentId: String, delete: Boolean) {
+    /** Tira uma skill do time; o coordenador é avisado e o chat do membro para. */
+    fun removeSkillFromSection(sectionId: String, memberId: String) {
         val sec = store.section(sectionId) ?: return
-        val ag = store.agent(agentId)
-        val updated = sec.copy(agentIds = sec.agentIds - agentId, memberOrder = sec.memberOrder - agentId)
-        store.upsertSection(updated)
-        store.agent(sec.coordinatorAgentId)?.let { coord ->
-            val ins = coord.instructions; val start = ins.indexOf("Seu time:\n")
-            if (start >= 0) {
-                val end = ins.indexOf("\nUse team_plan", start).takeIf { it > 0 } ?: ins.length
-                store.upsertAgent(coord.copy(instructions = ins.substring(0, start) + "Seu time:\n" + rosterOf(updated) + ins.substring(end)))
-            }
-        }
+        store.upsertSection(sec.copy(agentIds = sec.agentIds - memberId, memberOrder = sec.memberOrder - memberId))
         store.session(sec.sessionId)?.let { chat -> store.editSession(chat.id) { it.copy(llm = it.llm + LlmMessage("user",
-            dev.fluwy.app.prompts.Prompts.render("runner.30", mapOf<String, Any?>("agente" to (ag?.name ?: "Um agente"), "lb" to "{{")))) } }
-        store.state.value.sessions.filter { it.sectionId == sectionId && it.agentId == agentId }.forEach { stop(it.id, pauseAutonomy = true) }
-        if (delete) { dev.fluwy.app.scheduler.Heartbeat.cancel(ctx, agentId); store.deleteAgent(agentId) }
+            dev.fluwy.app.prompts.Prompts.render("runner.30", mapOf<String, Any?>("agente" to (GeneralAgent.skillOf(memberId) ?: memberId), "lb" to "{{")))) } }
+        store.state.value.sessions.filter { it.sectionId == sectionId && it.agentId == memberId }.forEach { stop(it.id) }
     }
 
     /** Aplica as permissões do card a todos os Agents da seção e dá a largada no coordenador. Retorna o chat da seção. */
@@ -582,28 +531,19 @@ class AgentRunner(
         val cur = store.session(sessionId)?.items?.firstOrNull { it.id == item.id } as? ChatItem.SectionSetup ?: return null
         if (cur.state != "pending") return store.section(cur.sectionId)?.sessionId
         val sec = store.section(cur.sectionId) ?: return null
-        val wallet = WalletAgentPolicyStore(ctx.applicationContext)
-        (sec.agentIds + sec.coordinatorAgentId).forEach { id ->
-            store.agent(id)?.let { a ->
-                val coord = id == sec.coordinatorAgentId  // o coordenador só delega
-                store.upsertAgent(a.copy(
-                    useBrowser = p.browser && a.useBrowser && !coord, useTerminal = p.terminal && a.useTerminal && !coord,
-                    deviceCaps = p.deviceCaps, uiConnectorIds = p.uiConnectorIds,
-                    confirmMode = if (p.fullAuto) "auto" else "ask",
-                ))
-                runCatching {
-                    wallet.setAgentCapabilities(id, readAddress = p.wallet, readBalance = p.wallet, requestTransfer = p.wallet,
-                        autonomousTransfer = false, dayTrade = false)
-                }
-            }
+        // Agente geral único: o card só ACRESCENTA permissões aprovadas pelo usuário (nunca tira as globais).
+        store.editGeneralAgent { g -> g.copy(deviceCaps = (g.deviceCaps + p.deviceCaps).distinct(), uiConnectorIds = (g.uiConnectorIds + p.uiConnectorIds).distinct()) }
+        if (p.wallet) runCatching {
+            WalletAgentPolicyStore(ctx.applicationContext).setAgentCapabilities(GeneralAgent.ID, readAddress = true, readBalance = true, requestTransfer = true,
+                autonomousTransfer = false, dayTrade = false)
         }
         store.replaceItem(sessionId, cur.copy(state = "activated"))
-        store.upsertSection(sec.copy(configured = true))
-        if (sec.scheduleMinutes > 0) store.agent(sec.coordinatorAgentId)?.let { c ->
+        store.upsertSection(sec.copy(configured = true, fullAuto = p.fullAuto, useBrowser = p.browser, useTerminal = p.terminal))
+        if (sec.scheduleMinutes > 0) store.generalAgent().takeIf { !it.autonomous || it.homeSessionId == sec.sessionId }?.let { c ->
             // Agendamento feito pelo app (não depende de o modelo lembrar de chamar set_schedule).
-            store.upsertAgent(c.copy(autonomous = true, heartbeatMinutes = sec.scheduleMinutes, homeSessionId = sec.sessionId,
+            store.editGeneralAgent { it.copy(autonomous = true, heartbeatMinutes = sec.scheduleMinutes, homeSessionId = sec.sessionId,
                 mission = sec.description.ifBlank { sec.firstTask }.take(600), lastBeatAt = System.currentTimeMillis(),
-                dailyTokenBudget = maxOf(c.dailyTokenBudget, 20_000_000L)))
+                dailyTokenBudget = maxOf(c.dailyTokenBudget, 20_000_000L)) }
             runCatching { dev.fluwy.app.scheduler.Heartbeat.schedule(ctx, c.id, sec.scheduleMinutes) }
             store.addItem(sec.sessionId, ChatItem.Step(tool = "set_schedule", title = "Agendado: " + scheduleLabel(sec.scheduleMinutes), args = "", result = "", status = StepStatus.OK))
         }
@@ -676,7 +616,7 @@ class AgentRunner(
         delegations.entries.removeIf { it.value.sectionId == sectionId }
         // Pausa manual vale na hora e inclui o próximo ciclo agendado: nada volta a rodar até o usuário mandar mensagem.
         val teamIds = (sec.agentIds + sec.coordinatorAgentId).toSet()
-        store.state.value.agents.filter { it.id in teamIds && it.autonomous }.forEach { a ->
+        store.state.value.agents.filter { it.id in teamIds && it.autonomous && it.homeSessionId == sec.sessionId }.forEach { a ->
             if (a.id == sec.coordinatorAgentId && sec.scheduleMinutes <= 0) store.section(sectionId)?.let { store.upsertSection(it.copy(scheduleMinutes = a.heartbeatMinutes.coerceIn(1, 10_080))) }
             store.upsertAgent(a.copy(autonomous = false))
             runCatching { dev.fluwy.app.scheduler.Heartbeat.cancel(ctx, a.id) }
@@ -973,37 +913,6 @@ class AgentRunner(
 
     fun connectorTools(): List<JsonObject> = dev.fluwy.app.connectors.Connectors.toolDefinitions(store)
 
-    /**
-     * Cria e configura um Agent completo a partir de uma descrição em linguagem natural (@create-agent).
-     * Usa o modelo rápido para gerar nome, personalidade, instruções, missão, autonomia e skills sugeridas.
-     */
-    suspend fun createAgentFromPrompt(desc: String, conversationId: String? = null): AgentProfile {
-        val skillNames = store.state.value.skills.filter { it.enabled }.joinToString(", ") { it.name }
-        val raw = runCatching {
-            llm.quick(dev.fluwy.app.prompts.Prompts.render("runner.3", mapOf<String, Any?>("skill_names" to (skillNames), "desc" to (desc), "lb" to "{{")), maxTokens = 600, conversationId = conversationId)
-        }.getOrDefault("")
-        val js = raw.substringAfter('{', "").let { if (it.isNotEmpty()) "{$it".substringBeforeLast('}') + "}" else "" }
-        val o = runCatching { json.parseToJsonElement(js).jsonObject }.getOrNull()
-        fun str(k: String, d: String = "") = o?.get(k)?.let { runCatching { it.jsonPrimitive.contentOrNull }.getOrNull() } ?: d
-        fun bool(k: String, d: Boolean) = o?.get(k)?.let { runCatching { it.jsonPrimitive.booleanOrNull }.getOrNull() } ?: d
-        fun intf(k: String, d: Int) = o?.get(k)?.let { runCatching { it.jsonPrimitive.content.toDouble().toInt() }.getOrNull() } ?: d
-        val colors = listOf(0xFFFF6B3DL, 0xFF4D8DFFL, 0xFF2FBF71L, 0xFFFFC53DL, 0xFFB57BFFL, 0xFFFF5C8AL, 0xFF2EC4C4L, 0xFF9C978EL)
-        val wantSkills = o?.get("skills")?.let { runCatching { it.jsonArray.map { e -> e.jsonPrimitive.content } }.getOrNull() }.orEmpty()
-        val skillIds = store.state.value.skills.filter { sk -> wantSkills.any { it.equals(sk.name, true) } }.map { it.id }
-        val name = str("name", desc.take(24)).ifBlank { "Novo Agente" }
-        val hb = intf("heartbeatMinutes", 0)
-        val agent = AgentProfile(
-            name = name, face = str("face", "jelly").ifBlank { "jelly" },
-            color = colors.getOrElse(intf("color", 0).coerceIn(0, 7)) { 0xFFFF6B3DL },
-            instructions = str("instructions", desc), mission = str("mission"),
-            autonomous = false, heartbeatMinutes = if (hb in 1..1440) hb else 30,  // criar NUNCA inicia sozinho; liga via conversa
-            useTerminal = bool("useTerminal", true), useBrowser = bool("useBrowser", true),
-            skillIds = skillIds,
-        )
-        store.upsertAgent(agent)
-        return agent
-    }
-
     /** Ao reabrir o app (ou o serviço reiniciar o processo), retoma agentes contínuos. */
     fun resumeSleeping() {
         val sleepingSessions = store.state.value.sessions.filter { it.status == SessionStatus.SLEEPING || (it.continuous && it.status == SessionStatus.STOPPED && it.wakeAt != null) }
@@ -1059,7 +968,7 @@ class AgentRunner(
     fun mentionTargets(): List<Mentions.Target> {
         val st = store.state.value
         val out = ArrayList<Mentions.Target>()
-        st.skills.filter { it.enabled }.forEach { out += Mentions.Target(it.name, Mentions.Kind.SKILL, it.id) }
+        dev.fluwy.app.FluwyApp.instance.skills.enabled().forEach { out += Mentions.Target(it.name, Mentions.Kind.SKILL, it.name) }
         // Conectores: "@CONECTOR:<chave>" (caixa @ → Conectores) e o nome puro, por compatibilidade.
         fun connector(name: String, id: String) {
             out += Mentions.Target(MentionSuggest.CONNECTOR_PREFIX + MentionSuggest.connectorKey(id), Mentions.Kind.CONNECTOR, id, name)
@@ -1071,7 +980,6 @@ class AgentRunner(
         runCatching { dev.fluwy.app.FluwyApp.instance.uiConnectors.connectors }.getOrNull().orEmpty().forEach {
             connector(it.spec.name, "connector:" + it.spec.id)
         }
-        st.agents.forEach { out += Mentions.Target(it.name, Mentions.Kind.AGENT, it.id) }
         // @APIHUB e @APIHUB:<slug> (Web API escolhida pelo usuário).
         out += Mentions.Target("APIHUB", Mentions.Kind.WEBAPI, "")
         runCatching { dev.fluwy.app.browser.WebApiHub.enabled(ctx) }.getOrDefault(emptyList()).forEach { out += Mentions.Target("APIHUB:" + it.slug, Mentions.Kind.WEBAPI, it.slug) }

@@ -245,10 +245,10 @@ fun Composer(
     // Sugestões: "/" (comandos agrupados), "/skill …"/"/agent …" (escolha), "@" (Conectores ou API Hub).
     val token = editor.text.substringAfterLast(' ').substringAfterLast('\n')
     val catalogFlow = remember {
-        FluwyApp.instance.store.state.map { it.skills to it.agents }.distinctUntilChanged()
+        kotlinx.coroutines.flow.combine(FluwyApp.instance.skills.skills, FluwyApp.instance.store.state.map { it.agents }) { sk, ag -> sk to ag }.distinctUntilChanged()
     }
     val initialCatalog = remember {
-        FluwyApp.instance.store.state.value.let { it.skills to it.agents }
+        FluwyApp.instance.skills.skills.value to FluwyApp.instance.store.state.value.agents
     }
     val catalog by catalogFlow.collectAsStateWithLifecycle(initialCatalog)
     val suggestions: List<ComposerSuggestion> = remember(token, editor.text, catalog.first, catalog.second, mentionTargets) {

@@ -12,7 +12,6 @@ import dev.fluwy.app.data.SectionTask
 import dev.fluwy.app.data.TaskStatus
 import dev.fluwy.app.data.newId
 import dev.fluwy.app.data.SessionStatus
-import dev.fluwy.app.data.Skill
 import dev.fluwy.app.data.StepStatus
 import dev.fluwy.app.data.Store
 import dev.fluwy.app.files.AtomicTextFile
@@ -109,14 +108,12 @@ internal fun AgentRunner.systemPrompt(
     val st = store.state.value
     val lastUser = session.llm.lastOrNull { it.role == "user" }?.content.orEmpty()
     val query = lastUser + " " + session.summary.take(1500)
-    // Skills: as mais relevantes ao pedido primeiro, com teto (o índice inteiro não precisa ir em todo passo)
+    // Skills (divulgação progressiva): só name + description das ativas; as mais ligadas ao pedido primeiro, com teto.
     val qWords = ToolContextPlanner.norm(query).split(Regex("[^a-z0-9]+")).filter { it.length >= 4 }.toSet()
-    // Biblioteca compartilhada: toda skill ativa vale para todo agente. As do agente (skillIds) são só destaque na ordem.
     val pinned = agent?.skillIds.orEmpty().toSet()
-    val skills: List<Skill> = st.skills.filter { it.enabled }
-        .sortedWith(compareByDescending<Skill> { SkillMatcher.score(lastUser, SkillMatcher.Candidate(it.name, it.description)) }
-            .thenByDescending { it.id in pinned }
-            .thenByDescending { sk -> ToolContextPlanner.norm(sk.name + " " + sk.description).split(Regex("[^a-z0-9]+")).count { it in qWords } })
+    val skills: List<dev.fluwy.app.skills.SkillPackage> = runCatching { dev.fluwy.app.FluwyApp.instance.skills.enabled() }.getOrDefault(emptyList())
+        .sortedWith(compareByDescending<dev.fluwy.app.skills.SkillPackage> { sk -> ToolContextPlanner.norm(sk.name.replace('-', ' ') + " " + sk.description).split(Regex("[^a-z0-9]+")).count { it in qWords } }
+            .thenByDescending { it.name in pinned })
         .take(contextPlan?.skillsShown ?: Int.MAX_VALUE)
     val memories = ctxMgr.relevantMemories(query, agent?.id, maxChars = contextPlan?.memoryChars ?: 2400).also { ctxMgr.touch(it) }
     val knowledge = ctxMgr.relevantKnowledge(query, maxChars = contextPlan?.knowledgeChars ?: 4500)
@@ -130,10 +127,10 @@ internal fun AgentRunner.systemPrompt(
         val promptDeviceTools = if (deviceGroupInContext) allDeviceTools else emptySet()
         val walletPolicyForPrompt = WalletAgentPolicyStore(ctx.applicationContext)
         val walletHasGrants = agent != null && (
-            walletPolicyForPrompt.canAgentReadAddress(agent.id) ||
-                walletPolicyForPrompt.canAgentReadBalance(agent.id) ||
-                walletPolicyForPrompt.canAgentRequestTransfer(agent.id) ||
-                walletPolicyForPrompt.canAgentDayTrade(agent.id)
+            walletPolicyForPrompt.canAgentReadAddress(dev.fluwy.app.data.GeneralAgent.ID) ||
+                walletPolicyForPrompt.canAgentReadBalance(dev.fluwy.app.data.GeneralAgent.ID) ||
+                walletPolicyForPrompt.canAgentRequestTransfer(dev.fluwy.app.data.GeneralAgent.ID) ||
+                walletPolicyForPrompt.canAgentDayTrade(dev.fluwy.app.data.GeneralAgent.ID)
             )
         val polymarketConnectorUsable = runCatching {
             val hub = dev.fluwy.app.FluwyApp.instance.uiConnectors
@@ -245,6 +242,10 @@ internal fun AgentRunner.systemPrompt(
                     else dev.fluwy.app.prompts.Prompts.render("agent_system.19", mapOf<String, Any?>("cats" to (cats.joinToString("; ")), "lb" to "{{")))
                 store.section(session.sectionId)?.takeIf { it.coordinatorAgentId != agent?.id && it.sessionId != session.id }?.let { sec ->
                     appendLine(); appendLine(dev.fluwy.app.prompts.Prompts.render("agent_system.20", mapOf<String, Any?>("sec_name" to (sec.name), "lb" to "{{")))
+                    dev.fluwy.app.data.GeneralAgent.skillOf(session.agentId)?.let { sk ->
+                        appendLine(dev.fluwy.app.prompts.Prompts.render("section.member", mapOf<String, Any?>("skill" to sk,
+                            "description" to (dev.fluwy.app.FluwyApp.instance.skills.find(sk)?.description?.take(300) ?: ""))))
+                    }
                     appendLine(dev.fluwy.app.prompts.Prompts.render("agent_system.21", mapOf<String, Any?>("lb" to "{{")))
                     appendLine(dev.fluwy.app.prompts.Prompts.render("agent_system.22", mapOf<String, Any?>("lb" to "{{")))
                     appendLine(dev.fluwy.app.prompts.Prompts.render("agent_system.23", mapOf<String, Any?>("lb" to "{{")))
@@ -262,7 +263,11 @@ internal fun AgentRunner.systemPrompt(
                 }
                 store.section(session.sectionId)?.takeIf { it.coordinatorAgentId == agent?.id }?.let { sec ->
                     appendLine(); appendLine("## Você coordena a seção ${sec.name}")
-                    appendLine("- Time e o que cada um consegue usar: " + sec.agentIds.mapNotNull { store.agent(it) }.joinToString("; ") { a -> a.name + " [" + listOfNotNull("browser".takeIf { a.useBrowser }, "terminal".takeIf { a.useTerminal }).joinToString(" + ").ifBlank { "sem browser nem terminal" } + "]" } + ".")
+                    appendLine(dev.fluwy.app.prompts.Prompts.render("section.coordinator", mapOf<String, Any?>("title" to sec.name,
+                        "description" to sec.description.ifBlank { "-" }, "rules" to sec.coordinatorRules.ifBlank { "-" }, "roster" to rosterOf(sec))))
+                    appendLine(dev.fluwy.app.prompts.Prompts.render("runner.27", mapOf<String, Any?>("lb" to "{{")))
+                    appendLine(dev.fluwy.app.prompts.Prompts.render("runner.26", mapOf<String, Any?>("lb" to "{{")))
+                    appendLine("- Recursos dos membros: " + listOfNotNull("browser".takeIf { sec.useBrowser && agent?.useBrowser != false }, "terminal".takeIf { sec.useTerminal }).joinToString(" + ").ifBlank { "sem browser nem terminal" } + ".")
                     appendLine(dev.fluwy.app.prompts.Prompts.render("agent_system.34", mapOf<String, Any?>("lb" to "{{")))
                     appendLine(dev.fluwy.app.prompts.Prompts.render("agent_system.35", mapOf<String, Any?>("lb" to "{{")))
                     appendLine(dev.fluwy.app.prompts.Prompts.render("agent_system.36", mapOf<String, Any?>("lb" to "{{")))
@@ -304,9 +309,8 @@ internal fun AgentRunner.systemPrompt(
             }
     }.removeSuffix("\n")),
                 "agent_instructions" to (if ((!agent?.instructions.isNullOrBlank())) ((PromptContextPolicy.untrustedBlock("agent_instructions", agent!!.instructions, 8_000)).toString()) else ""),
-                "skill_description" to (if ((skills.isNotEmpty())) (buildString {
-    skills.forEach { sk -> appendLine(PromptContextPolicy.untrustedBlock("skill_description", "${sk.name}: ${sk.description}", 220)) }
-    }.removeSuffix("\n")) else ""),
+                "skill_description" to (if (skills.isNotEmpty()) PromptContextPolicy.untrustedBlock("skill_description",
+                    skills.joinToString("\n") { sk -> "- ${sk.name}: ${sk.description}" }, 60_000).toString() else ""),
                 "memory_facts" to (if ((memoryFacts.isNotEmpty())) ((PromptContextPolicy.untrustedBlock("memory_facts", memoryFacts.joinToString("\n- "), contextPlan?.memoryChars ?: 2_400)).toString()) else ""),
                 "isso" to (buildString {
     store.pagesIn(pageSpace(sessionId)).takeIf { it.isNotEmpty() }?.let { ps ->
@@ -361,8 +365,8 @@ internal fun AgentRunner.systemPrompt(
             mapOf(
                 "se_worker" to (session.squadParentId == null && !session.title.startsWith("[Worker ")),
                 "se_wallet_has_grants" to (walletHasGrants),
-                "se_can_agent_autonomous_transfer" to (if ((walletHasGrants)) (agent != null && walletPolicyForPrompt.canAgentAutonomousTransfer(agent.id)) else false),
-                "se_can_agent_day_trade" to (if ((walletHasGrants)) (agent != null && walletPolicyForPrompt.canAgentDayTrade(agent.id)) else false),
+                "se_can_agent_autonomous_transfer" to (if ((walletHasGrants)) (agent != null && walletPolicyForPrompt.canAgentAutonomousTransfer(dev.fluwy.app.data.GeneralAgent.ID)) else false),
+                "se_can_agent_day_trade" to (if ((walletHasGrants)) (agent != null && walletPolicyForPrompt.canAgentDayTrade(dev.fluwy.app.data.GeneralAgent.ID)) else false),
                 "se_polymarket_connector_usable" to (polymarketConnectorUsable),
                 "se_web_api_builder" to (!session.webApiBuilder),
                 "se_web_api_builder_2" to (session.webApiBuilder),

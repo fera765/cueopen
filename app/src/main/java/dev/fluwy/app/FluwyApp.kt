@@ -116,6 +116,14 @@ class FluwyApp : Application() {
     lateinit var terminals: dev.fluwy.app.sandbox.TerminalManager; private set
     /** Hub dos UI Connectors (conectores com interface própria e ferramentas para o agente). */
     val uiConnectors: dev.fluwy.app.uiconnector.UiConnectorHub by lazy { dev.fluwy.app.uiconnector.UiConnectorHub(this) }
+    /** Biblioteca de skills (filesDir/skills/<nome>/), montada no sandbox em /root/skills. */
+    val skills: dev.fluwy.app.skills.SkillRepository by lazy {
+        val state = java.io.File(filesDir, "skills-state.json")
+        val dir = java.io.File(filesDir, "skills")
+        // Primeira execução do motor novo: a pasta antiga (formato anterior) é descartada.
+        if (!state.exists() && dir.exists()) dir.deleteRecursively()
+        dev.fluwy.app.skills.SkillRepository(dir, state)
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -148,6 +156,13 @@ class FluwyApp : Application() {
         if (!isMainAppProcess()) return
         store = Store(this)
         proxyStore = ProxyStore(this)
+        Thread {
+            runCatching {
+                skills.seedBuiltins(dev.fluwy.app.skills.BuiltinSkillSeeder(skills.root, object : dev.fluwy.app.skills.BuiltinSkillSeeder.Assets {
+                    override fun read(path: String) = runCatching { assets.open(path).use { it.readBytes() } }.getOrNull()
+                }))
+            }.onFailure { dev.fluwy.app.diag.ErrorLog.log("skill", "Falha ao instalar as skills nativas: ${it.message}") }
+        }.start()
         connectorDebugLog
         applyBrowserProxy()
         restartProxyRotation()

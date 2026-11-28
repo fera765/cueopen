@@ -147,9 +147,10 @@ fun HomeScreen(nav: NavController, initialDraft: String? = null, initialAgent: S
         }
     }
     var draft by remember { mutableStateOf(initialDraft ?: "") }
-    var agentId by remember { mutableStateOf(initialAgent) }
+    // Agente geral único: a tarefa sempre vai para ele (initialAgent fica só por compatibilidade de rota).
+    val agentId: String? = null
     var sendingTask by remember { mutableStateOf(false) }
-    val agent = st.agents.firstOrNull { it.id == agentId }
+    val agent: AgentProfile? = null
     val ctx = LocalContext.current
     val c = Fluwy.c
 
@@ -171,7 +172,7 @@ fun HomeScreen(nav: NavController, initialDraft: String? = null, initialAgent: S
                     scope.launch { drawer.open() }
                 }) { SidebarIcon() }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    AgentSelector(agent, st.agents, onSelect = { agentId = it }, onManage = { nav.navigate("agents") })
+                    AgentSelector(st.agents.firstOrNull()) { nav.navigate("settings/agent") }
                 }
                 IconButton({ nav.navigate("terminal") }) { Icon(Icons.Rounded.Terminal, "Terminal", tint = c.ink2) }
                 IconButton({ nav.navigate("settings") { launchSingleTop = true } }) { Icon(Icons.Rounded.Tune, "Configurações", tint = c.ink2) }
@@ -270,26 +271,15 @@ internal fun HomeStatusChip(icon: ImageVector, text: String, warn: Boolean = fal
     }
 }
 
+/** Nome do agente geral; tocar abre Configurações > Agente. */
 @Composable
-internal fun AgentSelector(agent: AgentProfile?, agents: List<AgentProfile>, onSelect: (String?) -> Unit, onManage: () -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        Row(Modifier.widthIn(max = 230.dp).clip(CircleShape).background(Fluwy.c.surface2).clickable { open = true }.padding(start = 6.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            if (agent != null) AgentFace(Color(agent.color), agent.face, 24.dp) else AgentFace(Color(0xFFFF6B3D), "wink", 24.dp)
-            Spacer(Modifier.width(6.dp))
-            Text(agent?.name ?: "Fluwy Bot", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            Icon(Icons.Rounded.KeyboardArrowDown, null, Modifier.size(18.dp), tint = Fluwy.c.ink2)
-        }
-        DropdownMenu(open, { open = false }) {
-            DropdownMenuItem(text = { Text("Fluwy Bot (padrão)") }, leadingIcon = { AgentFace(Color(0xFFFF6B3D), "wink", 24.dp) }, onClick = { onSelect(null); open = false })
-            agents.forEach { a ->
-                DropdownMenuItem(text = { Text(a.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }, leadingIcon = { AgentFace(Color(a.color), a.face, 24.dp) }, onClick = { onSelect(a.id); open = false })
-            }
-            HorizontalDivider()
-            DropdownMenuItem(text = { Text("Gerenciar Agents") }, leadingIcon = { Icon(Icons.Rounded.Groups, null) }, onClick = { open = false; onManage() })
-        }
+internal fun AgentSelector(agent: AgentProfile?, onManage: () -> Unit) {
+    Row(Modifier.widthIn(max = 230.dp).clip(CircleShape).background(Fluwy.c.surface2).clickable(onClick = onManage).padding(start = 6.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        AgentFace(Color(agent?.color ?: 0xFFFF6B3D), agent?.face ?: "wink", 24.dp)
+        Spacer(Modifier.width(6.dp))
+        Text(agent?.name ?: "Fluwy", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
     }
 }
 

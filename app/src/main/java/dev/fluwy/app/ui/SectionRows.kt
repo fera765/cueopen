@@ -71,7 +71,7 @@ import java.util.Locale
 @Composable
 internal fun SectionRow(
     sec: dev.fluwy.app.data.Section, sessions: List<Session>, agents: List<AgentProfile>,
-    onOpen: (String) -> Unit, onOpenAgent: (String) -> Unit, onCreateAgent: (String) -> Unit = {},
+    onOpen: (String) -> Unit,
 ) {
     val c = Fluwy.c
     val app = FluwyApp.instance
@@ -79,8 +79,8 @@ internal fun SectionRow(
     var menu by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<String?>(null) } // "delete" | "restart" | "clear"
     var addAgent by remember { mutableStateOf(false) }
-    var removing by remember { mutableStateOf<AgentProfile?>(null) }
-    if (addAgent) AddAgentToSectionDialog(sec, agents, onCreate = { addAgent = false; onCreateAgent(sec.id) }) { addAgent = false }
+    var removing by remember { mutableStateOf<String?>(null) }
+    if (addAgent) AddSkillToSectionDialog(sec) { addAgent = false }
     val chats = sessions.filter { it.sectionId == sec.id }
     val busy = chats.any { it.status == SessionStatus.RUNNING }
     val waiting = chats.any { it.status == SessionStatus.WAITING_USER }
@@ -96,7 +96,7 @@ internal fun SectionRow(
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(sec.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                Text(if (sec.archived) "Arquivada · ${sec.agentIds.size} agentes" else if (!sec.configured) "Aguardando ativação" else "${sec.agentIds.size} agentes · coordenador",
+                Text(if (sec.archived) "Arquivada · ${sec.agentIds.size} skills" else if (!sec.configured) "Aguardando ativação" else "${sec.agentIds.size} skills · coordenador",
                     fontSize = 12.sp, color = c.ink3, maxLines = 1)
             }
             if (busy) PulsingDot(c.ok) else StatusDot(if (waiting) SessionStatus.WAITING_USER else SessionStatus.IDLE)
@@ -108,7 +108,7 @@ internal fun SectionRow(
             DropdownMenuItem(text = { Text("Abrir") }, leadingIcon = { Icon(Icons.Rounded.ChatBubbleOutline, null) }, onClick = { menu = false; onOpen(sec.sessionId) })
             DropdownMenuItem(text = { Text("Limpar contexto") }, leadingIcon = { Icon(Icons.Rounded.CleaningServices, null) }, onClick = { menu = false; confirm = "clear" })
             DropdownMenuItem(text = { Text("Reiniciar") }, leadingIcon = { Icon(Icons.Rounded.RestartAlt, null) }, onClick = { menu = false; confirm = "restart" })
-            DropdownMenuItem(text = { Text("Adicionar agente") }, leadingIcon = { Icon(Icons.Rounded.PersonAdd, null) }, onClick = { menu = false; addAgent = true })
+            DropdownMenuItem(text = { Text("Adicionar skill") }, leadingIcon = { Icon(Icons.Rounded.AutoAwesome, null) }, onClick = { menu = false; addAgent = true })
             if (sec.archived) DropdownMenuItem(text = { Text("Restaurar") }, leadingIcon = { Icon(Icons.Rounded.Unarchive, null) }, onClick = { menu = false; app.agent.restoreSection(sec.id) })
             else DropdownMenuItem(text = { Text("Arquivar") }, leadingIcon = { Icon(Icons.Rounded.Archive, null) }, onClick = { menu = false; app.agent.archiveSection(sec.id) })
             DropdownMenuItem(text = { Text("Excluir seção", color = c.err) }, leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = c.err) }, onClick = { menu = false; confirm = "delete" })
@@ -116,7 +116,7 @@ internal fun SectionRow(
     }
     androidx.compose.animation.AnimatedVisibility(expanded) {
         Column(Modifier.padding(start = 22.dp)) {
-            agents.firstOrNull { it.id == sec.coordinatorAgentId }?.let { coord ->
+            app.store.generalAgent().let { coord ->
                 val main = chats.firstOrNull { it.id == sec.sessionId }
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onOpen(sec.sessionId) }
                     .padding(horizontal = 8.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -125,39 +125,35 @@ internal fun SectionRow(
                     if (main?.status == SessionStatus.RUNNING) PulsingDot(c.ok) else StatusDot(main?.status ?: SessionStatus.IDLE)
                 }
             }
-            val ordered = SidebarOrder.apply(sec.agentIds, sec.memberOrder).mapNotNull { id -> agents.firstOrNull { it.id == id } }
-            ReorderableColumn(ordered.map { it.id }, onMove = { from, to ->
-                // Só a ordem visual muda (memberOrder); a identidade e o papel do agente ficam iguais.
-                app.store.upsertSection(sec.copy(memberOrder = SidebarOrder.move(ordered.map { it.id }, from, to)))
+            val ordered = SidebarOrder.apply(sec.agentIds, sec.memberOrder)
+            ReorderableColumn(ordered, onMove = { from, to ->
+                // Só a ordem visual muda (memberOrder).
+                app.store.upsertSection(sec.copy(memberOrder = SidebarOrder.move(ordered, from, to)))
             }) { id ->
-                val a = ordered.first { it.id == id }
-                val chat = chats.firstOrNull { it.agentId == a.id && it.id != sec.sessionId }
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { if (chat != null) onOpen(chat.id) else onOpenAgent(a.id) }
+                val skill = dev.fluwy.app.data.GeneralAgent.skillOf(id) ?: id
+                val chat = chats.firstOrNull { it.agentId == id && it.id != sec.sessionId }
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { if (chat != null) onOpen(chat.id) }
                     .padding(horizontal = 8.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                    AgentFace(Color(a.color), a.face, 20.dp); Spacer(Modifier.width(8.dp))
-                    Text(a.name, fontSize = 14.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    // agente trabalhando agora: ponto verde pulsando (um por agente ativo)
+                    Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(18.dp), tint = c.accent); Spacer(Modifier.width(8.dp))
+                    Text(skill, fontSize = 14.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (chat?.status == SessionStatus.RUNNING) PulsingDot(c.ok) else StatusDot(chat?.status ?: SessionStatus.IDLE)
-                    IconButton({ removing = a }, Modifier.size(28.dp)) { Icon(Icons.Rounded.Close, "Remover ${a.name}", Modifier.size(16.dp), tint = c.ink3) }
+                    IconButton({ removing = id }, Modifier.size(28.dp)) { Icon(Icons.Rounded.Close, "Remover $skill", Modifier.size(16.dp), tint = c.ink3) }
                 }
             }
         }
     }
     }
-    removing?.let { ag ->
-        AlertDialog(onDismissRequest = { removing = null }, title = { Text("Remover ${ag.name}?") },
-            text = { Text("Tirar da seção mantém o agente na sua biblioteca. Excluir apaga o agente de vez (de todas as seções).") },
-            confirmButton = { Row {
-                TextButton({ app.agent.removeAgentFromSection(sec.id, ag.id, delete = false); removing = null }) { Text("Tirar da seção") }
-                TextButton({ app.agent.removeAgentFromSection(sec.id, ag.id, delete = true); removing = null }) { Text("Excluir", color = c.err) }
-            } },
+    removing?.let { id ->
+        AlertDialog(onDismissRequest = { removing = null }, title = { Text("Tirar a skill ${dev.fluwy.app.data.GeneralAgent.skillOf(id) ?: id} da seção?") },
+            text = { Text("A skill continua na sua biblioteca; só deixa de fazer parte deste time.") },
+            confirmButton = { TextButton({ app.agent.removeSkillFromSection(sec.id, id); removing = null }) { Text("Tirar da seção") } },
             dismissButton = { TextButton({ removing = null }) { Text("Cancelar") } })
     }
     confirm?.let { kind ->
         val (title, body, action) = when (kind) {
             "clear" -> Triple("Limpar contexto?", "Apaga TUDO da seção: conversa de todos os agentes, histórico, arquivos do workspace, terminais e dados seguros. O time fica parado esperando um novo pedido.", "Limpar")
-            "restart" -> Triple("Reiniciar a seção?", "Apaga TUDO (conversa, histórico, workspace, terminais, dados seguros) e o coordenador recomeça do zero pelo pedido original. Agentes e permissões continuam.", "Reiniciar")
-            else -> Triple("Excluir a seção “${sec.name}”?", "Remove a seção, os chats dela e os ${sec.agentIds.size + 1} agentes criados para ela.", "Excluir")
+            "restart" -> Triple("Reiniciar a seção?", "Apaga TUDO (conversa, histórico, workspace, terminais, dados seguros) e o coordenador recomeça do zero pelo pedido original. Skills e permissões continuam.", "Reiniciar")
+            else -> Triple("Excluir a seção “${sec.name}”?", "Remove a seção e os chats dela. As skills continuam na sua biblioteca.", "Excluir")
         }
         AlertDialog(
             onDismissRequest = { confirm = null },
@@ -167,7 +163,6 @@ internal fun SectionRow(
                     "clear" -> app.agent.clearSectionContext(sec.id)
                     "restart" -> app.agent.restartSection(sec.id)
                     else -> {
-                        (sec.agentIds + sec.coordinatorAgentId).forEach { dev.fluwy.app.scheduler.Heartbeat.cancel(app, it) }
                         app.store.deleteSection(sec.id).forEach { app.deleteChat(it) }
                         runCatching { app.sandbox.deleteEnvironment("section_${sec.id}") }  // workspace compartilhado do time
                     }
@@ -179,51 +174,43 @@ internal fun SectionRow(
     }
 }
 
-/**
- * Adicionar agente à seção: uma lista com rolagem — agentes da sua biblioteca e os agentes bots do catálogo.
- * Um toque adiciona (bot do catálogo é instalado na biblioteca e já entra no time). "Criar novo agente" abre a tela
- * completa de criação (boneco, estados, instruções, modelo, autonomia) e o agente salvo entra na seção.
- */
+/** Adicionar skill à seção: lista das skills ativas; um toque adiciona (o membro é o agente geral com a skill). */
 @Composable
-internal fun AddAgentToSectionDialog(sec: dev.fluwy.app.data.Section, agents: List<AgentProfile>, onCreate: () -> Unit, onDone: () -> Unit) {
+internal fun AddSkillToSectionDialog(sec: dev.fluwy.app.data.Section, onDone: () -> Unit) {
     val c = Fluwy.c
     val app = FluwyApp.instance
     var query by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf<String?>(null) }
-    val library = remember(agents, sec, query) {
-        agents.filter { it.id != sec.coordinatorAgentId && it.id !in sec.agentIds && !it.name.startsWith("Coordenador ·") }
-            .filter { query.isBlank() || it.name.contains(query, true) || it.mission.contains(query, true) }
+    var aiDialog by remember { mutableStateOf(false) }
+    val all by app.skills.skills.collectAsState()
+    val shown = remember(all, sec, query) {
+        all.filter { it.enabled && it.valid && dev.fluwy.app.data.GeneralAgent.memberId(it.name) !in sec.agentIds }
+            .filter { query.isBlank() || it.name.contains(query, true) || it.description.contains(query, true) }
     }
-    val allBots = remember { dev.fluwy.app.agent.BotCatalog.all() }
-    val bots = remember(allBots, agents, query) {
-        val have = agents.map { it.name.lowercase() }.toSet()
-        dev.fluwy.app.agent.BotCatalog.search(allBots, query, null).filter { it.name.lowercase() !in have }
-    }
-    AlertDialog(onDismissRequest = onDone, title = { Text("Adicionar agente · ${sec.name}", maxLines = 2, overflow = TextOverflow.Ellipsis) },
+    AlertDialog(onDismissRequest = onDone, title = { Text("Adicionar skill · ${sec.name}", maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
             Column {
                 notice?.let { Text(it, fontSize = 12.sp, color = c.ok, modifier = Modifier.padding(bottom = 6.dp)) }
-                OutlinedTextField(query, { query = it }, placeholder = { Text("Buscar agentes e bots") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(query, { query = it }, placeholder = { Text("Buscar skills") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(6.dp))
                 androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().heightIn(max = 380.dp)) {
-                    if (library.isNotEmpty()) item { Text("SUA BIBLIOTECA", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = c.ink3, modifier = Modifier.padding(vertical = 6.dp)) }
-                    items(library, key = { "a-" + it.id }) { a ->
-                        AddAgentRow(a.name, a.mission, { AgentFace(Color(a.color), a.face, 24.dp) }) { notice = app.agent.addAgentToSection(sec.id, a.id) }
-                    }
-                    if (bots.isNotEmpty()) item { Text("AGENTES BOTS (${bots.size})", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = c.ink3, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp)) }
-                    items(bots, key = { "b-" + it.id }) { b ->
-                        AddAgentRow(b.name, b.summary, { AgentFace(Color(dev.fluwy.app.agent.BotCatalog.colorFor(b)), dev.fluwy.app.agent.BotCatalog.faceFor(b), 24.dp) }) {
-                            val ag = dev.fluwy.app.agent.BotCatalog.draft(b, dev.fluwy.app.device.BrowserAutonomyPolicy.setEnabled(AgentProfile(name = ""), true))
-                            app.store.upsertAgent(ag)
-                            notice = app.agent.addAgentToSection(sec.id, ag.id)
+                    items(shown, key = { it.name }) { sk ->
+                        AddAgentRow(sk.name, sk.description, { Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(22.dp), tint = c.accent) }) {
+                            notice = app.agent.addSkillToSection(sec.id, sk.name)
                         }
                     }
-                    if (library.isEmpty() && bots.isEmpty()) item { Text("Nada encontrado. Crie um agente novo.", fontSize = 13.sp, color = c.ink3) }
+                    if (shown.isEmpty()) item { Text("Nenhuma skill disponível.", fontSize = 13.sp, color = c.ink3) }
                 }
             }
         },
-        confirmButton = { TextButton(onCreate) { Text("Criar novo agente") } },
+        // Skill que não existe: o skill-creator cria no chat da seção e, se passar nos testes, ela entra no time.
+        confirmButton = { TextButton({ aiDialog = true }) { Text("Criar com IA") } },
         dismissButton = { TextButton(onDone) { Text("Fechar") } })
+    if (aiDialog) SkillCreatorDialog(initial = query, onDismiss = { aiDialog = false }) { req ->
+        aiDialog = false
+        val started = dev.fluwy.app.skills.creator.SkillCreatorRunner.start(sec.sessionId, req) { name -> app.agent.addSkillToSection(sec.id, name) }
+        notice = if (started) "Criando a skill no chat da seção; ao passar nos testes ela entra no time." else "Já há um skill-creator em andamento nesta seção."
+    }
 }
 
 @Composable

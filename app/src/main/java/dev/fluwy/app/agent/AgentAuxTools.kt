@@ -12,7 +12,6 @@ import dev.fluwy.app.data.SectionTask
 import dev.fluwy.app.data.TaskStatus
 import dev.fluwy.app.data.newId
 import dev.fluwy.app.data.SessionStatus
-import dev.fluwy.app.data.Skill
 import dev.fluwy.app.data.StepStatus
 import dev.fluwy.app.data.Store
 import dev.fluwy.app.files.AtomicTextFile
@@ -246,56 +245,16 @@ internal suspend fun AgentRunner.browserFallback(sessionId: String, target: Stri
 /** Espaço das páginas: a seção inteira compartilha (chat do coordenador); fora de seção, o próprio chat. */
 internal fun AgentRunner.pageSpace(sessionId: String): String = store.section(store.session(sessionId)?.sectionId)?.sessionId ?: sessionId
 
-/**
- * Instalação feita pelo app (determinística, como o OpenBot faz antes de entregar a skill ao agente): mostra
- * "Instalando skill", baixa/valida/salva e dá o feedback no chat. Devolve a instrução para o agente continuar
- * (setup e o resto do pedido) ou null quando o pedido era só instalar — ou quando falhou.
- */
-internal suspend fun AgentRunner.runSkillInstall(sessionId: String, intent: dev.fluwy.app.skills.SkillInstallIntent.Intent): String? {
-    setActivity(sessionId, Activity(Activity.Kind.THINKING, "Instalando skill"))
-    val step = ChatItem.Step(tool = "skill_install", title = "Instalando skill", args = intent.source, result = "", status = StepStatus.RUNNING)
-    store.addItem(sessionId, step)
-    val fetched = runCatching { dev.fluwy.app.skills.SkillInstaller.fetch(intent.source, intent.name, sandbox.workspaceFor(sessionId)) }
-    val list = fetched.getOrElse { e ->
-        runCatching { dev.fluwy.app.diag.ErrorLog.log("skill", "Instalação de ${intent.source} falhou: ${e::class.java.simpleName}: ${e.message}\n${e.stackTraceToString().take(1500)}", sessionId, "skill_install") }
-        store.replaceItem(sessionId, step.copy(status = StepStatus.ERROR, result = e.message.orEmpty().take(300)))
-        val msg = "Não consegui instalar a skill de ${intent.source}: ${e.message}.\n\nFormatos aceitos: link do GitHub (owner/repo ou a pasta da skill), URL de um SKILL.md, arquivo .zip (link ou anexo) ou página que tenha um link para SKILL.md."
-        store.addItem(sessionId, ChatItem.Assistant(text = msg, final = true))
-        store.editSession(sessionId) { it.copy(llm = it.llm + LlmMessage("assistant", msg), status = SessionStatus.DONE) }
-        return null
-    }
-    val installed = list.map { f -> f to installSkill(sessionId, f) }
-    store.replaceItem(sessionId, step.copy(status = StepStatus.OK, result = installed.joinToString { it.second.first.name } + " instalada" + if (installed.size > 1) "s" else ""))
-    val report = installed.joinToString("\n\n") { (f, pair) ->
-        val (sk, written) = pair
-        "✅ Skill **${sk.name}** instalada e ativa\n" +
-            "- ${sk.description.take(220)}\n" +
-            "- Origem: ${f.source}\n" +
-            "- Arquivos (${written.size}): ${written.take(8).joinToString()}${if (written.size > 8) "…" else ""} → /root/workspace/skills/${sk.name}/\n" +
-            (if (f.meta.problems.isNotEmpty()) "- Validação: " + f.meta.problems.joinToString("; ") + "\n" else "") +
-            (if (f.warnings.isNotEmpty()) "- ⚠ Atenção: " + f.warnings.joinToString("; ") + " (vou pedir confirmação antes de rodar isso)\n" else "") +
-            "- Para usar: mencione @${sk.name} ou peça a tarefa normalmente."
-    }
-    store.addItem(sessionId, ChatItem.Assistant(text = report, final = !intent.followUp))
-    store.editSession(sessionId) { it.copy(llm = it.llm + LlmMessage("assistant", report)) }
-    if (!intent.followUp) {
-        store.editSession(sessionId) { it.copy(status = SessionStatus.DONE) }
-        return null
-    }
-    val main = installed.first()
-    return "[Sistema] O app já instalou a skill \"${main.second.first.name}\" em /root/workspace/skills/${main.second.first.name}/ (SKILL.md + arquivos). " +
-        "Não reinstale, não baixe o SKILL.md de novo e não procure a skill em outro lugar. Agora conclua o resto do pedido do usuário seguindo o SKILL.md abaixo " +
-        "(seção de setup/instalação/uso), passo a passo, conferindo cada resultado. \"Minha máquina\"/\"no meu computador\" = este aparelho: comandos no terminal Linux do app (shell; ~ é /root) " +
-        "e servidores em localhost abrem no browser do app. Se faltar algo que só o usuário tem (conta, chave, programa), diga exatamente o que falta." +
-        (if (main.first.warnings.isNotEmpty()) " ⚠ Antes de rodar comandos marcados como arriscado (${main.first.warnings.joinToString()}), peça confirmação." else "") +
-        "\n\n--- SKILL.md ---\n" + main.first.meta.body.take(10_000)
-}
-
 /** Caminho em ~/… ou /root/… dentro do sandbox desta conversa (somente leitura). Null se sair dele. */
 internal fun AgentRunner.sandboxHomeFile(sessionId: String, raw: String): java.io.File? {
     val p = raw.trim().let { if (it.startsWith("~/")) "/root/" + it.removePrefix("~/") else if (it == "~") "/root" else it }
     if (!p.startsWith("/root") || p.startsWith("/root/connectors")) return null
     return runCatching {
+        // Skills montadas em /root/skills (filesDir/skills): leitura liberada dentro dessa pasta.
+        if (p == "/root/skills" || p.startsWith("/root/skills/")) {
+            val skills = dev.fluwy.app.FluwyApp.instance.skills.root.canonicalFile
+            return@runCatching sandbox.hostFile(p, sessionId).canonicalFile.takeIf { it.path == skills.path || it.path.startsWith(skills.path + java.io.File.separator) }
+        }
         val home = sandbox.hostFile("/root", sessionId).canonicalFile
         sandbox.hostFile(p, sessionId).canonicalFile.takeIf { it.path == home.path || it.path.startsWith(home.path + java.io.File.separator) }
     }.getOrNull()
@@ -328,32 +287,6 @@ internal fun AgentRunner.notifyLoginNeeded(sessionId: String, domain: String) {
     val n = androidx.core.app.NotificationCompat.Builder(ctx, dev.fluwy.app.FluwyApp.CH_TASKS).setSmallIcon(android.R.drawable.ic_lock_idle_lock)
         .setContentTitle("Login necessário: $domain").setContentText("Entre com a sua conta para o agente continuar.").setContentIntent(pi).setAutoCancel(true).build()
     androidx.core.app.NotificationManagerCompat.from(ctx).notify(domain.hashCode(), n)
-}
-
-/** Pasta do app onde ficam os arquivos das skills instaladas. */
-internal fun AgentRunner.skillStore(name: String) = java.io.File(ctx.filesDir, "skills/" + dev.fluwy.app.skills.SkillPackage.slugify(name))
-
-/** Salva/atualiza a skill (mantém o histórico) e copia os arquivos para o workspace da conversa. */
-internal fun AgentRunner.installSkill(sessionId: String, f: dev.fluwy.app.skills.SkillInstaller.Fetched): Pair<Skill, List<String>> {
-    val existing = store.state.value.skills.firstOrNull { !it.builtIn && it.name.equals(f.meta.name, true) }
-    val written = dev.fluwy.app.skills.SkillInstaller.writeFolder(skillStore(f.meta.name), f)
-    val sk = Skill(id = existing?.id ?: dev.fluwy.app.data.newId(), name = f.meta.name, description = f.meta.description,
-        instructions = f.meta.body, enabled = true, source = f.source, files = written,
-        revisions = existing?.let { (listOf(it.instructions) + it.revisions).take(10) }.orEmpty())
-    store.upsertSkill(sk)
-    ensureSkillFiles(sessionId, sk)
-    return sk to written
-}
-
-/** Copia os arquivos da skill para /root/workspace/skills/<nome>/ (para scripts/templates funcionarem nesta conversa). */
-internal fun AgentRunner.ensureSkillFiles(sessionId: String, sk: Skill) {
-    if (sk.source.isBlank() && sk.files.isEmpty()) return  // skill criada no app: só instruções
-    runCatching {
-        val src = skillStore(sk.name).takeIf { it.isDirectory } ?: return
-        val dst = java.io.File(sandbox.workspaceFor(sessionId), "skills/" + dev.fluwy.app.skills.SkillPackage.slugify(sk.name))
-        src.copyRecursively(dst, overwrite = true)
-        dst.walkTopDown().filter { it.isFile && (it.name.endsWith(".sh") || it.name.endsWith(".py")) }.forEach { it.setExecutable(true) }
-    }
 }
 
 /** Marca da tarefa atual: muda a cada mensagem REAL do usuário (mensagens do coordenador/sistema não zeram a conta). */

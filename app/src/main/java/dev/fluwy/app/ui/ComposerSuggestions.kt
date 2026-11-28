@@ -25,16 +25,15 @@ import dev.fluwy.app.agent.MentionSuggest
 import dev.fluwy.app.agent.Mentions
 import dev.fluwy.app.agent.SlashCommands
 import dev.fluwy.app.data.AgentProfile
-import dev.fluwy.app.data.Skill
 import dev.fluwy.app.ui.theme.Fluwy
 
 /** Uma linha da caixa de sugestões. [replaceAll]: substitui o texto todo (comandos) em vez do último token. */
 data class ComposerSuggestion(val label: String, val description: String, val insert: String, val icon: ImageVector, val replaceAll: Boolean = false, val header: String? = null)
 
 /** Monta as sugestões do Composer a partir do texto atual. */
-fun composerSuggestions(text: String, token: String, skills: List<Skill>, agents: List<AgentProfile>, targets: List<Mentions.Target>): List<ComposerSuggestion> {
+fun composerSuggestions(text: String, token: String, skills: List<dev.fluwy.app.skills.SkillPackage>, agents: List<AgentProfile>, targets: List<Mentions.Target>): List<ComposerSuggestion> {
     SlashCommands.pickerQuery(text)?.let { (cmd, q) ->
-        val items = if (cmd == "/skill") skills.filter { it.enabled }.map { it.name to it.description }
+        val items = if (cmd == "/skill") skills.filter { it.enabled && it.valid }.map { it.name to it.description }
             else agents.map { it.name to it.mission.ifBlank { it.instructions } }
         return items.filter { q.isBlank() || it.first.contains(q, true) }.take(30).map { (name, desc) ->
             ComposerSuggestion("@$name", desc.take(60), "@$name ", if (cmd == "/skill") Icons.Rounded.AutoAwesome else Icons.Rounded.SmartToy, replaceAll = true)
@@ -47,8 +46,11 @@ fun composerSuggestions(text: String, token: String, skills: List<Skill>, agents
             ComposerSuggestion(c.name + (c.arg?.let { " $it" } ?: ""), c.description, SlashCommands.insertText(c), Icons.Rounded.Terminal, replaceAll = true, header = header)
         }
     }
+    // "@skill-creator": comando de criação de skill (ver SkillCreatorRunner).
+    val creator = if (token.startsWith("@") && token.length > 1 && "skill-creator".startsWith(token.drop(1), true))
+        listOf(ComposerSuggestion("@skill-creator", "Cria, testa e instala uma skill nova", "@skill-creator ", Icons.Rounded.AutoAwesome, replaceAll = true)) else emptyList()
     val names: (String) -> String = { slug -> runCatching { dev.fluwy.app.browser.WebApiHub.find(FluwyApp.instance, slug)?.name }.getOrNull() ?: "" }
-    return MentionSuggest.suggest(token, targets, targets, names).map {
+    return creator + MentionSuggest.suggest(token, targets, targets, names).map {
         ComposerSuggestion(it.label, it.description, it.insert, if (it.kind == Mentions.Kind.WEBAPI) Icons.Rounded.Api else Icons.Rounded.Cable)
     }
 }

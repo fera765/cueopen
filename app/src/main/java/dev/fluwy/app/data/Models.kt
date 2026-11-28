@@ -419,8 +419,8 @@ data class AgentProfile(
 )
 
 /**
- * Seção: um time de Agents criado a partir de um pedido em linguagem natural ("crie uma seção
- * Direct Response com estes agentes…"). Tem um Agent coordenador e um chat próprio na sidebar.
+ * Seção: um time criado a partir de um pedido em linguagem natural. O coordenador é o agente geral no chat da
+ * seção; cada membro (ids `skill:<nome>` em [agentIds]) é o agente geral operando com aquela skill carregada.
  */
 @Serializable
 data class Section(
@@ -453,6 +453,12 @@ data class Section(
     /** Seção arquivada: parada e fora da lista principal, com tudo preservado para restaurar depois. */
     val archived: Boolean = false,
     val appAgentId: String = "",
+    /** Card de ativação: "100% autônomo" vale só para esta seção (o agente geral continua com as confirmações globais). */
+    val fullAuto: Boolean = false,
+    val useBrowser: Boolean = true,
+    val useTerminal: Boolean = true,
+    /** Regras do usuário para o coordenador (antes ficavam nas instruções do agente coordenador). */
+    val coordinatorRules: String = "",
     /** Contrato de dados do app (chaves de state.data e formato), definido por quem construiu o app. */
     val appContract: String = "",
 )
@@ -500,23 +506,6 @@ data class Connector(
     val gatewayRef: String? = null,
     /** Resumo das contas/apps conectados no hub (cache para o prompt: o agente não precisa listar de novo). */
     val inventory: String? = null,
-)
-
-@Serializable
-data class Skill(
-    val id: String = newId(),
-    val name: String,
-    val description: String,
-    val instructions: String,
-    val icon: String = "sparkles",
-    val enabled: Boolean = true,
-    val builtIn: Boolean = false,
-    /** Versões anteriores das instruções (mais recente primeiro), guardadas a cada revisão. */
-    val revisions: List<String> = emptyList(),
-    /** Origem da instalação (github.com/owner/repo/pasta@commit ou URL do SKILL.md). Vazio = criada no app. */
-    val source: String = "",
-    /** Arquivos que vieram com a skill (scripts, templates), guardados no app e copiados para o workspace ao usar. */
-    val files: List<String> = emptyList(),
 )
 
 @Serializable
@@ -631,6 +620,8 @@ data class Settings(
     val keepRecentMessages: Int = 10,
     /** Migração única do consentimento de background dos agentes autônomos preexistentes. */
     val deviceBackgroundConsentMigrated: Boolean = false,
+    /** Migração para o agente geral único já rodou (apagou agentes e seções antigas). */
+    val generalAgentMigrated: Boolean = false,
     /** IDs refer to profiles held by the encrypted proxy store, never credentials. */
     val browserProxyId: String? = null,
     val terminalProxyId: String? = null,
@@ -641,7 +632,6 @@ data class Settings(
 data class AppState(
     val sessions: List<Session> = emptyList(),
     val agents: List<AgentProfile> = emptyList(),
-    val skills: List<Skill> = BuiltInSkills.all,
     val scheduled: List<ScheduledTask> = emptyList(),
     val knowledge: List<KnowledgeItem> = emptyList(),
     val memories: List<MemoryItem> = emptyList(),

@@ -11,7 +11,6 @@ import dev.fluwy.app.data.SectionTask
 import dev.fluwy.app.data.TaskStatus
 import dev.fluwy.app.data.newId
 import dev.fluwy.app.data.SessionStatus
-import dev.fluwy.app.data.Skill
 import dev.fluwy.app.data.StepStatus
 import dev.fluwy.app.data.Store
 import dev.fluwy.app.files.AtomicTextFile
@@ -124,8 +123,7 @@ internal suspend fun AgentRunner.workflowTool(argsJson: String): String = runCat
     when (val action = o.optString("action").trim().lowercase()) {
         "list" -> st.flows.value.joinToString("\n") { "- " + describe(it) }.ifBlank { "Nenhum fluxo ainda." } +
             "\n\nConversas do app (para atendente session= / agent): " + store.state.value.sessions.filter { !it.title.startsWith("[Workflow]") }.sortedByDescending { it.updatedAt }.take(15).joinToString(" | ") { it.title.take(60) }.ifBlank { "nenhuma" } +
-            "\nAgentes: " + store.state.value.agents.joinToString(" | ") { it.name }.ifBlank { "nenhum" } +
-            "\nSe o usuário pediu um fluxo ligado a uma conversa ou agente e não disse qual exatamente, pergunte com ask_question usando ESTES nomes como opções."
+            "\nSe o usuário pediu um fluxo ligado a uma conversa e não disse qual exatamente, pergunte com ask_question usando ESTES nomes como opções."
         "get" -> find()?.let { kotlinx.serialization.json.Json.encodeToString(dev.fluwy.app.workflow.Workflow.serializer(), it) } ?: notFound
         "create", "update" -> {
             val j = org.json.JSONObject(o.optString("workflow_json").ifBlank { "{}" })

@@ -38,6 +38,6 @@ class DemoRecorderTest {
         val p = DemoRecorder.toPrompt(listOf("Tocar em o botão \"<b>x</b>\"", "Enviar o formulário"))
         assertTrue(p.contains("1. Tocar em o botão \"&lt;b&gt;x&lt;/b&gt;\""))
         assertTrue(p.contains("2. Enviar o formulário"))
-        assertTrue(p.contains("create_skill"))
+        assertTrue(p.contains("SKILL.md"))
     }
 }

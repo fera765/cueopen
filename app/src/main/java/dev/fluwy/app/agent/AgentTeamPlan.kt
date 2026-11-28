@@ -12,7 +12,6 @@ import dev.fluwy.app.data.SectionTask
 import dev.fluwy.app.data.TaskStatus
 import dev.fluwy.app.data.newId
 import dev.fluwy.app.data.SessionStatus
-import dev.fluwy.app.data.Skill
 import dev.fluwy.app.data.StepStatus
 import dev.fluwy.app.data.Store
 import dev.fluwy.app.files.AtomicTextFile
@@ -167,10 +166,10 @@ internal fun AgentRunner.noteEarlyWake(sessionId: String) {
         dev.fluwy.app.prompts.Prompts.render("runner.22", mapOf<String, Any?>("lb" to "{{")))) }
 }
 
-internal fun AgentRunner.sectionAuto(sec: Section): Boolean = store.agent(sec.coordinatorAgentId)?.confirmMode == "auto"
+internal fun AgentRunner.sectionAuto(sec: Section): Boolean = sec.fullAuto || store.generalAgent().confirmMode == "auto"
 /** Chat de seção (coordenador ou agente) configurada como 100% autônoma. */
 internal fun AgentRunner.autoSectionSession(sessionId: String): Boolean =
-    store.session(sessionId)?.let { s -> s.sectionId != null && store.agent(s.agentId)?.confirmMode == "auto" } == true
+    store.session(sessionId)?.let { s -> store.section(s.sectionId)?.let { sectionAuto(it) } } == true
 
 /**
  * Seção autônoma: o coordenador parou (feedback, pergunta ou fim de um plano) com o time ocioso e sem declarar

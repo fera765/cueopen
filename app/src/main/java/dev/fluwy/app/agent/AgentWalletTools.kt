@@ -12,7 +12,6 @@ import dev.fluwy.app.data.SectionTask
 import dev.fluwy.app.data.TaskStatus
 import dev.fluwy.app.data.newId
 import dev.fluwy.app.data.SessionStatus
-import dev.fluwy.app.data.Skill
 import dev.fluwy.app.data.StepStatus
 import dev.fluwy.app.data.Store
 import dev.fluwy.app.files.AtomicTextFile
@@ -102,7 +101,7 @@ import dev.fluwy.app.agent.AgentRunner.LoopGuards.similar
 internal suspend fun AgentRunner.walletTools(inv: ToolInvocation): String? = with(inv) {
     when (call.name) {
         "wallet_get_address" -> {
-            val agentId = store.session(sessionId)?.agentId
+            val agentId: String = dev.fluwy.app.data.GeneralAgent.ID  // carteira do agente geral único
             val policies = WalletAgentPolicyStore(ctx.applicationContext)
             when {
                 agentId.isNullOrBlank() -> "ERRO: esta sessão não pertence a um agente."
@@ -120,7 +119,7 @@ internal suspend fun AgentRunner.walletTools(inv: ToolInvocation): String? = wit
             }
         }
         "wallet_get_balance" -> {
-            val agentId = store.session(sessionId)?.agentId
+            val agentId: String = dev.fluwy.app.data.GeneralAgent.ID  // carteira do agente geral único
             val policies = WalletAgentPolicyStore(ctx.applicationContext)
             when {
                 agentId.isNullOrBlank() -> "ERRO: esta sessão não pertence a um agente."
@@ -166,7 +165,7 @@ internal suspend fun AgentRunner.walletTools(inv: ToolInvocation): String? = wit
         "wallet_request_transfer" -> walletRequestTransfer(sessionId, s("recipient"), s("amount_sol"))
         "market_price", "market_candles", "market_liquidity", "market_discover", "market_token_info",
         "wallet_list_tokens", "wallet_swap", "trade_set_rule", "trade_list", "trade_cancel", "trade_update_rule" -> {
-            val agentId = store.session(sessionId)?.agentId
+            val agentId: String = dev.fluwy.app.data.GeneralAgent.ID  // carteira do agente geral único
             val policies = WalletAgentPolicyStore(ctx.applicationContext)
             if (agentId.isNullOrBlank() || store.agent(agentId) == null) {
                 "Recusado: esta sessão não está vinculada a um agente local válido."

@@ -218,7 +218,7 @@ fun toolIcon(tool: String): ImageVector = when {
     tool.startsWith("browser") -> Icons.Rounded.Language
     tool.startsWith("file") -> Icons.Rounded.EditNote
     tool == "remember" -> Icons.Rounded.Psychology
-    tool == "create_skill" -> Icons.Rounded.AutoAwesome
+    tool == "skill_load" -> Icons.Rounded.AutoAwesome
     tool == "multi_agent_worker" -> Icons.Rounded.CheckCircle
     tool == "clear" -> Icons.Rounded.CleaningServices
     tool == "compact" -> Icons.Rounded.Compress

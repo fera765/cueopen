@@ -3,6 +3,7 @@ package dev.fluwy.app.agent
 import dev.fluwy.app.browser.BrowserHost
 import dev.fluwy.app.data.AgentProfile
 import dev.fluwy.app.data.ChatItem
+import dev.fluwy.app.data.GeneralAgent
 import dev.fluwy.app.data.KnowledgeItem
 import dev.fluwy.app.data.LlmMessage
 import dev.fluwy.app.data.PlanPhase
@@ -12,7 +13,6 @@ import dev.fluwy.app.data.SectionTask
 import dev.fluwy.app.data.TaskStatus
 import dev.fluwy.app.data.newId
 import dev.fluwy.app.data.SessionStatus
-import dev.fluwy.app.data.Skill
 import dev.fluwy.app.data.StepStatus
 import dev.fluwy.app.data.Store
 import dev.fluwy.app.files.AtomicTextFile
@@ -103,91 +103,53 @@ internal fun AgentRunner.scheduleLabel(m: Int): String = when {
     m % 60 == 0 -> if (m == 60) "a cada hora" else "a cada ${m / 60} horas"
     else -> "a cada $m min"
 }
-/** Agente da biblioteca pelo id ou pelo nome (sem acento/caixa). Coordenadores de outras seções não entram. */
-internal fun AgentRunner.libraryAgent(key: String): AgentProfile? {
-    if (key.isBlank()) return null
-    fun norm(x: String) = java.text.Normalizer.normalize(x, java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
-    val k = norm(key)
-    val pool = store.state.value.agents.filterNot { it.name.startsWith("Coordenador ·") }
-    return pool.firstOrNull { it.id == key } ?: pool.firstOrNull { norm(it.name) == k }
+/** Lista do time (skills) no prompt do coordenador. */
+internal fun AgentRunner.rosterOf(sec: Section): String = sec.agentIds.mapNotNull { GeneralAgent.skillOf(it) }.joinToString("\n") { name ->
+    "- $name: " + (dev.fluwy.app.FluwyApp.instance.skills.find(name)?.description?.take(200) ?: "skill indisponível")
 }
 
-/** Lista do time no texto do coordenador (refeita quando entra alguém novo). */
-internal fun AgentRunner.rosterOf(sec: Section): String = sec.agentIds.mapNotNull { store.agent(it) }
-    .joinToString("\n") { "- ${it.name}: ${it.mission.ifBlank { it.instructions.lineSequence().drop(1).firstOrNull().orEmpty() }}" }
-
+/**
+ * create_section com skills: o coordenador é o agente geral no chat da seção e cada membro é o agente geral
+ * com uma skill carregada (id `skill:<nome>`). [skillsJson] = array de nomes ou de objetos {"skill": "<nome>"}.
+ */
 internal fun AgentRunner.createSection(
     sessionId: String, name: String, description: String, coordinatorInstructions: String,
-    agentsJson: String, firstTask: String, capsCsv: String, suggestWallet: Boolean,
+    skillsJson: String, firstTask: String, capsCsv: String, suggestWallet: Boolean,
     autonomous: Boolean = false, scheduleMinutes: Int = 0,
 ): ToolResult {
     val title = name.trim().take(40)
     if (title.isBlank()) return ToolResult("ERRO: informe o nome da seção.")
     store.state.value.sections.firstOrNull { it.name.equals(title, ignoreCase = true) }?.let { existing ->
         if (existing.configured) return ToolResult("Já existe uma seção ativa chamada \"$title\". Use a existente (está na sidebar) ou peça outro nome ao usuário.")
-        // seção criada mas não ativada: mostra o card de autorização de novo
         store.addItem(sessionId, ChatItem.SectionSetup(sectionId = existing.id, sectionName = existing.name,
-            agentNames = (listOf(existing.coordinatorAgentId) + existing.agentIds).mapNotNull { store.agent(it)?.name }))
+            agentNames = listOf("Coordenador") + existing.agentIds.mapNotNull { GeneralAgent.skillOf(it) }))
         return ToolResult("A seção \"$title\" já existia sem ativação; mostrei o card de autorização de novo. Aguarde o usuário.", SessionStatus.WAITING_USER)
     }
-    val arr = runCatching { json.parseToJsonElement(agentsJson).jsonArray }.getOrNull()
-        ?: return ToolResult("ERRO: agents_json deve ser um array JSON de objetos {name, role, description, rules}.")
-    if (arr.isEmpty() || arr.size > 12) return ToolResult("ERRO: informe de 1 a 12 agentes.")
-    val faces = dev.fluwy.app.ui.mascot.Mascots.builtinIds
+    val library = dev.fluwy.app.FluwyApp.instance.skills
+    val wanted = SectionSkills.parse(skillsJson)
+    val skills = wanted.mapNotNull { library.find(it)?.takeIf { sk -> sk.enabled && sk.valid }?.name }.distinct().take(12)
+    val missing = wanted.filter { library.find(it) == null }.distinct().take(6)
+    if (skills.isEmpty()) return ToolResult(dev.fluwy.app.prompts.Prompts.render("section.no_skills",
+        mapOf<String, Any?>("available" to library.enabled().joinToString(", ") { it.name }.take(1_500))))
     val sectionId = newId()
-    val reused = mutableSetOf<String>()
-    val members = arr.mapIndexedNotNull { idx, el ->
-        val o = el as? JsonObject ?: return@mapIndexedNotNull null
-        fun f(k: String) = runCatching { o[k]?.jsonPrimitive?.contentOrNull }.getOrNull().orEmpty().trim()
-        fun bo(k: String, d: Boolean) = runCatching { o[k]?.jsonPrimitive?.booleanOrNull }.getOrNull() ?: d
-        val n = f("name").ifBlank { "Agente ${idx + 1}" }.take(40)
-        // Biblioteca primeiro: agente que já existe (pelo id em "existing" ou pelo mesmo nome) é reaproveitado, não duplicado.
-        libraryAgent(f("existing").ifBlank { n })?.let { found -> reused += found.id; return@mapIndexedNotNull found }
-        val role = f("role")
-        AgentProfile(
-            name = n, face = faces[(idx + 1) % faces.size], color = sectionColors[idx % sectionColors.size],
-            mission = f("description"),
-            instructions = buildString {
-                appendLine("Você é $n" + (if (role.isNotBlank()) " ($role)" else "") + ", membro da seção \"$title\".")
-                if (f("description").isNotBlank()) appendLine("Função: " + f("description"))
-                if (f("rules").isNotBlank()) appendLine("Regras fixas (valem em toda tarefa): " + f("rules"))
-                appendLine(dev.fluwy.app.prompts.Prompts.render("runner.29", mapOf<String, Any?>("lb" to "{{")))
-            }.trim(),
-            useBrowser = bo("needs_browser", true), useTerminal = bo("needs_terminal", true),
-        )
-    }
-    if (members.isEmpty()) return ToolResult(dev.fluwy.app.prompts.Prompts.render("runner.28", mapOf<String, Any?>("lb" to "{{")))
-    val roster = members.joinToString("\n") { "- ${it.name}: ${it.mission.ifBlank { it.instructions.lineSequence().drop(1).firstOrNull().orEmpty() }}" }
-    val coordinator = AgentProfile(
-        name = "Coordenador · $title".take(40), face = "bot", color = sectionColors[members.size % sectionColors.size],
-        mission = description,
-        instructions = buildString {
-            appendLine("Você é o coordenador da seção \"$title\"." + (if (description.isNotBlank()) " Objetivo: $description" else ""))
-            appendLine("Seu time:\n$roster")
-            appendLine(dev.fluwy.app.prompts.Prompts.render("runner.27", mapOf<String, Any?>("lb" to "{{")))
-            appendLine(dev.fluwy.app.prompts.Prompts.render("runner.26", mapOf<String, Any?>("lb" to "{{")))
-            if (coordinatorInstructions.isNotBlank()) appendLine("Regras definidas pelo usuário: $coordinatorInstructions")
-        }.trim(),
-    )
-    members.filter { it.id !in reused }.forEach { store.upsertAgent(it) }
-    store.upsertAgent(coordinator)
-    val chat = Session(title = "📁 $title", agentId = coordinator.id, sectionId = sectionId)
+    val chat = Session(title = "📁 $title", agentId = GeneralAgent.ID, sectionId = sectionId)
     store.upsertSession(chat)
     // Dados seguros já informados no chat de origem passam a valer para toda a seção.
     SecretVault.snapshot(sessionId).takeIf { it.isNotEmpty() }?.let { SecretVault.put(chat.id, it) }
     val task = firstTask.trim().ifBlank {
         store.session(sessionId)?.llm?.lastOrNull { it.role == "user" && it.content?.startsWith("[") != true }?.content.orEmpty()
     }
-    store.upsertSection(Section(id = sectionId, name = title, description = description.trim(), coordinatorAgentId = coordinator.id,
-        agentIds = members.map { it.id }, sessionId = chat.id, configured = false, firstTask = task, originSessionId = sessionId,
-        autonomous = autonomous || scheduleMinutes > 0, scheduleMinutes = scheduleMinutes.coerceIn(0, 10_080)))
+    store.upsertSection(Section(id = sectionId, name = title, description = description.trim(), coordinatorAgentId = GeneralAgent.ID,
+        agentIds = skills.map { GeneralAgent.memberId(it) }, sessionId = chat.id, configured = false, firstTask = task, originSessionId = sessionId,
+        autonomous = autonomous || scheduleMinutes > 0, scheduleMinutes = scheduleMinutes.coerceIn(0, 10_080),
+        coordinatorRules = coordinatorInstructions.trim().take(2_000)))
     val allowedCaps = setOf(dev.fluwy.app.device.DeviceCapPolicy.BACKGROUND, dev.fluwy.app.device.DeviceCapPolicy.POST_NOTIFICATIONS,
         dev.fluwy.app.device.DeviceCapPolicy.PHONE_NOTIFICATIONS, dev.fluwy.app.device.DeviceCapPolicy.ACCESSIBILITY, dev.fluwy.app.device.DeviceCapPolicy.SCREEN)
     val caps = (capsCsv.split(',').map { it.trim() } + (if (scheduleMinutes > 0) listOf(dev.fluwy.app.device.DeviceCapPolicy.BACKGROUND) else emptyList())).filter { it in allowedCaps }.distinct()
     store.addItem(sessionId, ChatItem.SectionSetup(sectionId = sectionId, sectionName = title,
-        agentNames = listOf(coordinator.name) + members.map { it.name }, suggestedCaps = caps, suggestWallet = suggestWallet, suggestAuto = autonomous || scheduleMinutes > 0))
-    return ToolResult(dev.fluwy.app.prompts.Prompts.render("runner.25", mapOf<String, Any?>("title" to (title), "members" to (members.size), "lb" to "{{")) +
-        dev.fluwy.app.prompts.Prompts.render("runner.24", mapOf<String, Any?>("lb" to "{{")), SessionStatus.WAITING_USER)
+        agentNames = listOf("Coordenador") + skills, suggestedCaps = caps, suggestWallet = suggestWallet, suggestAuto = autonomous || scheduleMinutes > 0))
+    return ToolResult(dev.fluwy.app.prompts.Prompts.render("section.created", mapOf<String, Any?>("title" to title, "members" to skills.size, "missing_list" to missing.joinToString(", ")),
+        mapOf("missing" to missing.isNotEmpty())), SessionStatus.WAITING_USER)
 }
 
 /**
@@ -237,7 +199,7 @@ internal suspend fun AgentRunner.wipeSection(sec: Section) {
 
 internal fun AgentRunner.memberSession(sec: Section, member: AgentProfile): String =
     store.state.value.sessions.firstOrNull { it.sectionId == sec.id && it.agentId == member.id && it.id != sec.sessionId }?.id
-        ?: Session(title = "${member.name} · ${sec.name}", agentId = member.id, sectionId = sec.id).also { store.upsertSession(it) }.id
+        ?: Session(title = "✨ ${member.name} · ${sec.name}", agentId = member.id, sectionId = sec.id).also { store.upsertSession(it) }.id
 
 internal suspend fun AgentRunner.teamDelegate(sessionId: String, agentName: String, task: String, wait: Boolean, timeoutMinutes: Int,
                                  taskId: String? = null): String {
@@ -247,7 +209,7 @@ internal suspend fun AgentRunner.teamDelegate(sessionId: String, agentName: Stri
     val wanted = agentName.trim()
     val member = team.firstOrNull { it.name.equals(wanted, ignoreCase = true) }
         ?: team.firstOrNull { it.name.contains(wanted, ignoreCase = true) || wanted.contains(it.name, ignoreCase = true) }
-        ?: return "ERRO: não há agente \"$agentName\" no time. Disponíveis: ${team.joinToString { it.name }}."
+        ?: return "ERRO: não há skill \"$agentName\" no time. Disponíveis: ${team.joinToString { it.name }}."
     if (task.isBlank()) return "ERRO: descreva a tarefa."
     val childId = memberSession(sec, member)
     if (isRunning(childId)) return "${member.name} ainda está trabalhando na tarefa anterior. Acompanhe com team_status; você receberá o relatório quando ele terminar."

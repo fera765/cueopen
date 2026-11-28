@@ -11,7 +11,6 @@ import dev.fluwy.app.data.SectionTask
 import dev.fluwy.app.data.TaskStatus
 import dev.fluwy.app.data.newId
 import dev.fluwy.app.data.SessionStatus
-import dev.fluwy.app.data.Skill
 import dev.fluwy.app.data.StepStatus
 import dev.fluwy.app.data.Store
 import dev.fluwy.app.files.AtomicTextFile
@@ -102,7 +101,7 @@ import dev.fluwy.app.agent.AgentRunner.LoopGuards.similar
 internal suspend fun AgentRunner.walletRequestTransfer(sessionId: String, recipient: String, amountSol: String): String {
     return run {
             // Identity comes from the selected local session, never from LLM arguments.
-            val agentId = store.session(sessionId)?.agentId
+            val agentId: String = dev.fluwy.app.data.GeneralAgent.ID  // carteira do agente geral único
             val policies = WalletAgentPolicyStore(ctx.applicationContext)
             if (agentId.isNullOrBlank() || store.agent(agentId) == null) {
                 "Pedido recusado: esta sessão não está vinculada a um agente local válido."

@@ -8,10 +8,10 @@ Caixa de mensagem do chat (`ui/Composer.kt`) com duas caixas de sugestão: `@` p
 |---|---|
 | `agent/Mentions.kt` | Reconhece menções no texto (`Mentions.find`), o nome mais longo vence. |
 | `agent/MentionSuggest.kt` | Lógica pura da caixa `@`: as duas opções iniciais, a segunda caixa e o formato do token. |
-| `agent/SlashCommands.kt` | Catálogo dos comandos `/` (grupo, descrição, argumento), filtro, ajuda e `/skill`/`/agent`. |
+| `agent/SlashCommands.kt` | Catálogo dos comandos `/` (grupo, descrição, argumento), filtro, ajuda e `/skill`. |
 | `ui/ComposerSuggestions.kt` | Monta as linhas e desenha a caixa de sugestões. |
 | `ui/ChatScreen.kt` (`onSend`) | Handlers dos comandos. |
-| `agent/AgentRunner.mentionTargets()` | Alvos conhecidos: conectores, Web APIs, skills e agents. |
+| `agent/AgentRunner.mentionTargets()` | Alvos conhecidos: conectores, Web APIs e skills. |
 | `agent/AgentPrompts.kt` + `prompts/DefaultsAgente.kt` | Trecho do prompt de sistema para menções (`agent_system.1`, `agent_system.connector_mention`). |
 
 ## `@` — Conectores e API Hub
@@ -38,10 +38,8 @@ Como o agente usa:
 | | `/autocompact` | Liga/desliga a compactação automática. |
 | | `/clear` | Reinicia a sessão do zero. |
 | | `/usage` | Uso de tokens e contexto. |
-| Skills e agentes | `/skill <skill> …` | Abre a lista de skills; escolher insere `@Skill`, que o agente carrega com `skill_load`. |
-| | `/agent <agent> …` | Abre a lista de agents; escolher insere `@Agent` (passa a tarefa). |
-| | `/create-agent <descrição>` | Cria um agent a partir da descrição (`@create-agent` ainda funciona). |
-| Abrir | `/skills`, `/agents`, `/connectors`, `/memory` | Abre a tela. |
+| Skills | `/skill <skill> …` | Abre a lista de skills ativas; escolher insere `@nome-da-skill`, que o agente carrega com `skill_load`. |
+| Abrir | `/skills`, `/agente`, `/connectors`, `/memory` | Abre a tela (`/agente` = Configurações > Agente). |
 | | `/help` | Ajuda agrupada. Comando desconhecido também mostra a ajuda. |
 
 Digitar `/` lista tudo agrupado; o filtro prioriza prefixo e depois procura no nome e na descrição. Se a mensagem for enviada como `/skill Nome resto` sem escolher na lista, `SlashCommands.resolveArgCommand` converte para `@Nome resto`.
@@ -50,11 +48,9 @@ Digitar `/` lista tudo agrupado; o filtro prioriza prefixo e depois procura no n
 
 `MentionSuggestTest`, `SlashCommandsTest` e `AgentConfigRulesTest` em `app/src/test/java/dev/fluwy/app/agent/`.
 
-## Configuração do agent
+## Configuração do agente geral
 
-`ui/AgentEditScreen.kt` organiza tudo em seções recolhíveis com resumo (`agent/AgentConfigRules.kt`): Identidade (aparência, nome, missão), Comportamento (instruções), Modelo, Ferramentas e permissões (`ui/AgentToolsPanel.kt`: ferramentas, UI conectores, acessos ao Android, confirmações, carteira), Conhecimento e skills, Autonomia e agenda (horário ativo, orçamento, notificação) e Avançado (estatísticas, zerar falhas, excluir com confirmação). Salvar fica bloqueado com nome vazio, repetido ou janela de horário inválida.
-
-## Limitações
-
-- O token mostra a chave técnica no campo de texto; o nome legível aparece na caixa de sugestões.
-- `/new` só navega para a Home; a sessão nova é criada ao enviar a primeira mensagem.
+Não há mais criação de agentes (`/agent`, `/create-agent`, `/agents` e menções de agente foram removidos). `ui/GeneralAgentScreen.kt`
+(Configurações > Agente, rota `settings/agent`) reúne em seções recolhíveis (`ui/AgentEditSection.kt`, resumos em `agent/AgentConfigRules.kt`):
+Nome e persona, Instruções globais, Modelo, Ferramentas/permissões/carteira/confirmações (`ui/AgentToolsPanel.kt`), Autonomia e agenda e
+Avançado. Tudo grava no registro único `GeneralAgent.ID` (`data/GeneralAgent.kt`); acessos ao Android e autonomia gravam na hora.

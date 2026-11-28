@@ -230,7 +230,7 @@ internal fun TeamMemberPill(step: ChatItem.Step, nav: androidx.navigation.NavCon
     val (childId, memberId) = step.args.split('|').let { (it.getOrNull(0) ?: "") to (it.getOrNull(1) ?: "") }
     val st by app.store.state.collectAsStateWithLifecycle()
     val activity by app.agent.activity.collectAsStateWithLifecycle()
-    val member = st.agents.firstOrNull { it.id == memberId }
+    val member = memberId.takeIf { it.isNotBlank() }?.let { dev.fluwy.app.data.GeneralAgent.resolve(st, it) }
     // O agente usa sempre o mesmo chat, então todas as pílulas dele apontam para a mesma sessão. Só a pílula da
     // delegação ATUAL (a mais recente, ainda em andamento) acompanha o estado ao vivo; as anteriores mostram o
     // estado final que tiveram.
@@ -281,7 +281,7 @@ internal fun TeamLiveStrip(sec: dev.fluwy.app.data.Section, nav: androidx.naviga
     val app = dev.fluwy.app.FluwyApp.instance
     val st by app.store.state.collectAsStateWithLifecycle()
     val activity by app.agent.activity.collectAsStateWithLifecycle()
-    val busy = sec.agentIds.mapNotNull { id -> st.agents.firstOrNull { it.id == id } }.mapNotNull { a ->
+    val busy = sec.agentIds.map { id -> dev.fluwy.app.data.GeneralAgent.resolve(st, id) }.mapNotNull { a ->
         val chat = st.sessions.firstOrNull { it.sectionId == sec.id && it.agentId == a.id && it.id != sec.sessionId } ?: return@mapNotNull null
         if (chat.status == SessionStatus.RUNNING || chat.status == SessionStatus.WAITING_USER) Triple(a, chat, activity[chat.id]) else null
     }

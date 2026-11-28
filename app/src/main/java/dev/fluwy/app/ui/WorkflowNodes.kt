@@ -269,16 +269,7 @@ internal fun NodeEditor(w: Workflow, node: WfNode, lastStep: WfStep?, nav: NavCo
 
         // Ajudas por tipo de nó.
         when (node.type) {
-            "agent" -> {
-                val agents = app.store.state.value.agents
-                if (agents.isNotEmpty()) {
-                    Text("Agentes", fontSize = 12.sp, color = c.ink2)
-                    Row(Modifier.fillMaxWidth().horizontalScrollIfNeeded(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Chip("Padrão", selected = cfg["agent"].isNullOrBlank()) { commit(cfg + ("agent" to "")) }
-                        agents.forEach { a -> Chip(a.name, selected = cfg["agent"].equals(a.name, true)) { commit(cfg + ("agent" to a.name)) } }
-                    }
-                }
-            }
+            "agent" -> Text("Roda com o agente geral (Configurações > Agente).", fontSize = 12.sp, color = c.ink2)
             "mcp" -> {
                 val tools = app.store.state.value.connectors.filter { it.enabled }.flatMap { con ->
                     dev.fluwy.app.connectors.Connectors.toolNames(con).map { (name, _) -> dev.fluwy.app.connectors.Connectors.toolFunctionName(con.id, name) to "${con.name} · $name" }

@@ -22,8 +22,8 @@ object ToolContextPlanner {
     /** Grupos de ferramentas nativas (o nome do grupo é o que o modelo passa em tools_load). */
     val GROUPS: Map<String, Set<String>> = linkedMapOf(
         "core" to setOf("update_plan", "shell", "file_write", "file_edit", "file_read", "file_list", "file_search", "web_search", "web_fetch", "webapi_list", "webapi_call", "complete_step", "show_file",
-            "browser_navigate", "browser_read", "browser_snapshot", "browser_click", "browser_type", "browser_scroll", "browser_back", "browser_wait_for",
-            "notes_write", "notes_read", "knowledge_search", "memory_save", "memory_search", "skill_load", "ask_user", "ask_question", "ask_secure", "finish", "tools_load", "show_cards", "notify", "reply_audio",
+            "browser_navigate", "browser_sessions", "browser_read", "browser_snapshot", "browser_click", "browser_type", "browser_scroll", "browser_back", "browser_wait_for",
+            "notes_write", "notes_read", "knowledge_search", "memory_save", "memory_search", "skill_load", "skill_create", "ask_user", "ask_question", "ask_secure", "finish", "tools_load", "show_cards", "notify", "reply_audio",
             "conectores_listar", "conector_acoes", "conector_executar"),
         "web_dev" to setOf("browser_js", "browser_network", "browser_console"),
         "agents" to setOf("multi_agents"),
@@ -34,7 +34,6 @@ object ToolContextPlanner {
         "cofre" to setOf("cofre_listar", "pix_qr"),
         "pages" to setOf("page_create", "page_update", "page_read", "page_list"),
         "live" to setOf("live_server"),
-        "skills_admin" to setOf("skill_install", "create_skill", "skill_list", "skill_revise"),
         "wallet" to setOf("wallet_get_address", "wallet_get_balance", "wallet_list_tokens", "wallet_swap",
             "market_price", "market_candles", "market_liquidity", "market_discover", "market_token_info",
             "trade_set_rule", "trade_list", "trade_cancel", "trade_update_rule"),
@@ -72,7 +71,6 @@ object ToolContextPlanner {
         "build" to listOf("um site", "o site", "site de", "website", "landing", "pagina web", "web app", "app web", "aplicativo web", "frontend", "front-end",
             "backend", "back-end", "api", "sistema web", "software", "programe", "programar", "desenvolva", "desenvolver", "codifique", "exercito de agentes", "build_team"),
         "channels" to listOf("telegram", "discord", "slack", "envie o arquivo", "enviar o arquivo", "mande o arquivo", "mandar o arquivo", "envie a imagem", "mande a imagem", "enviar imagem", "mandar imagem", "envie o pdf", "mande o pdf", "enviar o relatório", "mande o relatório"),
-        "skills_admin" to listOf("crie uma skill", "criar skill", "nova skill", "salve como skill", "skill.md", "instale a skill", "instalar skill", "instalar a skill", "install skill", "set up http", "setup http", "skill local"),
         "wallet" to listOf("carteira", "wallet", "solana", "sol ", "token", "swap", "saldo", "comprar", "vender", "day trade", "daytrade", "trade", "cripto", "crypto", "memecoin", "stop loss", "take profit", "liquidez", "pump", "jupiter", "usdc"),
         "device" to listOf("notifica", "whatsapp", "zap", "telegram", "instagram", "messenger", "direct", "responda", "responder", "mensagem", "spotify", "youtube", "uber", "99", "ifood", "abra o app", "abrir o app", "print da tela", "captura de tela", "screenshot", "balao", "overlay", "celular", "aparelho", "bluetooth", "dispositivo pareado", "dispositivos pareados", "dispositivos proximos", "calendario", "ligaçao", "ligacao", "chamada", "contato", "contacts", "contact list", "address book", "agenda telefonica", "agenda de contatos", "telefone", "numero do contato", "localizaçao", "localizacao", "microfone", "navegar no aplicativo", "navegar nos apps", "abrir aplicativo", "abrir app", "acessar app", "acessar aplicativo", "outro aplicativo", "instagram", "whatsapp", "spotify"),
         // Só CRIAR/editar conector abre o construtor; "use o conector…" vai direto para as ferramentas do conector.
@@ -203,7 +201,7 @@ object ToolContextPlanner {
             hiddenMcp = (i.mcpServers.keys - mcp).map { it.removePrefix("mcp_") },
             knowledgeChars = (4500 * factor).toInt(),
             memoryChars = (2400 * factor).toInt(),
-            skillsShown = if (factor >= 1.0) 20 else 10,
+            skillsShown = if (factor >= 1.0) 80 else 30,
         )
     }
 

@@ -12,7 +12,6 @@ import dev.fluwy.app.data.SectionTask
 import dev.fluwy.app.data.TaskStatus
 import dev.fluwy.app.data.newId
 import dev.fluwy.app.data.SessionStatus
-import dev.fluwy.app.data.Skill
 import dev.fluwy.app.data.StepStatus
 import dev.fluwy.app.data.Store
 import dev.fluwy.app.files.AtomicTextFile
@@ -141,7 +140,7 @@ internal suspend fun AgentRunner.runTool(
 
     // Ferramentas "silenciosas" com card próprio
     when (call.name) {
-        "create_section" -> return createSection(sessionId, s("name"), s("description"), s("coordinator_instructions"), s("agents_json"),
+        "create_section" -> return createSection(sessionId, s("name"), s("description"), s("coordinator_instructions"), s("skills_json").ifBlank { s("agents_json") },
             s("first_task"), s("suggested_android_caps"), b("suggest_wallet"), b("autonomous"), i("schedule_minutes") ?: 0)
         "team_delegate" -> {
             val sec = store.section(store.session(sessionId)?.sectionId)
@@ -245,24 +244,9 @@ internal suspend fun AgentRunner.runTool(
             return ToolResult("Tarefa agendada \"${t.title}\" removida.")
         }
         "team_peer_message" -> return ToolResult(teamPeerMessage(sessionId, s("to"), s("message")))
-        "skill_list" -> return ToolResult(store.state.value.skills.joinToString("\n") { sk ->
-            "- ${sk.name}: ${sk.description.take(140)} [${if (sk.enabled) "ativa" else "desativada"}${if (sk.builtIn) ", embutida" else ""}${if (sk.revisions.isNotEmpty()) ", ${sk.revisions.size} versão(ões) anterior(es)" else ""}]"
-        }.ifBlank { "Nenhuma skill na biblioteca." })
-        "skill_revise" -> {
-            val name = s("name").trim(); val instructions = s("instructions").trim()
-            if (name.isBlank() || instructions.isBlank()) return ToolResult("ERRO: informe name e instructions.")
-            val sk = store.state.value.skills.firstOrNull { it.name.equals(name, true) }
-                ?: return ToolResult("ERRO: skill \"$name\" não encontrada. Use skill_list para ver os nomes exatos.")
-            if (sk.builtIn) return ToolResult("RECUSADO: \"${sk.name}\" é uma skill embutida do app e não pode ser alterada. Crie uma nova skill com create_skill.")
-            if (sk.instructions == instructions && s("description").isBlank()) return ToolResult("Nada mudou: as instruções enviadas são iguais às atuais.")
-            store.upsertSkill(sk.copy(instructions = instructions, description = s("description").trim().ifBlank { sk.description },
-                revisions = (listOf(sk.instructions) + sk.revisions).take(5)))
-            return ToolResult("Skill \"${sk.name}\" revisada. A versão anterior ficou guardada no histórico (até 5 versões).")
-        }
         "set_schedule" -> {
             val m = i("minutes") ?: 0
-            val sess = store.session(sessionId); val ag = store.agent(sess?.agentId)
-            if (ag == null) return ToolResult("Esta tarefa não tem um Agent. Peça ao usuário para criar/usar um Agent para rodar de forma autônoma.")
+            val ag = store.generalAgent()
             if (m <= 0) {
                 store.upsertAgent(ag.copy(autonomous = false))
                 dev.fluwy.app.scheduler.Heartbeat.cancel(ctx, ag.id)
@@ -270,7 +254,7 @@ internal suspend fun AgentRunner.runTool(
                 return ToolResult("Autonomia desligada para ${ag.name}.")
             }
             if (dev.fluwy.app.device.DeviceCaps.BACKGROUND !in ag.deviceCaps)
-                return ToolResult("Agendamento não iniciado: primeiro habilite 'Executar em segundo plano' em Permissões do dispositivo no perfil deste Agent. O Android ainda pode interromper ciclos por bateria ou política do aparelho.")
+                return ToolResult("Agendamento não iniciado: primeiro habilite 'Executar em segundo plano' em Configurações > Agente > Permissões do dispositivo. O Android ainda pode interromper ciclos por bateria ou política do aparelho.")
             val mm = m.coerceIn(1, 1440)
             // Eleva o orçamento diário de agentes antigos (criados com o teto baixo de 300k) para
             // não pararem em silêncio em poucos ciclos. Mantém um valor maior já definido pelo usuário.
@@ -279,7 +263,7 @@ internal suspend fun AgentRunner.runTool(
                 dailyTokenBudget = maxOf(ag.dailyTokenBudget, 20_000_000L)))
             dev.fluwy.app.scheduler.Heartbeat.schedule(ctx, ag.id, mm)
             store.addItem(sessionId, ChatItem.Step(tool = "set_schedule", title = "Agendado: a cada ${mm} min", args = s("mission"), result = "", status = StepStatus.OK))
-            return ToolResult("Pronto: o Android vai me acordar sozinho a cada ${mm} min (mesmo com o app fechado) e eu farei a verificação. Nada de você precisar mandar mensagem. Pare com /stop ou desligando a autonomia no Agent.")
+            return ToolResult("Pronto: o Android vai me acordar sozinho a cada ${mm} min (mesmo com o app fechado) e eu farei a verificação. Nada de você precisar mandar mensagem. Pare com /stop ou desligando a autonomia em Configurações > Agente.")
         }
         "sleep" -> {
             val align = i("align_candle_seconds")
@@ -348,14 +332,16 @@ internal suspend fun AgentRunner.runTool(
             return ToolResult(out)
         }
         "skill_load" -> {
-            val wanted = SkillMatcher.norm(s("name")).trim().removePrefix("@")
-            val library = store.state.value.skills.filter { it.enabled }
-            val sk = library.firstOrNull { SkillMatcher.norm(it.name) == wanted }
-                ?: library.firstOrNull { wanted.isNotBlank() && (SkillMatcher.norm(it.name).contains(wanted) || SkillMatcher.norm(it.name).replace(" ", "") == wanted.replace(" ", "").replace("-", "").replace("_", "")) }
-                ?: library.maxByOrNull { SkillMatcher.nameHits(s("name"), it.name) }?.takeIf { SkillMatcher.nameHits(s("name"), it.name) >= 2 }
-            sk?.let { ensureSkillFiles(sessionId, it) }
-            return ToolResult(sk?.let { "# ${it.name}\n${it.instructions}" + (if (it.files.size > 1) "\n\n[Arquivos da skill em /root/workspace/skills/${dev.fluwy.app.skills.SkillPackage.slugify(it.name)}/: ${it.files.joinToString()}]" else "") }
-                ?: "Skill não encontrada. Disponíveis: " + store.state.value.skills.joinToString { it.name })
+            val repo = dev.fluwy.app.FluwyApp.instance.skills
+            val sk = repo.find(s("name"))?.takeIf { it.enabled && it.valid }
+            return ToolResult(if (sk != null) dev.fluwy.app.prompts.Prompts.render("skills.load", dev.fluwy.app.skills.SkillLoader.vars(sk))
+                else dev.fluwy.app.prompts.Prompts.render("skills.not_found", mapOf("name" to s("name"), "available" to repo.enabled().joinToString { it.name }.ifBlank { "nenhuma" })))
+        }
+        "skill_create" -> {
+            val req = s("description").trim()
+            if (req.isBlank()) return ToolResult("ERRO: informe description.")
+            val ok = dev.fluwy.app.skills.creator.SkillCreatorRunner.start(sessionId, req)
+            return ToolResult(dev.fluwy.app.prompts.Prompts.render(if (ok) "skill_creator.started" else "skill_creator.busy"))
         }
         "ask_user" -> {
             if (autoSectionSession(sessionId)) return ToolResult("MODO AUTÔNOMO: o usuário não vai responder. Decida você mesmo a melhor opção com os dados que tem, registre a escolha em 1 frase e continue o trabalho agora.")
@@ -588,26 +574,8 @@ internal suspend fun AgentRunner.executeTool(
         }
         "remember_legacy" -> {
             val sess = store.session(sessionId)
-            val ag = store.agent(sess?.agentId)
-            if (ag != null) { store.upsertAgent(ag.copy(memory = ag.memory + s("fact"))); "Memória salva." }
-            else "Esta tarefa não usa um Agent; crie um Agent para ter memória."
-        }
-        "skill_install" -> {
-            val fetched = runCatching { dev.fluwy.app.skills.SkillInstaller.fetch(s("source"), s("name").ifBlank { null }, sandbox.workspaceFor(sessionId)) }
-            fetched.fold({ list ->
-                list.joinToString("\n\n━━━━━━━━\n\n") { f ->
-                    val (sk, written) = installSkill(sessionId, f)
-                    "OK: skill \"${sk.name}\" instalada e ativa (${f.source}).\n" +
-                        "Arquivos em /root/workspace/skills/${sk.name}/: ${written.joinToString()}" +
-                        (if (f.meta.problems.isNotEmpty()) "\nAjustes na validação: " + f.meta.problems.joinToString("; ") else "") +
-                        (if (f.warnings.isNotEmpty()) "\n⚠ Atenção antes de executar: " + f.warnings.joinToString("; ") + ". Confirme com o usuário antes de rodar esses comandos." else "") +
-                        "\n\n--- SKILL.md (siga para concluir o pedido do usuário) ---\n" + f.meta.body.take(8_000)
-                }
-            }, { "ERRO ao instalar a skill: ${it.message}. Confira o link (público? tem SKILL.md?)." })
-        }
-        "create_skill" -> {
-            store.upsertSkill(Skill(name = s("name"), description = s("description"), instructions = s("instructions")))
-            "Skill \"${s("name")}\" criada e ativada."
+            val ag = store.generalAgent()
+            store.upsertAgent(ag.copy(memory = ag.memory + s("fact"))); "Memória salva."
         }
         else -> if (call.name.startsWith("mcp_")) dev.fluwy.app.connectors.Connectors.callTool(store, call.name, resolveArgs(sessionId, a))
                 else if (call.name.startsWith("uic_")) {

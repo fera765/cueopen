@@ -195,7 +195,7 @@ object DataTransfer {
             val manifest = Manifest(
                 createdAt = System.currentTimeMillis(), appVersion = dev.fluwy.app.BuildConfig.VERSION_NAME, device = Build.MODEL,
                 counts = mapOf(
-                    "agents" to state.agents.size, "sessions" to state.sessions.size, "skills" to state.skills.size,
+                    "agents" to state.agents.size, "sessions" to state.sessions.size,
                     "scheduled" to state.scheduled.size, "connectors" to state.connectors.size + hubConns.size + (uiBackup?.let { 1 } ?: 0),
                     "browserLogins" to state.browserLogins.size,
                 ),
@@ -366,10 +366,10 @@ object DataTransfer {
                 val imported = stateFile.inputStream().buffered().use { AppJson.decodeFromStream(AppState.serializer(), it) }
                 val secureSettings = File(secureDir, "settings.json").takeIf { it.isFile }?.let { runCatching { AppJson.decodeFromString(Settings.serializer(), it.readText()) }.getOrNull() }
                 val current = app.store.state.value
-                val merged = imported.copy(settings = mergeSettings(imported.settings, secureSettings, current.settings))
+                val merged = dev.fluwy.app.data.GeneralAgent.migrate(imported.copy(settings = mergeSettings(imported.settings, secureSettings, current.settings)))
                 app.store.update { merged }
                 app.store.flush()
-                lines += "${merged.agents.size} agente(s), ${merged.sessions.size} sessão(ões), ${merged.scheduled.size} agendamento(s), ${merged.skills.size} skill(s)"
+                lines += "${merged.agents.size} agente(s), ${merged.sessions.size} sessão(ões), ${merged.scheduled.size} agendamento(s)"
             }
 
             onProgress(0.45f, "Restaurando gatilhos e preferências")
