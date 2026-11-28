@@ -136,7 +136,8 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
     var cleanRounds = 0
     val truncatedOutput = LlmTruncationPolicy(maxFragments = if (tokenBudgetOverride == null) 3 else 1)
     val fileToolFailureGuard = AgentFileToolFailureGuard()
-    val repeatGuard = RepeatedToolFailureGuard()
+    // Por sessão (sobrevive a "continuar"): a mesma chamada que já falhou não volta a ser executada às cegas.
+    val repeatGuard = failureGuards.getOrPut(sessionId) { RepeatedToolFailureGuard() }
     var uselessCompactions = 0
     var roundNo = 0; var lastEpoch = ctxMgr.clearEpochOf(sessionId); var epochChangedAt = -100
     val controlTools = setOf("tools_load", "sleep", "set_schedule", "ask_user", "ask_question", "ask_secure", "finish", "complete_step", "notes_write", "notes_read")
@@ -357,7 +358,7 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
         }
         intentNoActionTurns = 0
         val round = RoundState()
-        runRoundTools(sessionId, reply, exposedToolNames, modelId, tokenBudgetOverride, round, LoopResources(
+        runRoundTools(sessionId, reply, exposedToolNames, stepTools, modelId, tokenBudgetOverride, round, LoopResources(
             connectorBuilderResults, invalidAccessibilitySnapshots, visualInspectionUsed, accessibilityReadScreenCompleted,
             transientAccessibilityOutputs, fileToolFailureGuard, repeatGuard,
         ))
@@ -881,12 +882,17 @@ internal suspend fun AgentRunner.runRoundTools(
     sessionId: String,
     reply: dev.fluwy.app.llm.LlmReply,
     exposedToolNames: Set<String>,
+    stepTools: kotlinx.serialization.json.JsonArray,
     modelId: String,
     tokenBudgetOverride: Long?,
     round: RoundState,
     res: LoopResources,
 ) = with(round) { with(res) {
-    for (call in reply.toolCalls) {
+    for (call0 in reply.toolCalls) {
+        // Argumentos conferidos contra o esquema antes de executar: nomes quase certos são corrigidos e
+        // campos obrigatórios ausentes viram um erro que diz exatamente o que foi enviado e o que falta.
+        val argCheck = ToolArgsValidator.validate(call0.name, ToolArgsValidator.schemaOf(stepTools, call0.name), call0.argsJson)
+        val call = call0.copy(argsJson = argCheck.argsJson)
         val callWasExposed = ToolCallExecutionPolicy.isExposed(call.name, exposedToolNames)
         val accessibilitySnapshotId = if (callWasExposed && call.name in accessibilitySnapshotBoundTools) runCatching {
             json.parseToJsonElement(call.argsJson).jsonObject["snapshot_id"]?.jsonPrimitive?.contentOrNull
@@ -920,6 +926,10 @@ internal suspend fun AgentRunner.runRoundTools(
             ToolResult("RECUSADO: a ferramenta '${call.name}' não foi disponibilizada neste passo. Nenhuma ação foi executada; continue somente com ferramentas expostas ou carregue a capacidade autorizada.")
         } else if (gate != null) {
             gate
+        } else if (argCheck.error != null) {
+            ToolResult(argCheck.error)
+        } else if (repeatGuard.blockRepeat(call.name, normArgs(call.argsJson), isRepeatableTool(call.name)) != null) {
+            ToolResult(repeatGuard.blockRepeat(call.name, normArgs(call.argsJson), isRepeatableTool(call.name))!!)
         } else if (toolArgsGuard(call) != null) {
             ToolResult(toolArgsGuard(call)!!)
         } else if (squadModeGuard(sessionId, call) != null) {

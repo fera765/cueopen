@@ -113,8 +113,8 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
             "Testa uma Web API do hub num WebView separado (mesma sessão/cookies e proxy do browser): monta a URL pelo template, carrega, espera wait_for e roda o código. Devolve o JSON exato que a LLM vai receber.",
             buildJsonObject {
                 put("url_template", str("Template literal JS com args, ex.: https://site.com/busca?q=\${enc(args.query)}&p=\${Number(args.page||1)}"))
-                put("code", str("Corpo de uma função async (args, api) que lê a página e faz return { results: [...], count, has_more, next_page }"))
-                put("code_file", str("Alternativa a code para código grande: caminho de um arquivo .js na área de trabalho com o corpo da função (escreva com file_write em partes)"))
+                put("code", str("OBRIGATÓRIO informar code OU code_file. Corpo de uma função async (args, api) que lê a página e faz return { results: [...], count, has_more, next_page }"))
+                put("code_file", str("OBRIGATÓRIO se não houver code. Para código grande: caminho de um arquivo .js na área de trabalho com o corpo da função (escreva com file_write em partes)"))
                 put("args", str("Argumentos de teste em JSON, ex.: {\"query\":\"tênis\",\"page\":2}"))
                 put("wait_for", str("Seletor CSS que indica página pronta (opcional)"))
                 put("desktop", bool("true = abre o site como computador (WhatsApp Web e outros que redirecionam no celular)"))

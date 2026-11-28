@@ -251,7 +251,24 @@ internal fun AgentRunner.materializeBinary(sessionId: String, slug: String, r: S
 }
 
 
-internal suspend fun AgentRunner.webApiTool(sessionId: String, name: String, a0: JsonObject): ToolResult {
+internal suspend fun AgentRunner.webApiTool(sessionId: String, name: String, a1: JsonObject): ToolResult {
+    // Sem code nem code_file: o modelo costuma escrever o .js com file_write e esquecer de citá-lo (o log mostrou
+    // 10 testes seguidos assim). Com um único .js recente na área de trabalho, usa ele; senão, diz quais existem.
+    var autoNote = ""
+    val a0 = if (name in setOf("webapi_test", "webapi_save") && a1["code"]?.jsonPrimitive?.contentOrNull.isNullOrBlank() &&
+        a1["code_file"]?.jsonPrimitive?.contentOrNull.isNullOrBlank()) {
+        val ws = workspace(sessionId)
+        val recent = WebApiCodeFiles.recentJs(ws, System.currentTimeMillis())
+        if (recent.size != 1) return ToolResult(WebApiCodeFiles.missingCodeError(name, recent.map { it.relativeTo(ws).path }))
+        val rel = recent.single().relativeTo(ws).path
+        autoNote = "(code e code_file não foram enviados: usei code_file=\"$rel\", o .js escrito há pouco. Nas próximas chamadas, passe code_file explicitamente.)\n"
+        JsonObject(a1 + ("code_file" to JsonPrimitive(rel)))
+    } else a1
+    val res = webApiToolResolved(sessionId, name, a0)
+    return if (autoNote.isEmpty()) res else res.copy(output = autoNote + res.output)
+}
+
+internal suspend fun AgentRunner.webApiToolResolved(sessionId: String, name: String, a0: JsonObject): ToolResult {
     // code_file: o código vem de um arquivo da área de trabalho (código grande inline cortava a resposta do modelo).
     val a = a0["code_file"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() && a0["code"]?.jsonPrimitive?.contentOrNull.isNullOrBlank() }?.let { cf ->
         val ws = workspace(sessionId).canonicalFile
@@ -292,7 +309,7 @@ internal suspend fun AgentRunner.webApiTool(sessionId: String, name: String, a0:
             if (nTests > 12) return ToolResult("PAUSADO: 12 testes seguidos sem passar. Pare aqui e explique ao usuário, em poucas linhas, o que está bloqueando (seletor, bloqueio do site, dado que não existe) e o que você tentaria a seguir. " +
                 "NÃO contorne este limite (tarefa agendada, outra conversa, outro agente): quando o usuário responder (ex.: \"continuar\"), os testes voltam a ser liberados nesta mesma conversa.", SessionStatus.WAITING_USER)
             if (Regex("^https?://(www\\.)?example\\.(com|org)").containsMatchIn(s("url_template"))) return ToolResult("RECUSADO: teste na página real do site-alvo, não em example.com. Para chamar uma API JSON do site, use o template da página do próprio site e api.fetchJson no código.")
-            if (s("code").isBlank()) return ToolResult("ERRO: informe code (curto) ou code_file (arquivo .js na área de trabalho, para código grande).")
+            if (s("code").isBlank()) return ToolResult(WebApiCodeFiles.missingCodeError(name, emptyList()))
             val draft = dev.fluwy.app.data.WebApi(slug = "teste", name = "teste", urlTemplate = s("url_template"), code = s("code"), waitFor = s("wait_for"),
                 desktop = a["desktop"]?.jsonPrimitive?.booleanOrNull ?: false, inject = s("inject").split(',').map { it.trim() }.filter { it.startsWith("https://") })
             // Funções que agem fora do app (envio, edição, exclusão) testam em modo seguro: validam tudo e não executam.
