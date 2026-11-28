@@ -360,12 +360,13 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
     add(tool("file_list", "Lista um diretório do workspace da tarefa ou, somente para leitura, de /root/connectors/<id>/workspace/.", buildJsonObject { put("path", str("Diretório relativo ao workspace, ou /root/workspace/, ou /root/connectors/<id>/workspace/")) }))
     if (web) {
         add(tool("browser_navigate", "Abre uma URL (ou termos de busca) no browser. Erros HTTP 4xx/5xx e falhas de rede na página principal são erros, não conteúdo válido. Para localhost, valide antes o processo, a porta e a saúde HTTP no mesmo ambiente de rede do WebView; CONNECTION_REFUSED pede correção do listener ou do endereço, não uma nova tentativa. PARTIAL significa que há texto mas o carregamento não foi confirmado — a aplicação pode não estar pronta, então verifique DOM, console e um sinal funcional. Use mode=desktop para sites que só funcionam no computador (ex.: web.whatsapp.com redireciona para /mobile/ no celular).",
-            buildJsonObject { put("url", str("URL ou termos de busca")); put("mode", str("desktop ou mobile (opcional; vale para as próximas páginas desta conversa)")) }, listOf("url")))
+            buildJsonObject { put("url", str("URL ou termos de busca")); put("mode", str("desktop ou mobile (opcional; vale para as próximas páginas desta conversa)")); put("session", str(SESSION_ARG)) }, listOf("url")))
+        add(tool("browser_sessions", "Lista os browsers já abertos em outros chats e seções (id da sessão, chat, página). Use o id no parâmetro session de browser_navigate, browser_read e browser_js para operar o browser daquele chat (ex.: um login já feito lá).", buildJsonObject {}))
         add(tool("browser_new_tab", "Cria uma aba no browser desta conversa e, opcionalmente, abre uma URL pública. O resultado informa o id da aba.", buildJsonObject { put("url", str("URL pública opcional")) }))
         add(tool("browser_select_tab", "Seleciona uma aba pelo id informado por browser_read ou browser_new_tab. As ferramentas seguintes passam a operar somente nessa aba.", buildJsonObject { put("tab_id", str("Id da aba")) }, listOf("tab_id")))
         add(tool("browser_close_tab", "Fecha a aba informada desta conversa. A última aba aberta não pode ser fechada.", buildJsonObject { put("tab_id", str("Id da aba")) }, listOf("tab_id")))
         add(tool("browser_snapshot", "Gera um snapshot semântico da página atual, com headings, conteúdo, links e controles nomeados. As refs e os índices deixam de valer depois de uma navegação.", buildJsonObject { put("max_chars", int("Limite de caracteres (padrão 9000)")) }))
-        add(tool("browser_read", "Lê o snapshot e o texto da página atual, com os índices dos elementos para browser_click e browser_type.", buildJsonObject {}))
+        add(tool("browser_read", "Lê o snapshot e o texto da página atual, com os índices dos elementos para browser_click e browser_type.", buildJsonObject { put("session", str(SESSION_ARG)) }))
         add(tool("browser_click", "Clica no elemento [índice] listado por browser_read. Os índices deixam de valer quando o DOM muda, então leia a página imediatamente antes de clicar; se o elemento não existir mais, releia e use o índice novo em vez de repetir o antigo.", buildJsonObject { put("index", int("Índice do elemento")) }, listOf("index")))
         add(tool("browser_type", "Digita um texto no campo [índice] listado por browser_read; com submit=true, envia o formulário em seguida.", buildJsonObject {
             put("index", int("Índice do campo")); put("text", str("Texto a digitar")); put("submit", bool("true = envia o formulário depois de digitar"))
@@ -373,7 +374,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
         add(tool("browser_scroll", "Rola a página, espera novos itens carregarem e informa quantas páginas ainda faltam.", buildJsonObject { put("direction", str("up ou down")) }))
         add(browserWaitForTool())
         add(tool("browser_back", "Volta para a página anterior da aba ativa (como o botão voltar). Use depois de seguir um link errado; confira o resultado com browser_read.", buildJsonObject {}))
-        add(tool("browser_js", "Executa JavaScript na página atual e devolve o resultado da expressão.", buildJsonObject { put("code", str("Código JS (uma expressão)")) }, listOf("code")))
+        add(tool("browser_js", "Executa JavaScript na página atual e devolve o resultado da expressão.", buildJsonObject { put("code", str("Código JS (uma expressão)")); put("session", str(SESSION_ARG)) }, listOf("code")))
     }
     // Busca, leitura HTTP e Web APIs não usam o browser da sessão: valem também para workers e fluxos
     // (sem elas, os nós de fluxo tentavam raspar sites com curl e estouravam o limite de passos).
@@ -721,3 +722,5 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
         put("summary", str("Resumo do resultado: o que foi feito e o que o usuário recebe")); put("files", strArray("Caminhos dos arquivos entregues"))
     }, listOf("summary")))
 }
+
+private const val SESSION_ARG = "Opcional: id (ou trecho do título do chat) de um browser aberto de outro chat/seção, de browser_sessions. Vazio = o browser desta conversa."

@@ -265,6 +265,8 @@ internal fun AgentRunner.systemPrompt(
                     appendLine(); appendLine("## Você coordena a seção ${sec.name}")
                     appendLine(dev.fluwy.app.prompts.Prompts.render("section.coordinator", mapOf<String, Any?>("title" to sec.name,
                         "description" to sec.description.ifBlank { "-" }, "rules" to sec.coordinatorRules.ifBlank { "-" }, "roster" to rosterOf(sec))))
+                    appendLine(dev.fluwy.app.prompts.Prompts.render("runner.27", mapOf<String, Any?>("lb" to "{{")))
+                    appendLine(dev.fluwy.app.prompts.Prompts.render("runner.26", mapOf<String, Any?>("lb" to "{{")))
                     appendLine("- Recursos dos membros: " + listOfNotNull("browser".takeIf { sec.useBrowser && agent?.useBrowser != false }, "terminal".takeIf { sec.useTerminal }).joinToString(" + ").ifBlank { "sem browser nem terminal" } + ".")
                     appendLine(dev.fluwy.app.prompts.Prompts.render("agent_system.34", mapOf<String, Any?>("lb" to "{{")))
                     appendLine(dev.fluwy.app.prompts.Prompts.render("agent_system.35", mapOf<String, Any?>("lb" to "{{")))

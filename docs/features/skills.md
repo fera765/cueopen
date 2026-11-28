@@ -14,7 +14,12 @@ sob demanda (divulgação progressiva).
 | `skills/SkillZipImporter.kt` | Validação e instalação de `.zip`. |
 | `skills/SkillLoader.kt` | Resultado de `skill_load`: corpo do SKILL.md + árvore com caminhos `/root/skills/...`. |
 | `prompts/DefaultsSkills.kt` | Textos `skills.load` e `skills.not_found`; a lista de skills no prompt fica em `agent_system` (`DefaultsAgente.kt`). |
-| `ui/SkillsScreen.kt` | Tela mínima: ativar/desativar, apagar, importar `.zip`. |
+| `ui/SkillsScreen.kt` | Biblioteca (gaveta "Skills"): ativar/desativar, apagar, importar `.zip`, "Nova skill". Tocar abre o gerenciador. |
+| `ui/SkillFilesScreen.kt` | Gerenciador de arquivos da skill: árvore, criar arquivo/pasta, renomear, apagar com confirmação, exportar `.zip`. |
+| `ui/SkillEditorScreen.kt` | Editor (rotas `skilledit/<nome>?path=` e `skillnew`): salvar valida o SKILL.md; "Nova skill" cria a pasta. |
+| `skills/SkillFiles.kt` | Operações de arquivo confinadas à pasta da skill (sem `..`, links ou o marcador interno) e exportação `.zip`. |
+| `skills/SkillDraft.kt` | Modelo de SKILL.md, criação validada (pasta temporária + rename) e regra "name = pasta" ao editar. |
+| `ui/code/SyntaxHighlighter.kt`, `ui/code/CodeEditor.kt` | Realce próprio (Markdown + frontmatter YAML, YAML, Python, JS, Shell, JSON) via `VisualTransformation`, números de linha. |
 | `tools/skills/build_skills.py` | Gera as 56 skills nativas a partir das especificações `data_*.py` e do catálogo de bots. |
 
 ## Regras do frontmatter
@@ -38,8 +43,11 @@ topo; caminhos absolutos ou com `..` (zip-slip), links simbólicos, binários ex
 temporária e renomeia no fim. O relatório lista cada erro em pt-BR.
 
 ## Testes
-`SkillFrontmatterTest`, `SkillZipImporterTest`, `SkillRepositoryTest`, `BuiltinSkillsAssetsTest` (valida as 56 nativas).
+`SkillFrontmatterTest`, `SkillZipImporterTest`, `SkillRepositoryTest`, `BuiltinSkillsAssetsTest` (valida as 56 nativas),
+`SkillEditorCreateTest` (criação pelo editor e gerenciador de arquivos), `SyntaxHighlighterTest`.
 
 ## Limitações
-- Skills desativadas continuam visíveis em `/root/skills` (o `skill_load` recusa); o editor de skills e o novo
-  skill-creator ficam para as próximas fases.
+- Skills desativadas continuam visíveis em `/root/skills` (o `skill_load` recusa); o novo skill-creator fica para a fase C.
+- O catálogo de bots (`agentbots.json`) foi removido; `tools/skills/build_skills.py` precisa do JSON do histórico do git para
+  regenerar as nativas.
+- Editor: realce desligado acima de 200 mil caracteres; arquivos acima de 1 MB ou binários não abrem no editor.

@@ -233,6 +233,12 @@ fun FluwyNav(nav: NavHostController, startOnboarding: Boolean) {
         composable("settings/agent") { GeneralAgentScreen(nav) }
         composable("importdata") { ImportDataScreen(nav) }
         composable("skills") { SkillsScreen(nav) }
+        composable("skill/{name}") { e -> SkillFilesScreen(nav, e.arguments!!.getString("name")!!) }
+        composable("skilledit/{name}?path={path}", arguments = listOf(
+            navArgument("name") { type = NavType.StringType },
+            navArgument("path") { type = NavType.StringType; nullable = true; defaultValue = null },
+        )) { e -> SkillEditorScreen(nav, e.arguments!!.getString("name")!!, e.arguments?.getString("path")) }
+        composable("skillnew") { SkillEditorScreen(nav, null, null) }
         composable("scheduled") { ScheduledScreen(nav) }
         composable("workflows") { dev.fluwy.app.ui.WorkflowsScreen(nav) }
         composable("workflow/{id}") { e -> dev.fluwy.app.ui.WorkflowEditorScreen(nav, e.arguments!!.getString("id")!!) }

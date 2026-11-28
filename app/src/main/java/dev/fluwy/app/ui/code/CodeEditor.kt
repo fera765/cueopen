@@ -1,0 +1,89 @@
+package dev.fluwy.app.ui.code
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.fluwy.app.ui.theme.Fluwy
+
+/** Cores do realce, derivadas do tema (claro/escuro). */
+data class CodePalette(val keyword: Color, val string: Color, val comment: Color, val number: Color, val key: Color, val heading: Color, val code: Color, val punct: Color)
+
+@Composable
+fun codePalette(): CodePalette {
+    val c = Fluwy.c
+    return if (c.dark) CodePalette(Color(0xFFC792EA), Color(0xFFC3E88D), Color(0xFF7F8C98), Color(0xFFF78C6C), Color(0xFF82AAFF), Color(0xFFFFCB6B), Color(0xFF89DDFF), c.ink3)
+    else CodePalette(Color(0xFF8A3FD1), Color(0xFF2E7D32), Color(0xFF8A8F98), Color(0xFFD35400), Color(0xFF1F5FD1), Color(0xFFB26A00), Color(0xFF00838F), c.ink3)
+}
+
+/** Aplica os trechos do [SyntaxHighlighter] como estilos; o texto não muda, então o mapeamento é identidade. */
+class CodeVisualTransformation(private val lang: SyntaxHighlighter.Lang, private val p: CodePalette) : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val raw = text.text
+        if (lang == SyntaxHighlighter.Lang.PLAIN || raw.length > MAX_HIGHLIGHT) return TransformedText(text, OffsetMapping.Identity)
+        val b = AnnotatedString.Builder(raw)
+        SyntaxHighlighter.tokenize(raw, lang).forEach { t ->
+            val s = t.start.coerceIn(0, raw.length); val e = t.end.coerceIn(s, raw.length)
+            if (e > s) b.addStyle(style(t.kind), s, e)
+        }
+        return TransformedText(b.toAnnotatedString(), OffsetMapping.Identity)
+    }
+
+    private fun style(k: SyntaxHighlighter.Kind) = when (k) {
+        SyntaxHighlighter.Kind.KEYWORD -> SpanStyle(color = p.keyword, fontWeight = FontWeight.SemiBold)
+        SyntaxHighlighter.Kind.STRING -> SpanStyle(color = p.string)
+        SyntaxHighlighter.Kind.COMMENT -> SpanStyle(color = p.comment, fontStyle = FontStyle.Italic)
+        SyntaxHighlighter.Kind.NUMBER -> SpanStyle(color = p.number)
+        SyntaxHighlighter.Kind.KEY -> SpanStyle(color = p.key)
+        SyntaxHighlighter.Kind.HEADING -> SpanStyle(color = p.heading, fontWeight = FontWeight.Bold)
+        SyntaxHighlighter.Kind.CODE -> SpanStyle(color = p.code)
+        SyntaxHighlighter.Kind.PUNCT -> SpanStyle(color = p.punct)
+    }
+
+    override fun equals(other: Any?) = other is CodeVisualTransformation && other.lang == lang && other.p == p
+    override fun hashCode() = lang.hashCode() * 31 + p.hashCode()
+
+    companion object { const val MAX_HIGHLIGHT = 200_000 }
+}
+
+/** Editor de código: números de linha, realce e rolagem nos dois eixos (sem quebra de linha). */
+@Composable
+fun CodeEditor(text: String, onChange: (String) -> Unit, fileName: String, modifier: Modifier = Modifier) {
+    val c = Fluwy.c
+    val palette = codePalette()
+    val lang = remember(fileName) { SyntaxHighlighter.langFor(fileName) }
+    val transformation = remember(lang, palette) { CodeVisualTransformation(lang, palette) }
+    val style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 19.sp, color = c.ink)
+    val lines = remember(text) { text.count { it == '\n' } + 1 }
+    Row(modifier.background(c.surface).verticalScroll(rememberScrollState())) {
+        Text((1..lines).joinToString("\n"), style = style.copy(color = c.ink3, textAlign = TextAlign.End),
+            modifier = Modifier.background(c.surface2).padding(horizontal = 8.dp, vertical = 8.dp).widthIn(min = 28.dp))
+        Box(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
+            BasicTextField(text, onChange, textStyle = style, visualTransformation = transformation, cursorBrush = SolidColor(c.accent),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
+                modifier = Modifier.padding(8.dp).widthIn(min = 300.dp))
+        }
+    }
+}

@@ -8,6 +8,7 @@ O loop do agente é o núcleo de execução do Fluwy: recebe a mensagem do usuá
 
 | Arquivo | Papel |
 |---|---|
+| `data/GeneralAgent.kt` | Agente geral único: `Store.agent(id)` sempre resolve para ele (ou para o membro virtual `skill:<nome>` de uma seção); migração única que apaga agentes/seções antigos. |
 | `agent/AgentRunner.kt` | Fachada pública: `send`, `sendOrQueue`, `stop`, `stopAndDeliver`, fila de mensagens, aprovações (`decideApproval`), perguntas, formulários seguros, seções e autonomia (`startAutonomy`). |
 | `agent/AgentLoop.kt` | `AgentRunner.loop(sessionId, maxStepsOverride, tokenBudgetOverride)` — o ciclo LLM → ferramentas. Também `sleepAndWake`, `wakeUp`, `canBeat`. |
 | `agent/ToolContextPlanner.kt` | Decide quais grupos de ferramentas, conectores e servidores MCP entram em cada passo, e o orçamento de knowledge/memórias. |
@@ -92,3 +93,18 @@ Sessão (`llm`, `summary`, `compactions`) via `Store`; saídas longas em `.fluwy
 - Seleção de grupos por palavra-chave pode falhar em pedidos sem termos esperados; o modelo depende de `tools_load`.
 - Estimativa de tokens é heurística (`chars / 3.2 + 4`).
 - `AgentLoop.kt` concentra muita lógica num único `loop` (~700 linhas).
+
+## Agente geral único
+
+O Fluwy tem um só agente (registro `GeneralAgent.ID = "geral"` em `AppState.agents`). Modelo, instruções, ferramentas, acessos ao
+Android, carteira (`WalletAgentPolicyStore` com o id geral), autonomia/heartbeat e confirmações valem para todos os chats e são
+editados em Configurações > Agente. `Store.agent(id)` nunca devolve nulo: ids antigos ou vazios resolvem para o geral, e
+`skill:<nome>` vira o membro virtual da seção (cópia do geral com `name` = skill, sem autonomia própria).
+
+Migração (`GeneralAgent.migrate`, marcador `Settings.generalAgentMigrated`, roda no `Store.load` e na importação de backup):
+apaga os agentes criados pelo usuário e todas as seções antigas com os chats delas; chats comuns e chats-base de agentes ficam,
+sem agente (= geral); agendamentos, memórias, logins do browser e scripts perdem as referências aos agentes apagados.
+
+Browser compartilhado: `browser_sessions` lista os browsers já abertos na frota (um por chat/seção) e o parâmetro opcional `session`
+de `browser_navigate`, `browser_read`/`browser_snapshot` e `browser_js` opera o browser daquele chat (`browser/BrowserSessionPicker.kt`).
+Nenhum WebView novo é criado para outro chat.

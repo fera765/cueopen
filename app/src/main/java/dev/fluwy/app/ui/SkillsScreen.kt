@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material3.*
@@ -27,7 +28,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Biblioteca de skills (mínima): ativar/desativar, apagar e importar .zip. O editor vem nas próximas fases. */
+/** Biblioteca de skills: ativar/desativar, apagar, importar .zip, criar pelo editor e abrir o gerenciador de arquivos. */
 @Composable
 fun SkillsScreen(nav: NavController) {
     val repo = FluwyApp.instance.skills
@@ -60,9 +61,13 @@ fun SkillsScreen(nav: NavController) {
     }
     Scaffold(containerColor = c.bg, topBar = { FluwyTopBar("Skills", { nav.popBackStack() }) },
         floatingActionButton = {
-            ExtendedFloatingActionButton(onClick = { pick.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) },
-                containerColor = c.ink, contentColor = c.bg, shape = CircleShape,
-                icon = { Icon(Icons.Rounded.FileUpload, null) }, text = { Text("Importar .zip") })
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SmallFloatingActionButton(onClick = { pick.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) },
+                    containerColor = c.surface2, contentColor = c.ink) { Icon(Icons.Rounded.FileUpload, "Importar .zip") }
+                ExtendedFloatingActionButton(onClick = { nav.navigate("skillnew") },
+                    containerColor = c.ink, contentColor = c.bg, shape = CircleShape,
+                    icon = { Icon(Icons.Rounded.Add, null) }, text = { Text("Nova skill") })
+            }
         }) { pad ->
         LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
@@ -71,7 +76,7 @@ fun SkillsScreen(nav: NavController) {
             }
             item { SectionLabel("Biblioteca (${skills.size})") }
             items(skills, key = { it.name }) { s ->
-                FluwyCard {
+                FluwyCard(onClick = { nav.navigate("skill/${s.name}") }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {

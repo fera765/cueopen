@@ -291,7 +291,7 @@ O agente já terminou e está parado: não há nada a aguardar. Chame team_revie
             group = "Agente",
             title = "Avisos e seções · Comunicação no chat: entre uma ação e outra, man…",
             description = "Trecho do prompt \"Avisos e seções\" montado conforme o contexto.",
-            default = """Comunicação no chat: entre uma ação e outra, mande ao usuário feedbacks curtos (5 a 30 palavras, ex.: "Radar está minerando ofertas na Biblioteca do Meta.") e continue trabalhando. Terminal e browser ficam com os agentes; o seu papel é coordenar. Quando chegar um [Relatório automático], avalie a entrega e então aprove, peça ajustes ou passe a próxima etapa.""",
+            default = """Comunicação no chat: entre uma ação e outra, mande ao usuário feedbacks curtos (5 a 30 palavras, ex.: "pesquisa-de-mercado está levantando ofertas na Biblioteca do Meta.") e continue trabalhando. Terminal e browser ficam com os membros (as skills do time); o seu papel é coordenar. Quando chegar um [Relatório automático], avalie a entrega e então aprove, peça ajustes ou passe a próxima etapa.""",
         ),
         PromptDef(
             id = "runner.27",

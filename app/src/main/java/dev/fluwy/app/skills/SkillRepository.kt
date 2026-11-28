@@ -77,4 +77,9 @@ class SkillRepository(val root: File, private val stateFile: File) {
     @Synchronized
     fun importZip(bytes: ByteArray): SkillZipImporter.Result =
         SkillZipImporter.import(bytes, root) { n -> find(n) != null }.also { refresh() }
+
+    /** Cria uma skill nova a partir do SKILL.md escrito no editor (ver [SkillDraft]). */
+    @Synchronized
+    fun createFromEditor(skillMd: String): SkillDraft.Result =
+        SkillDraft.create(root, skillMd) { n -> find(n) != null }.also { refresh() }
 }

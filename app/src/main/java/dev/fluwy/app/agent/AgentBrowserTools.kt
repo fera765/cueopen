@@ -1,5 +1,7 @@
 package dev.fluwy.app.agent
 
+import dev.fluwy.app.browser.BrowserSessionPicker
+
 import dev.fluwy.app.browser.BrowserHost
 import dev.fluwy.app.data.AgentProfile
 import dev.fluwy.app.data.ChatItem
@@ -99,7 +101,14 @@ import dev.fluwy.app.agent.AgentRunner.LoopGuards.similar
 
 /** Browser: navegação, leitura, interação, rede e console. Devolve null quando a ferramenta não é desta família. */
 internal suspend fun AgentRunner.browserTools(inv: ToolInvocation): String? = with(inv) {
+    // Parâmetro opcional `session`: usa o browser já aberto de outro chat/seção (ver browser_sessions).
+    val bsid = if (call.name in SHARED_BROWSER_TOOLS && s("session").isNotBlank()) {
+        val entries = openBrowserEntries()
+        BrowserSessionPicker.resolve(s("session"), entries)?.sessionId
+            ?: return@with "ERRO: browser \"${s("session")}\" não encontrado (ou ambíguo). Abertos:\n" + BrowserSessionPicker.list(entries, sessionId)
+    } else sessionId
     when (call.name) {
+        "browser_sessions" -> BrowserSessionPicker.list(openBrowserEntries(), sessionId)
         "browser_navigate" -> {
             // Caminhos do sandbox (/root, /public, /home ou file:///root/…) viram o arquivo real do aparelho:
             // o WebView não enxerga o filesystem do proot (era a causa de net::ERR_FILE_NOT_FOUND).
@@ -123,17 +132,17 @@ internal suspend fun AgentRunner.browserTools(inv: ToolInvocation): String? = wi
                         ?: run { store.editBrowserLogin(login.id) { it.copy(lastUsedAt = System.currentTimeMillis(), useCount = it.useCount + 1) }; null }
                 }.getOrNull()
                 // Guarda-corpo: não reabrir a mesma busca/página em looping (mesmo com parâmetros reordenados).
-                val current = runCatching { browserFor(sessionId).ui.value.url }.getOrNull()
+                val current = runCatching { browserFor(bsid).ui.value.url }.getOrNull()
                 val repeated = BrowserVisitLog.check(sessionId, url, current)
                 if (loginDenied != null) loginDenied else if (repeated != null) repeated else run {
-                var navigation = browserFor(sessionId).navigate(url)
+                var navigation = browserFor(bsid).navigate(url)
                 // App fechado e sem permissão de sobreposição: em vez de devolver o erro (o agente insistia
                 // e gastava tokens), ESPERA o app voltar para a tela — sem custo — e navega de novo sozinho.
                 if (navigation.contains("browser indisponível com o app fechado")) {
                     setActivity(sessionId, Activity(Activity.Kind.BROWSER, "Browser em espera: abra o app para continuar"))
                     val deadline = System.currentTimeMillis() + BROWSER_WAIT_FOREGROUND_MS
                     while (!dev.fluwy.app.browser.OffscreenStage.foreground && System.currentTimeMillis() < deadline) kotlinx.coroutines.delay(1_500)
-                    navigation = if (dev.fluwy.app.browser.OffscreenStage.foreground) { kotlinx.coroutines.delay(800); browserFor(sessionId).navigate(url) }
+                    navigation = if (dev.fluwy.app.browser.OffscreenStage.foreground) { kotlinx.coroutines.delay(800); browserFor(bsid).navigate(url) }
                         else "ERROR: o app ficou fechado por ${BROWSER_WAIT_FOREGROUND_MS / 60_000} min e o browser não funciona assim. NÃO navegue de novo: " +
                             "siga com o que não depende do browser ou use sleep (10+ min) e tente depois. O usuário pode liberar 'Sobrepor a outros apps' para o browser rodar com o app fechado."
                 }
@@ -141,14 +150,14 @@ internal suspend fun AgentRunner.browserTools(inv: ToolInvocation): String? = wi
                 if (navigation.startsWith("ERROR:")) navigation
                 else if (navigation.startsWith("TIMEOUT:")) {
                     // Como o Playwright MCP: mesmo lento, devolve o que a página mostra agora.
-                    val now = runCatching { browserFor(sessionId).read(2500, trackRepeat = false) }.getOrDefault("")
+                    val now = runCatching { browserFor(bsid).read(2500, trackRepeat = false) }.getOrDefault("")
                     navigation + (if (now.isNotBlank()) "\n\n[Estado atual da página]\n$now" else "")
                 }
                 else {
-                    val page = browserFor(sessionId).read(4000, trackRepeat = false)
+                    val page = browserFor(bsid).read(4000, trackRepeat = false)
                     val notFound = Regex("(?i)(t[ií]tulo:[^\\n]*(404|not found|n[aã]o encontrad)|this page doesn.t exist|page not found|p[aá]gina n[aã]o encontrada)").containsMatchIn(page.take(600))
                     val loginHint = runCatching {
-                        val finalHost = dev.fluwy.app.browser.BrowserPolicies.hostOf(browserFor(sessionId).ui.value.url.ifBlank { url })
+                        val finalHost = dev.fluwy.app.browser.BrowserPolicies.hostOf(browserFor(bsid).ui.value.url.ifBlank { url })
                         dev.fluwy.app.browser.BrowserPolicies.noLoginHint(finalHost, page, store.state.value.browserLogins)
                     }.getOrNull()
                     (if (notFound) "⚠ A página carregou, mas é um ERRO 404 (não existe). Não use este conteúdo; procure o endereço correto.\n" else "") + navigation + "\n\n" + page +
@@ -166,7 +175,7 @@ internal suspend fun AgentRunner.browserTools(inv: ToolInvocation): String? = wi
         "conector_executar" -> dev.fluwy.app.connectors.HubConnectors.run(store, s("conector"), s("acao"),
             resolveArgs(sessionId, a)["campos"], s("conexao"),
             full = runCatching { a["completo"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase() == "true" }.getOrDefault(false))
-        "browser_read", "browser_snapshot" -> browserReadTool(sessionId, (i("max_chars") ?: 9000).coerceIn(1000, 20000), model)
+        "browser_read", "browser_snapshot" -> browserReadTool(bsid, (i("max_chars") ?: 9000).coerceIn(1000, 20000), model)
         "browser_wait_for" -> {
             val br = browserFor(sessionId)
             val waited = br.waitFor(s("text"), s("text_gone"), i("seconds") ?: 10)
@@ -177,9 +186,19 @@ internal suspend fun AgentRunner.browserTools(inv: ToolInvocation): String? = wi
         "browser_scroll" -> browserFor(sessionId).scroll(s("direction") != "up")
         // Voltar invalida os índices: já devolve a leitura nova (antes o agente clicava no índice velho e errava em sequência).
         "browser_back" -> { browserFor(sessionId).back(); "ok: voltou. Página atual (use estes índices):\n" + browserReadTool(sessionId, 6000, model) }
-        "browser_js" -> browserFor(sessionId).runJs(SecretVault.resolve(sessionId, s("code")))
+        "browser_js" -> browserFor(bsid).runJs(SecretVault.resolve(sessionId, s("code")))
         "browser_network" -> browserFor(sessionId).networkSummary(s("filter"))
         "browser_console" -> browserFor(sessionId).consoleSummary()
         else -> null
     }
 }
+
+internal val SHARED_BROWSER_TOOLS = setOf("browser_navigate", "browser_read", "browser_snapshot", "browser_js")
+
+/** Browsers vivos na frota (um por chat), com o título do chat dono. Não cria WebViews. */
+internal fun AgentRunner.openBrowserEntries(): List<BrowserSessionPicker.Entry> =
+    runCatching { dev.fluwy.app.FluwyApp.instance.openBrowsers() }.getOrDefault(emptyMap()).mapNotNull { (sid, host) ->
+        val chat = store.session(sid) ?: return@mapNotNull null
+        val ui = runCatching { host.ui.value }.getOrNull()
+        BrowserSessionPicker.Entry(sid, chat.title, ui?.url.orEmpty(), ui?.title.orEmpty())
+    }

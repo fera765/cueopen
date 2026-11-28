@@ -2,9 +2,9 @@
 
 ## Propósito
 
-Permitir que vários agentes trabalhem juntos. Há três modos:
+Permitir que o agente geral trabalhe em time. Há três modos:
 
-1. **Seção**: um time persistente com coordenador e membros, cada um com seu chat, workspace e cofre compartilhados, guiado por um plano com revisão.
+1. **Seção**: um time persistente formado por **skills**. O coordenador é o agente geral no chat da seção; cada membro é o agente geral num chat próprio com uma skill carregada (id virtual `skill:<nome>` em `Section.agentIds`). Workspace e cofre compartilhados, guiado por um plano com revisão.
 2. **`multi_agents`**: subtarefas paralelas efêmeras com dependências, executadas por workers isolados.
 3. **Build squad (`build_team`)**: "exército" de agentes de desenvolvimento no mesmo projeto, com cursores ao vivo no browser.
 
@@ -20,8 +20,10 @@ Permitir que vários agentes trabalhem juntos. Há três modos:
 | `agent/SectionWaitPolicy.kt`, `MemberSupervision.kt` | Política de espera e sinais de desvio/travamento. |
 | `agent/AgentTeamTools.kt` | `runMultiAgents` (orquestração paralela com dependências). |
 | `agent/AgentBuildTeam.kt`, `BuildSquad.kt` | `runBuildTeam`, personas, tarefas e paralelismo do squad. |
-| `agent/AgentRunner.kt` | API pública: `activateSection`, `addAgentToSection`, `pauseSection`, `restartSection`, `archiveSection`, `MAX_PARALLEL_MEMBERS = 4`. |
-| `data/Models.kt` | `Section` (coordinatorAgentId, agentIds, sessionId, configured, firstTask, originSessionId, plan). |
+| `agent/SectionSkills.kt` | Lê `skills_json` do `create_section` (nomes ou objetos `{skill}`). |
+| `prompts/DefaultsSecoes.kt` | `section.coordinator` (objetivo, regras, time de skills), `section.member` (carregar a skill com `skill_load`), `section.skill_added`, `section.no_skills`, `section.created`. |
+| `agent/AgentRunner.kt` | API pública: `activateSection`, `addSkillToSection`, `removeSkillFromSection`, `pauseSection`, `restartSection`, `archiveSection`, `MAX_PARALLEL_MEMBERS = 4`. |
+| `data/Models.kt` | `Section` (coordinatorAgentId = geral, agentIds = `skill:<nome>`, sessionId, configured, firstTask, originSessionId, plan, fullAuto, useBrowser/useTerminal, coordinatorRules). |
 | `ui/SectionRows.kt`, `ui/ChatTeamCards.kt` | UI. |
 
 ## Ciclo de uma Seção
@@ -98,3 +100,14 @@ Outras ferramentas: `team_status`, `team_message`, `team_peer_message` (entre me
 - Delegações e entregas recentes ficam em memória; morte do processo perde a detecção de "já concluído".
 - Similaridade de tarefa para evitar refação é heurística.
 - No `runBuildTeam`, o limite inferior de `coerceIn(150_000, …)` nunca atua porque o valor já passou por `coerceAtLeast(800_000)`.
+
+## Seções com skills (agente geral)
+
+- `create_section(name, skills_json, …)`: escolhe skills instaladas e ativas (1 a 12); `team_delegate/plan/message/stop/reassign` usam o
+  nome da skill no campo `agent`. O membro recebe no prompt `section.member` e carrega a skill com `skill_load` antes da primeira tarefa.
+- O card de ativação só **acrescenta** permissões ao agente geral (acessos ao Android, UI conectores, carteira de leitura/pedido);
+  "100% autônomo", browser e terminal ficam na própria seção (`fullAuto`, `useBrowser`, `useTerminal`). `actionGate` trata a seção
+  com `fullAuto` como modo automático para o coordenador e os membros dela.
+- Repetição agendada usa a autonomia do agente geral (uma home por vez): se ele já estiver autônomo em outro chat, a seção não
+  sobrescreve.
+- Gaveta: "Adicionar skill" lista as skills ativas; tirar uma skill da seção não apaga nada da biblioteca.

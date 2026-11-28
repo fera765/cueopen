@@ -23,14 +23,14 @@ Não há login nem servidor do Fluwy: os dados ficam no aparelho e o modelo de l
 
 | Área | O que faz |
 |---|---|
-| **Agentes** | Perfis com nome, mascote, instruções, modelo, skills, memória e permissões próprias. Modo autônomo com heartbeat. |
-| **Seções (times)** | Coordenador e membros trabalham num plano compartilhado, com delegação, revisão e entrega validada. |
+| **Agente geral + Skills** | Um único agente geral (Configurações > Agente: nome, instruções, modelo, permissões, carteira, autonomia e confirmações) e especialidades em Skills no padrão Anthropic, com gerenciador de arquivos e editor com realce. |
+| **Seções (times)** | O coordenador delega a membros que são o agente geral com uma skill carregada, num plano compartilhado com revisão e entrega validada. |
 | **Computador local** | Terminal Alpine (proot), browser WebView com abas, gerenciador e editor de arquivos por sessão. |
 | **Conectores** | MCP, UI Connectors (YAML e criados com IA), hub de conectores e Web APIs (API Hub) com streaming. |
 | **Fluxos** | Editor visual de automações com gatilhos (agenda, WhatsApp, webhook local), nós de IA, atendente e conectores. |
 | **Memória** | Memória de longo prazo, base de conhecimento, notas por tarefa e compactação automática do contexto. |
 | **Voz** | Voz local (Piper/VITS via sherpa-onnx), conversa ao vivo e respostas faladas. |
-| **Carteira** | Carteira Solana local com política de aprovação, limites por agente e frase de recuperação cifrada. |
+| **Carteira** | Carteira Solana local com política de aprovação, limites do agente e frase de recuperação cifrada. |
 | **Prompts** | Todos os textos enviados aos modelos podem ser editados em *Configurações > Prompts*. |
 | **Backup** | Exportação e importação cifradas dos dados do app. |
 
@@ -73,7 +73,7 @@ Pacote raiz: `app/src/main/java/dev/fluwy/app`. Cada pasta é uma feature com um
 | `connectors/`, `uiconnector/` | Conectores MCP, hub de conectores e UI Connectors. |
 | `workflow/`, `triggers/`, `scheduler/` | Fluxos, gatilhos e tarefas agendadas (WorkManager). |
 | `wallet/`, `trading/`, `vault/` | Carteira Solana, conectores de trading e cofre de segredos. |
-| `device/`, `voice/`, `live/` | Recursos do Android (com opt-in por agente), voz e conversa ao vivo. |
+| `device/`, `voice/`, `live/` | Recursos do Android (com opt-in nas configurações do agente), voz e conversa ao vivo. |
 | `backup/`, `files/`, `pages/`, `skills/` | Backup, arquivos, páginas compartilhadas e skills. |
 | `ui/` | Telas Compose, uma pasta ou arquivo por tela (`ui/settings/`, `ui/theme/`, `ui/mascot/`…). |
 
@@ -124,7 +124,7 @@ Testes JVM em `app/src/test`, testes instrumentados em `app/src/androidTest`.
 - Não há conta nem servidor próprio. As chamadas de rede vão para o provedor de modelos e para os serviços que o usuário conectar.
 - Credenciais de conectores ficam cifradas no Android Keystore (AES-GCM) e nunca são enviadas ao modelo.
 - O agente não digita senhas, códigos 2FA nem dados de cartão; logins são feitos pelo usuário.
-- A carteira exige aprovação explícita e respeita os limites definidos por agente. O CVV nunca é guardado.
+- A carteira exige aprovação explícita e respeita os limites definidos para o agente. O CVV nunca é guardado.
 - Conteúdo de sites, arquivos e ferramentas entra no prompt marcado como dado não confiável (`PromptContextPolicy`).
 
 Detalhes em `docs/wallet-threat-model.md` e `docs/solana-wallet-security.md`.
