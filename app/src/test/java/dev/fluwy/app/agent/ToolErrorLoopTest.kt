@@ -53,7 +53,7 @@ class ToolErrorLoopTest {
     }
 
     @Test fun picksTheOnlyRecentJsFile() {
-        val ws = createTempDir()
+        val ws = java.nio.file.Files.createTempDirectory("ws").toFile()
         try {
             File(ws, "duck_chat.js").writeText("return 1")
             File(ws, "node_modules").mkdirs(); File(ws, "node_modules/x.js").writeText("")
