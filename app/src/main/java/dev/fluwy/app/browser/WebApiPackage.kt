@@ -84,6 +84,21 @@ object WebApiPackage {
     /** Mesma regra do webapi_test: ok:true e results com pelo menos um item. */
     fun passed(output: String) = output.contains("\"ok\":true") && Regex("\"results\":\\[\\s*\\{").containsMatchIn(output)
 
+    /** Por que um teste não passou, em uma frase acionável. */
+    fun failureReason(output: String): String {
+        val t = output.trim()
+        val o = runCatching { Json.parseToJsonElement(t) as? JsonObject }.getOrNull()
+        return when {
+            t.startsWith("timeout", true) || t.contains("não terminou em") -> "a função não terminou a tempo (await sem fim, stream que não fecha ou seletor que não aparece)"
+            o == null -> "a saída não é um objeto JSON; a função precisa fazer return { ok: true, results: [...] }"
+            o["error"] != null -> "a função devolveu erro: " + o["error"].toString().take(200)
+            o["ok"]?.toString() != "true" -> "faltou ok: true no objeto devolvido"
+            o["results"] == null -> "faltou o campo results (lista de itens)"
+            !passed(t) -> "results veio vazio: confira os seletores/dados na página real (webapi_probe ou browser_js)"
+            else -> "ok"
+        }
+    }
+
     /** Conferência barata de sintaxe: delimitadores balanceados fora de strings e comentários. */
     fun balanced(code: String): Boolean {
         val stack = ArrayDeque<Char>(); var i = 0

@@ -114,7 +114,7 @@ private fun InstallDialog(text: String, onClose: () -> Unit) {
                     app.store.upsertWebApi(api)
                     installed = true
                     result = "PASSOU e foi instalada no API Hub."
-                } else result = "FALHOU — não instalei (precisa devolver ok:true e results com itens):\n$out"
+                } else result = "FALHOU — não instalei. Motivo: ${WebApiPackage.failureReason(out)}\n\n$out"
                 busy = false
             }
         }) { Text(if (installed) "Instalada" else "Testar e instalar") } },

@@ -320,7 +320,7 @@ internal suspend fun AgentRunner.webApiToolResolved(sessionId: String, name: Str
             val passed = out.contains("\"ok\":true") && Regex("\"results\":\\[\\s*\\{").containsMatchIn(out)
             if (passed) { webApiPassed[sessionId] = (s("url_template") + "\u0000" + s("code")).hashCode(); webApiTests.remove(sessionId) }
             val net = runCatching { dev.fluwy.app.browser.WebApiRunner.network() }.getOrDefault("").takeIf { it.isNotBlank() && !it.startsWith("(sem valor") }
-            return ToolResult((if (passed) "PASSOU" else "FALHOU (precisa ok:true e results com itens)") + (if (passed) "" else " (falha seguida $nTests/12)") +
+            return ToolResult((if (passed) "PASSOU" else "FALHOU — motivo: " + dev.fluwy.app.browser.WebApiPackage.failureReason(out)) + (if (passed) "" else " (falha seguida $nTests/12)") +
                 (if (net != null) "\nRequisições fetch/XHR que a página fez (dados podem vir prontos daqui — use api.replay/api.waitResponse):\n${net.take(3000)}" else "") +
                 (if (!passed && nTests % 3 == 0) ". Três falhas seguidas: inspecione a página com browser_navigate + browser_js no ponto exato antes de testar de novo." else "") + ":\n" + out.take(12_000))
         }
