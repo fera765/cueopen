@@ -1053,6 +1053,8 @@ class AgentRunner(
     /** Última versão de Web API que passou no teste, por sessão (salvar exige teste aprovado do mesmo código). */
     internal val webApiPassed = java.util.concurrent.ConcurrentHashMap<String, Int>()
     internal val webApiTests = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    /** Falhas repetidas por sessão (ver RepeatedToolFailureGuard). */
+    internal val failureGuards = java.util.concurrent.ConcurrentHashMap<String, RepeatedToolFailureGuard>()
     /** Tudo o que pode ser marcado com @: conectores (MCP e UI), Web APIs e, via /skill e /agent, skills e agents. */
     fun mentionTargets(): List<Mentions.Target> {
         val st = store.state.value
