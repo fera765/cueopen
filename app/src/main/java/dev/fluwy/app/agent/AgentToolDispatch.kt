@@ -140,7 +140,7 @@ internal suspend fun AgentRunner.runTool(
 
     // Ferramentas "silenciosas" com card próprio
     when (call.name) {
-        "create_section" -> return createSection(sessionId, s("name"), s("description"), s("coordinator_instructions"), s("agents_json"),
+        "create_section" -> return createSection(sessionId, s("name"), s("description"), s("coordinator_instructions"), s("skills_json").ifBlank { s("agents_json") },
             s("first_task"), s("suggested_android_caps"), b("suggest_wallet"), b("autonomous"), i("schedule_minutes") ?: 0)
         "team_delegate" -> {
             val sec = store.section(store.session(sessionId)?.sectionId)
@@ -246,8 +246,7 @@ internal suspend fun AgentRunner.runTool(
         "team_peer_message" -> return ToolResult(teamPeerMessage(sessionId, s("to"), s("message")))
         "set_schedule" -> {
             val m = i("minutes") ?: 0
-            val sess = store.session(sessionId); val ag = store.agent(sess?.agentId)
-            if (ag == null) return ToolResult("Esta tarefa não tem um Agent. Peça ao usuário para criar/usar um Agent para rodar de forma autônoma.")
+            val ag = store.generalAgent()
             if (m <= 0) {
                 store.upsertAgent(ag.copy(autonomous = false))
                 dev.fluwy.app.scheduler.Heartbeat.cancel(ctx, ag.id)
@@ -255,7 +254,7 @@ internal suspend fun AgentRunner.runTool(
                 return ToolResult("Autonomia desligada para ${ag.name}.")
             }
             if (dev.fluwy.app.device.DeviceCaps.BACKGROUND !in ag.deviceCaps)
-                return ToolResult("Agendamento não iniciado: primeiro habilite 'Executar em segundo plano' em Permissões do dispositivo no perfil deste Agent. O Android ainda pode interromper ciclos por bateria ou política do aparelho.")
+                return ToolResult("Agendamento não iniciado: primeiro habilite 'Executar em segundo plano' em Configurações > Agente > Permissões do dispositivo. O Android ainda pode interromper ciclos por bateria ou política do aparelho.")
             val mm = m.coerceIn(1, 1440)
             // Eleva o orçamento diário de agentes antigos (criados com o teto baixo de 300k) para
             // não pararem em silêncio em poucos ciclos. Mantém um valor maior já definido pelo usuário.
@@ -264,7 +263,7 @@ internal suspend fun AgentRunner.runTool(
                 dailyTokenBudget = maxOf(ag.dailyTokenBudget, 20_000_000L)))
             dev.fluwy.app.scheduler.Heartbeat.schedule(ctx, ag.id, mm)
             store.addItem(sessionId, ChatItem.Step(tool = "set_schedule", title = "Agendado: a cada ${mm} min", args = s("mission"), result = "", status = StepStatus.OK))
-            return ToolResult("Pronto: o Android vai me acordar sozinho a cada ${mm} min (mesmo com o app fechado) e eu farei a verificação. Nada de você precisar mandar mensagem. Pare com /stop ou desligando a autonomia no Agent.")
+            return ToolResult("Pronto: o Android vai me acordar sozinho a cada ${mm} min (mesmo com o app fechado) e eu farei a verificação. Nada de você precisar mandar mensagem. Pare com /stop ou desligando a autonomia em Configurações > Agente.")
         }
         "sleep" -> {
             val align = i("align_candle_seconds")
@@ -569,9 +568,8 @@ internal suspend fun AgentRunner.executeTool(
         }
         "remember_legacy" -> {
             val sess = store.session(sessionId)
-            val ag = store.agent(sess?.agentId)
-            if (ag != null) { store.upsertAgent(ag.copy(memory = ag.memory + s("fact"))); "Memória salva." }
-            else "Esta tarefa não usa um Agent; crie um Agent para ter memória."
+            val ag = store.generalAgent()
+            store.upsertAgent(ag.copy(memory = ag.memory + s("fact"))); "Memória salva."
         }
         else -> if (call.name.startsWith("mcp_")) dev.fluwy.app.connectors.Connectors.callTool(store, call.name, resolveArgs(sessionId, a))
                 else if (call.name.startsWith("uic_")) {

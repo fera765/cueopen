@@ -230,14 +230,8 @@ fun FluwyNav(nav: NavHostController, startOnboarding: Boolean) {
             navArgument("tab") { type = NavType.StringType; nullable = true; defaultValue = null },
         )) { e -> ComputerScreen(nav, e.arguments!!.getString("id")!!, e.arguments?.getString("tab")) }
         composable("replay/{id}") { e -> ReplayScreen(nav, e.arguments!!.getString("id")!!) }
-        composable("agents") { AgentsScreen(nav) }
-        composable("agentbots") { AgentBotsScreen(nav) }
+        composable("settings/agent") { GeneralAgentScreen(nav) }
         composable("importdata") { ImportDataScreen(nav) }
-        composable("agent/{id}?bot={bot}&section={section}", arguments = listOf(
-            navArgument("id") { type = NavType.StringType },
-            navArgument("bot") { type = NavType.StringType; nullable = true; defaultValue = null },
-            navArgument("section") { type = NavType.StringType; nullable = true; defaultValue = null },
-        )) { e -> AgentEditScreen(nav, e.arguments!!.getString("id")!!, e.arguments?.getString("bot"), e.arguments?.getString("section")) }
         composable("skills") { SkillsScreen(nav) }
         composable("scheduled") { ScheduledScreen(nav) }
         composable("workflows") { dev.fluwy.app.ui.WorkflowsScreen(nav) }

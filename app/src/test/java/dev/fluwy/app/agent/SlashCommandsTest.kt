@@ -28,16 +28,16 @@ class SlashCommandsTest {
 
     @Test fun `picker de skill e agent`() {
         assertEquals("/skill" to "res", SlashCommands.pickerQuery("/skill res"))
-        assertEquals("/agent" to "", SlashCommands.pickerQuery("/agent "))
+        assertNull(SlashCommands.pickerQuery("/agent "))
         assertNull(SlashCommands.pickerQuery("/skills"))
     }
 
     @Test fun `resolve skill e agent para mencao`() {
         val skills = listOf("Resumo", "Resumo Longo")
-        assertEquals("@Resumo Longo deste texto", SlashCommands.resolveArgCommand("/skill resumo longo deste texto", skills, emptyList()))
-        assertEquals("@Pesquisador", SlashCommands.resolveArgCommand("/agent @Pesquisador", emptyList(), listOf("Pesquisador")))
-        assertNull(SlashCommands.resolveArgCommand("/skill Nada", skills, emptyList()))
-        assertNull(SlashCommands.resolveArgCommand("/skills", skills, emptyList()))
+        assertEquals("@Resumo Longo deste texto", SlashCommands.resolveArgCommand("/skill resumo longo deste texto", skills))
+        assertNull(SlashCommands.resolveArgCommand("/agent @Pesquisador", listOf("Pesquisador")))
+        assertNull(SlashCommands.resolveArgCommand("/skill Nada", skills))
+        assertNull(SlashCommands.resolveArgCommand("/skills", skills))
     }
 
     @Test fun `ajuda cita todos os comandos`() {

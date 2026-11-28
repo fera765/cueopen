@@ -5,7 +5,7 @@ package dev.fluwy.app.agent
  * cada [Cmd.name] aqui precisa ter um ramo lá (há teste garantindo nomes únicos e grupos válidos).
  */
 object SlashCommands {
-    enum class Group(val title: String) { CONVERSA("Conversa"), CONTEXTO("Contexto"), AGENTES("Skills e agentes"), ABRIR("Abrir") }
+    enum class Group(val title: String) { CONVERSA("Conversa"), CONTEXTO("Contexto"), AGENTES("Skills"), ABRIR("Abrir") }
 
     /** [arg]: texto de exemplo do argumento; comando com argumento é inserido com espaço no fim. */
     data class Cmd(val name: String, val description: String, val group: Group, val arg: String? = null)
@@ -19,10 +19,8 @@ object SlashCommands {
         Cmd("/clear", "Reinicia a sessão do zero (contexto e workspace)", Group.CONTEXTO),
         Cmd("/usage", "Uso de tokens e contexto", Group.CONTEXTO),
         Cmd("/skill", "Usar uma skill nesta mensagem", Group.AGENTES, "<skill>"),
-        Cmd("/agent", "Passar a tarefa para um agent", Group.AGENTES, "<agent>"),
-        Cmd("/create-agent", "Criar um agent a partir de uma descrição", Group.AGENTES, "<descrição>"),
         Cmd("/skills", "Abre as skills", Group.ABRIR),
-        Cmd("/agents", "Abre os agents", Group.ABRIR),
+        Cmd("/agente", "Abre as configurações do agente", Group.ABRIR),
         Cmd("/connectors", "Abre os conectores", Group.ABRIR),
         Cmd("/memory", "Abre a memória de longo prazo", Group.ABRIR),
         Cmd("/help", "Lista os comandos", Group.ABRIR),
@@ -45,7 +43,7 @@ object SlashCommands {
 
     /** "/skill gm" → ("/skill", "gm"); null se não for um comando com argumento de escolha. */
     fun pickerQuery(text: String): Pair<String, String>? {
-        for (cmd in listOf("/skill", "/agent")) {
+        for (cmd in listOf("/skill")) {
             if (text.startsWith("$cmd ", true)) {
                 val rest = text.substring(cmd.length + 1)
                 if (!rest.contains('@') && !rest.contains('\n') && rest.count { it == ' ' } <= 2) return cmd to rest
@@ -55,16 +53,14 @@ object SlashCommands {
     }
 
     /**
-     * "/skill Nome resto" ou "/agent Nome resto" → "@Nome resto", casando o nome mais longo de [names]
+     * "/skill Nome resto" → "@Nome resto", casando o nome mais longo de [skills]
      * (sem diferenciar maiúsculas). Devolve null se não for esse comando ou se nenhum nome casar.
      */
-    fun resolveArgCommand(text: String, skills: List<String>, agents: List<String>): String? {
+    fun resolveArgCommand(text: String, skills: List<String>): String? {
         val t = text.trim()
-        val (cmd, names) = when {
-            t.startsWith("/skill ", true) -> "/skill" to skills
-            t.startsWith("/agent ", true) -> "/agent" to agents
-            else -> return null
-        }
+        if (!t.startsWith("/skill ", true)) return null
+        val cmd = "/skill"
+        val names = skills
         val rest = t.substring(cmd.length).trimStart().removePrefix("@")
         val name = names.filter { it.isNotBlank() && rest.startsWith(it, true) && (rest.length == it.length || !rest[it.length].isLetterOrDigit()) }
             .maxByOrNull { it.length } ?: return null

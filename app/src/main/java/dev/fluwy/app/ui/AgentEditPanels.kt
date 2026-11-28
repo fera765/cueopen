@@ -35,7 +35,7 @@ fun AgentIdentityPanel(a: AgentProfile, onChange: (AgentProfile) -> Unit) {
         }
     }
     dev.fluwy.app.ui.mascot.MascotPicker(a.face, Color(a.color)) { onChange(a.copy(face = it)) }
-    FluwyField(a.name, { onChange(a.copy(name = it.take(AgentConfigRules.MAX_NAME))) }, "Nome do agent")
+    FluwyField(a.name, { onChange(a.copy(name = it.take(AgentConfigRules.MAX_NAME))) }, "Nome do agente")
     FluwyField(a.mission, { onChange(a.copy(mission = it)) }, "Missão em uma frase (aparece nas seções e na autonomia)")
 }
 
@@ -107,14 +107,11 @@ fun AgentAutonomyPanel(a: AgentProfile, resumeTick: Int, onToggle: (Boolean) -> 
 }
 
 @Composable
-fun AgentAdvancedPanel(a: AgentProfile, isNew: Boolean, onChange: (AgentProfile) -> Unit, onDelete: () -> Unit) {
+fun AgentAdvancedPanel(a: AgentProfile, onChange: (AgentProfile) -> Unit) {
     val c = Fluwy.c
-    if (isNew) { Text("Estatísticas aparecem depois que o agent for salvo.", fontSize = 12.sp, color = c.ink3); return }
     Text("Ciclos: ${a.beats} · Ações: ${a.actions} · Tokens hoje: ${AgentConfigRules.budgetLabel(a.tokensToday)}", fontSize = 13.sp, color = c.ink2)
     if (a.consecutiveFailures > 0) Row(verticalAlignment = Alignment.CenterVertically) {
         Text("${a.consecutiveFailures} falha(s) seguidas na autonomia", Modifier.weight(1f), fontSize = 13.sp, color = c.warn)
         TextButton({ onChange(a.copy(consecutiveFailures = 0)) }) { Text("Zerar") }
     }
-    Text("ID: ${a.id}", fontSize = 11.sp, color = c.ink3)
-    OutlinedButton(onDelete, Modifier.fillMaxWidth()) { Text("Excluir agent", color = c.err) }
 }

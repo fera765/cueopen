@@ -78,6 +78,8 @@ internal fun SessionDrawer(nav: NavController, sessions: List<Session>, agents: 
     }
     val groups = remember(filtered) { filtered.groupBy { dayGroup(it.updatedAt) } }
     fun go(r: String) { onClose(); nav.navigate(r) }
+    val skillList by FluwyApp.instance.skills.skills.collectAsState()
+    val skillCount = skillList.size
     Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp)) {
         // Cabeçalho: identidade, saudação e números do workspace num cartão suave.
         val userName = remember { FluwyApp.instance.store.state.value.settings.userName }
@@ -99,7 +101,7 @@ internal fun SessionDrawer(nav: NavController, sessions: List<Session>, agents: 
             }
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.bg.copy(alpha = 0.6f)).padding(vertical = 8.dp)) {
-                DrawerStat("${agents.size}", "Agents", Modifier.weight(1f)) { go("agents") }
+                DrawerStat("$skillCount", "Skills", Modifier.weight(1f)) { go("skills") }
                 Box(Modifier.width(1.dp).height(28.dp).background(c.line).align(Alignment.CenterVertically))
                 DrawerStat("$connectedConnectorCount", "Conectores", Modifier.weight(1f)) { go("connectors") }
                 Box(Modifier.width(1.dp).height(28.dp).background(c.line).align(Alignment.CenterVertically))
@@ -132,9 +134,8 @@ internal fun SessionDrawer(nav: NavController, sessions: List<Session>, agents: 
         Spacer(Modifier.height(12.dp))
         // Atalhos sempre visíveis em grade (antes ficavam escondidos num menu recolhido).
         val shortcuts = listOf(
-            DrawerShortcut(Icons.Rounded.Groups, "Agents", agents.size.takeIf { it > 0 }?.toString(), 0xFF7C5CFF) { go("agents") },
+            DrawerShortcut(Icons.Rounded.AutoAwesome, "Skills", skillCount.takeIf { it > 0 }?.toString(), 0xFF7C5CFF) { go("skills") },
             DrawerShortcut(Icons.Rounded.Cable, "Conectores", connectedConnectorCount.takeIf { it > 0 }?.toString(), 0xFF2F9E6E) { go("connectors") },
-            DrawerShortcut(Icons.Rounded.AutoAwesome, "Skills", tint = 0xFFE0A100) { go("skills") },
             DrawerShortcut(Icons.Rounded.Schedule, "Agenda", tint = 0xFF2D7FF9) { go("scheduled") },
             DrawerShortcut(Icons.Rounded.FolderOpen, "Arquivos", tint = 0xFFFF6B3D) { go("files") },
             DrawerShortcut(Icons.Rounded.Psychology, "Memória", tint = 0xFFD94E8F) { go("memory") },
@@ -162,7 +163,7 @@ internal fun SessionDrawer(nav: NavController, sessions: List<Session>, agents: 
             if (sections.isNotEmpty()) {
                 item { SectionLabel("Seções") }
                 items(sections, key = { "sec-" + it.id }) { sec ->
-                    SectionRow(sec, live.sessions, live.agents, onOpen = { go("chat/$it") }, onOpenAgent = { go("agent/$it") }, onCreateAgent = { go("agent/new?section=$it") })
+                    SectionRow(sec, live.sessions, live.agents, onOpen = { go("chat/$it") })
                 }
             }
             if (archivedSections.isNotEmpty()) {
@@ -176,7 +177,7 @@ internal fun SessionDrawer(nav: NavController, sessions: List<Session>, agents: 
                     }
                 }
                 if (showArchived) items(archivedSections, key = { "arch-" + it.id }) { sec ->
-                    SectionRow(sec, live.sessions, live.agents, onOpen = { go("chat/$it") }, onOpenAgent = { go("agent/$it") }, onCreateAgent = { go("agent/new?section=$it") })
+                    SectionRow(sec, live.sessions, live.agents, onOpen = { go("chat/$it") })
                 }
             }
             groups.forEach { (g, list) ->

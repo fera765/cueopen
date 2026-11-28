@@ -366,7 +366,7 @@ object DataTransfer {
                 val imported = stateFile.inputStream().buffered().use { AppJson.decodeFromStream(AppState.serializer(), it) }
                 val secureSettings = File(secureDir, "settings.json").takeIf { it.isFile }?.let { runCatching { AppJson.decodeFromString(Settings.serializer(), it.readText()) }.getOrNull() }
                 val current = app.store.state.value
-                val merged = imported.copy(settings = mergeSettings(imported.settings, secureSettings, current.settings))
+                val merged = dev.fluwy.app.data.GeneralAgent.migrate(imported.copy(settings = mergeSettings(imported.settings, secureSettings, current.settings)))
                 app.store.update { merged }
                 app.store.flush()
                 lines += "${merged.agents.size} agente(s), ${merged.sessions.size} sessão(ões), ${merged.scheduled.size} agendamento(s)"

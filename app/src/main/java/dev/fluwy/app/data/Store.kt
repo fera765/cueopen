@@ -41,7 +41,7 @@ class Store(context: Context) {
 
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     private fun load(): AppState = runCatching {
-        val s = file.inputStream().buffered().use { AppJson.decodeFromStream(AppState.serializer(), it) }
+        val s = GeneralAgent.migrate(file.inputStream().buffered().use { AppJson.decodeFromStream(AppState.serializer(), it) })
         // Tarefas que estavam rodando quando o app morreu viram "interrompidas"
         s.copy(
             // Conectores MCP antigos (catálogo fixo / registro aberto) saem: ficam só os do gateway e os personalizados.
@@ -68,7 +68,7 @@ class Store(context: Context) {
                 if (it.status == SessionStatus.RUNNING) { if (it.continuous) it.copy(status = SessionStatus.SLEEPING, wakeAt = now()) else it.copy(status = SessionStatus.STOPPED) } else it
             },
         )
-    }.getOrElse { AppState() }
+    }.getOrElse { GeneralAgent.migrate(AppState()) }
 
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     @Synchronized
@@ -220,14 +220,14 @@ class Store(context: Context) {
     }
 
     // ---- Agents / Skills / Agendadas / Knowledge ----
-    fun upsertAgent(a: AgentProfile) = update { st ->
-        st.copy(agents = if (st.agents.any { it.id == a.id }) st.agents.map { if (it.id == a.id) a else it } else st.agents + a)
+    /** Só o agente geral é salvo; membros virtuais (`skill:`) não têm registro próprio. */
+    fun upsertAgent(a: AgentProfile) { if (a.id == GeneralAgent.ID) editGeneralAgent { a } }
+    /** Agente geral único: qualquer id (ou nenhum) resolve para ele; `skill:<nome>` vira o membro virtual da seção. */
+    fun agent(id: String?): AgentProfile = GeneralAgent.resolve(_state.value, id)
+    fun generalAgent(): AgentProfile = GeneralAgent.of(_state.value)
+    fun editGeneralAgent(fn: (AgentProfile) -> AgentProfile) = update { st ->
+        st.copy(agents = listOf(fn(GeneralAgent.of(st)).copy(id = GeneralAgent.ID)))
     }
-    fun deleteAgent(id: String) {
-        _state.value.agents.firstOrNull { it.id == id }?.homeSessionId?.let { sid -> runCatching { onDeleteWorkspace?.invoke(sid) }; update { st -> st.copy(sessions = st.sessions.filterNot { it.id == sid }) } }
-        update { it.copy(agents = it.agents.filterNot { a -> a.id == id }) }
-    }
-    fun agent(id: String?) = id?.let { i -> _state.value.agents.firstOrNull { it.id == i } }
 
     // ---------- Seções
     fun section(id: String?) = id?.let { i -> _state.value.sections.firstOrNull { it.id == i } }
@@ -258,11 +258,7 @@ class Store(context: Context) {
     fun deleteSection(id: String): List<String> {
         val sec = section(id) ?: return emptyList()
         val sessionIds = _state.value.sessions.filter { it.sectionId == id || it.id == sec.sessionId }.map { it.id }
-        // Só apaga agentes criados PARA esta seção e que não estão em outra; os da biblioteca reaproveitados ficam.
-        val inOthers = _state.value.sections.filter { it.id != id }.flatMap { it.agentIds + it.coordinatorAgentId + it.appAgentId }.toSet()
-        val created = sec.agentIds.filter { aid -> _state.value.agents.firstOrNull { it.id == aid }?.instructions?.contains("membro da seção \"${sec.name}\"") == true }
-        val agentIds = (created + sec.coordinatorAgentId + sec.appAgentId).filterNotNull().filter { it !in inOthers }.toSet()
-        update { st -> st.copy(sections = st.sections.filterNot { it.id == id }, agents = st.agents.filterNot { it.id in agentIds }) }
+        update { st -> st.copy(sections = st.sections.filterNot { it.id == id }) }
         return sessionIds
     }
 

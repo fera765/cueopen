@@ -155,30 +155,32 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
     // O coordenador só coordena: o trabalho (browser, terminal, Android) é dos agentes do time.
     val agent = if (sectionHere != null && agentIn?.id == sectionHere.coordinatorAgentId)
         agentIn.copy(useTerminal = false, useBrowser = false, deviceCaps = emptyList(), uiConnectorIds = emptyList())
+    else if (sectionHere != null && agentIn != null)
+        agentIn.copy(useBrowser = agentIn.useBrowser && sectionHere.useBrowser, useTerminal = agentIn.useTerminal && sectionHere.useTerminal)
     else agentIn
     if (allowMultiAgent && sectionId == null) add(tool("create_section",
-        "Cria uma seção na sidebar: um time de Agents com um coordenador e um chat próprio. Use apenas quando o usuário pedir explicitamente uma seção, time ou equipe de agentes. " +
-            "Cada agente recebe nome, descrição e regras fixas exatamente como o usuário pediu. Depois de criar, o app mostra um card de autorização para o usuário escolher as permissões; aguarde ele ativar antes de qualquer outra ação. " +
-            "REUTILIZE a biblioteca: se um agente necessário já existe, coloque no agents_json só {\"existing\": \"<nome exato>\"} (ele entra na seção sem duplicar); crie novo só o que não existir." +
-            store.state.value.agents.filterNot { it.name.startsWith("Coordenador ·") }.take(80).joinToString("", prefix = " Biblioteca atual:") { "\n- ${it.name}: ${it.mission.take(60)}" },
+        "Cria uma seção na sidebar: um time com coordenador e chat próprio, formado por SKILLS. Use apenas quando o usuário pedir explicitamente uma seção, time ou equipe. " +
+            "Cada membro é o agente geral trabalhando num chat próprio com uma skill carregada; escolha as skills instaladas que cobrem o pedido (nomes exatos). " +
+            "Depois de criar, o app mostra um card de autorização para o usuário escolher as permissões; aguarde ele ativar antes de qualquer outra ação." +
+            dev.fluwy.app.FluwyApp.instance.skills.enabled().take(80).joinToString("", prefix = " Skills disponíveis:") { "\n- ${it.name}: ${it.description.take(80)}" },
         buildJsonObject {
             put("name", str("Nome da seção, como o usuário pediu (ex.: Direct Response)"))
             put("description", str("Objetivo da seção em 1-2 frases"))
             put("coordinator_instructions", str("Como o coordenador deve agir (dividir tarefas, cobrar prazos, formato do relatório, idioma), nas palavras do usuário"))
-            put("agents_json", str("JSON array: [{\"name\":\"Radar\",\"role\":\"minerador\",\"description\":\"o que faz\",\"rules\":\"regras fixas\",\"needs_browser\":true,\"needs_terminal\":false}]"))
+            put("skills_json", str("JSON array com os nomes exatos das skills do time (1 a 12), ex.: [\"pesquisa-de-mercado\", \"roteirista\"]"))
             put("first_task", str("Primeira tarefa executável, que o time começa no instante em que a seção é ativada — normalmente o pedido do usuário escrito como ação concreta. Não use \"aguardar o usuário\" nem \"esperar instruções\": se faltar algum detalhe, a primeira tarefa é o primeiro agente iniciar o levantamento ou a pesquisa com o que já se sabe."))
             put("suggested_android_caps", str("Permissões Android a sugerir no card, separadas por vírgula, entre: background, notif_post, notif_read, accessibility, screen (opcional)"))
             put("suggest_wallet", bool("true se o time precisa da carteira"))
             put("autonomous", bool("true quando o usuário pedir que a seção funcione de forma autônoma, sozinha, sem intervenção ou 100% automática"))
             put("schedule_minutes", int("Repetição pedida pelo usuário, em minutos: 60 = a cada hora, 1440 = uma vez por dia, 10080 = semanal; 0 = roda uma única vez. O próprio app faz o agendamento na ativação, então não use set_schedule para isso."))
-        }, listOf("name", "agents_json")))
+        }, listOf("name", "skills_json")))
     if (allowMultiAgent && sectionHere != null && agent?.id == sectionHere.coordinatorAgentId) {
         add(tool("team_delegate",
-            "Passa uma tarefa a um Agent do seu time, pelo nome. Ele começa na hora, no próprio chat, com as próprias regras e permissões, e o usuário vê a pílula dele trabalhando. " +
+            "Passa uma tarefa a um membro do time, pelo nome da skill. O agente geral começa na hora, num chat próprio, com essa skill carregada, e o usuário vê a pílula dele trabalhando. " +
                 "A chamada não bloqueia: você pode acionar vários agentes em paralelo, e recebe um [Relatório automático] quando cada um terminar. " +
                 "Escreva a tarefa de forma específica: objetivo, entregável, prazo e critério de pronto. Use wait=true apenas se precisar do resultado antes de seguir.",
             buildJsonObject {
-                put("agent", str("Nome exato do Agent do time"))
+                put("agent", str("Nome exato da skill do time"))
                 put("task", str("Tarefa completa e autossuficiente (objetivo e critério de pronto): o agente não vê a sua conversa, só este texto"))
                 put("output_format", str("Formato da entrega (ex.: tabela em resultados.md com colunas X/Y; lista de 10 links com nota)"))
                 put("tools_hint", str("Ferramentas/fontes a usar (ex.: web_search + web_fetch em sites oficiais)"))
@@ -187,11 +189,11 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
                 put("timeout_minutes", int("Com wait=true, a espera máxima em minutos (1-30; padrão 15)"))
             }, listOf("agent", "task")))
         add(tool("team_plan",
-            "Registra o plano da seção: etapas, agente responsável e dependências. O app salva o plano (ele sobrevive ao fechamento do app), inicia na hora as etapas sem dependência " +
+            "Registra o plano da seção: etapas, skill responsável e dependências. O app salva o plano (ele sobrevive ao fechamento do app), inicia na hora as etapas sem dependência " +
                 "e, a cada etapa que você aprova com team_review, inicia sozinho as seguintes, passando as entregas anteriores como insumo. Use no começo de todo pedido com mais de uma etapa.",
             buildJsonObject {
                 put("goal", str("Objetivo final do usuário em uma frase"))
-                put("tasks_json", str("Array JSON: [{\"id\":\"T1\",\"agent\":\"Pesquisador\",\"task\":\"tarefa completa, com entregável e critério de pronto\",\"depends_on\":[]}, {\"id\":\"T2\",\"agent\":\"Separador\",\"task\":\"...\",\"depends_on\":[\"T1\"]}]. Etapas sem dependência entre si rodam em paralelo."))
+                put("tasks_json", str("Array JSON: [{\"id\":\"T1\",\"agent\":\"pesquisa-de-mercado\",\"task\":\"tarefa completa, com entregável e critério de pronto\",\"depends_on\":[]}, {\"id\":\"T2\",\"agent\":\"roteirista\",\"task\":\"...\",\"depends_on\":[\"T1\"]}]. Etapas sem dependência entre si rodam em paralelo."))
             }, listOf("goal", "tasks_json")))
         add(tool("team_review",
             "Valida a entrega de uma etapa do plano. approve = aprovada (as etapas dependentes começam sozinhas); redo = refazer com o ajuste descrito em note (máx. 3 tentativas); block = depende do usuário; cancel = a etapa deixou de ser necessária.",
@@ -204,16 +206,16 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
             buildJsonObject { put("summary", str("Relatório final consolidado: entregáveis, arquivos, números")) }, listOf("summary")))
         add(tool("team_reassign",
             "Passa uma etapa do plano para outro agente do time e a reinicia do zero com ele. Se o agente atual estiver trabalhando nela, ele é parado. Use quando o agente travou, não tem a capacidade necessária (ex.: sem browser) ou outro faria melhor. Etapas já aprovadas não podem ser reatribuídas.",
-            buildJsonObject { put("task_id", str("Id da etapa (ex.: T2)")); put("agent", str("Nome do agente que assume a etapa")); put("note", str("Opcional: orientação para o novo responsável (o que mudar em relação à tentativa anterior)")) },
+            buildJsonObject { put("task_id", str("Id da etapa (ex.: T2)")); put("agent", str("Nome da skill que assume a etapa")); put("note", str("Opcional: orientação para o novo responsável (o que mudar em relação à tentativa anterior)")) },
             listOf("task_id", "agent")))
-        add(tool("team_status", "Mostra o estado de cada Agent do time (trabalhando, aguardando o usuário, concluído) e a última resposta de cada um.", buildJsonObject {}))
+        add(tool("team_status", "Mostra o estado de cada membro (skill) do time (trabalhando, aguardando o usuário, concluído) e a última resposta de cada um.", buildJsonObject {}))
         add(tool("team_message",
             "Envia agora uma orientação ou correção a um agente do time; ele a recebe no próximo passo, sem interromper o trabalho. Use quando um checkpoint mostrar desvio, travamento ou falta de insumo.",
-            buildJsonObject { put("agent", str("Nome do agente")); put("message", str("Orientação objetiva: o que fazer ou parar de fazer e qual é o critério de pronto")) },
+            buildJsonObject { put("agent", str("Nome da skill do time")); put("message", str("Orientação objetiva: o que fazer ou parar de fazer e qual é o critério de pronto")) },
             listOf("agent", "message")))
         add(tool("team_stop",
             "Para um agente do time imediatamente — quando a tarefa já foi cumprida ou há desvio, loop ou insumo ausente — e devolve o que ele entregou até ali. Se for o caso, redirecione depois com team_delegate.",
-            buildJsonObject { put("agent", str("Nome do agente")); put("reason", str("Motivo curto")) },
+            buildJsonObject { put("agent", str("Nome da skill do time")); put("reason", str("Motivo curto")) },
             listOf("agent", "reason")))
     }
     if (!connectorEditId.isNullOrBlank()) {

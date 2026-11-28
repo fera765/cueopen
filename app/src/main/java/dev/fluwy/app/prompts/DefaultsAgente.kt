@@ -145,21 +145,6 @@ internal object DefaultsAgente {
             default = """[Sistema] O usuário entrou em {{domain}} e salvou a sessão. Recarregue a página (browser_navigate) e continue a tarefa de onde parou.""",
         ),
         PromptDef(
-            id = "runner.3",
-            group = "Agente",
-            title = "Avisos e seções · Monte a configuração de um agente de IA a partir…",
-            description = "Trecho do prompt \"Avisos e seções\" montado conforme o contexto.",
-            default = """Monte a configuração de um agente de IA a partir do pedido do usuário abaixo. Responda apenas com um objeto JSON válido, sem texto antes ou depois, neste formato:
-{"name":"curto, 2-3 palavras","face":"jelly|bot|ghost|cat|owl|octo|sprout|cloud|star|bee|flame|orbit","color":0-7,
- "instructions":"como o agente age, em 2 a 5 frases: objetivo, tom e o que priorizar",
- "mission":"missão permanente, se o agente for rodar continuamente; caso contrário, vazio",
- "autonomous":true|false, "heartbeatMinutes":0,
- "useTerminal":true|false, "useBrowser":true|false,
- "skills":["nomes exatos entre: {{skill_names}}"]}
-Se o usuário pedir monitoramento ou execução recorrente, defina autonomous=true e heartbeatMinutes com o intervalo pedido, em minutos (1440 = uma vez por dia). Ligue useTerminal e useBrowser apenas se a função do agente precisar deles.
-Pedido: {{desc}}""",
-        ),
-        PromptDef(
             id = "runner.4",
             group = "Agente",
             title = "Avisos e seções · [Sistema] O usuário negou: …. Não execute essa a…",
@@ -302,20 +287,6 @@ O agente já terminou e está parado: não há nada a aguardar. Chame team_revie
             default = """[Sistema] O usuário desfez a sua última alteração em {{shown}} ({{what}}). O arquivo voltou ao estado anterior: releia-o antes de editar de novo e não refaça a mesma alteração sem ele pedir.""",
         ),
         PromptDef(
-            id = "runner.24",
-            group = "Agente",
-            title = "Avisos e seções · Ao ativar, o primeiro agente começa a trabalhar …",
-            description = "Trecho do prompt \"Avisos e seções\" montado conforme o contexto.",
-            default = """Ao ativar, o primeiro agente começa a trabalhar na hora. Responda em 1-2 frases o que foi criado e aguarde; não delegue nada daqui.""",
-        ),
-        PromptDef(
-            id = "runner.25",
-            group = "Agente",
-            title = "Avisos e seções · Seção \"…\" criada com … agentes + coordenador. O …",
-            description = "Trecho do prompt \"Avisos e seções\" montado conforme o contexto.",
-            default = """Seção "{{title}}" criada com {{members}} agentes + coordenador. O card de autorização está na tela: o usuário escolhe as permissões e toca em Ativar. """,
-        ),
-        PromptDef(
             id = "runner.26",
             group = "Agente",
             title = "Avisos e seções · Comunicação no chat: entre uma ação e outra, man…",
@@ -330,32 +301,11 @@ O agente já terminou e está parado: não há nada a aguardar. Chame team_revie
             default = """Use team_plan para organizar o trabalho em etapas, team_delegate para tarefas avulsas (vários agentes podem trabalhar em paralelo) e team_status para acompanhar. Divida o trabalho, cobre prazos, confira cada entrega e consolide os resultados.""",
         ),
         PromptDef(
-            id = "runner.28",
-            group = "Agente",
-            title = "Avisos e seções · ERRO: nenhum agente válido em agents_json.",
-            description = "Trecho do prompt \"Avisos e seções\" montado conforme o contexto.",
-            default = """ERRO: nenhum agente válido em agents_json.""",
-        ),
-        PromptDef(
-            id = "runner.29",
-            group = "Agente",
-            title = "Avisos e seções · Você recebe tarefas do coordenador da seção. Ent…",
-            description = "Trecho do prompt \"Avisos e seções\" montado conforme o contexto.",
-            default = """Você recebe tarefas do coordenador da seção. Entregue resultados concretos e verificáveis (links, números, arquivos). Trabalhe apenas com dados reais; se faltar algo, diga exatamente o que falta.""",
-        ),
-        PromptDef(
             id = "runner.30",
             group = "Agente",
             title = "Avisos e seções · [Sistema] … saiu do time desta seção. Não delegu…",
             description = "Trecho do prompt \"Avisos e seções\" montado conforme o contexto.",
             default = """[Sistema] {{agente}} saiu do time desta seção. Não delegue mais para ele; redistribua o que estava com ele.""",
-        ),
-        PromptDef(
-            id = "runner.31",
-            group = "Agente",
-            title = "Avisos e seções · . Você já pode delegar tarefas para ele com team…",
-            description = "Trecho do prompt \"Avisos e seções\" montado conforme o contexto.",
-            default = """. Você já pode delegar tarefas para ele com team_delegate.""",
         ),
         PromptDef(
             id = "runner.32",
