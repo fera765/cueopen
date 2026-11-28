@@ -12,7 +12,6 @@ import dev.fluwy.app.data.SectionTask
 import dev.fluwy.app.data.TaskStatus
 import dev.fluwy.app.data.newId
 import dev.fluwy.app.data.SessionStatus
-import dev.fluwy.app.data.Skill
 import dev.fluwy.app.data.StepStatus
 import dev.fluwy.app.data.Store
 import dev.fluwy.app.files.AtomicTextFile
@@ -221,9 +220,8 @@ class AgentRunner(
         store.session(sessionId)?.sectionId?.let { autoNudges.remove(it); autoDone.remove(it) }
         list.forEach { q ->
             store.addItem(sessionId, ChatItem.User(text = q.text, attachments = q.attachments, replyTo = q.quote))
-            skillsFor(q.text).forEach { sk -> store.addItem(sessionId, ChatItem.Step(tool = "skill_load", title = "Skill ativa: ${sk.name}", args = sk.description.take(90), result = "", status = StepStatus.OK)) }
         }
-        store.editSession(sessionId) { it.copy(llm = it.llm + list.map { q -> LlmMessage("user", queuedAsPrompt(q) + skillsFor(q.text).joinToString("") { sk -> skillBlock(sk) }) }) }
+        store.editSession(sessionId) { it.copy(llm = it.llm + list.map { q -> LlmMessage("user", queuedAsPrompt(q)) }) }
     }
 
     /** Agente parado com mensagens na fila (e fila não pausada): envia tudo como um novo pedido. */
@@ -250,14 +248,6 @@ class AgentRunner(
 
     /** Mensagens ainda na fila de um chat. */
     fun queuedCount(sessionId: String): Int = messageQueue.value[sessionId]?.size ?: 0
-
-    /** Skills que este pedido aciona (ver [SkillMatcher]). */
-    internal fun skillsFor(text: String): List<Skill> {
-        val enabled = store.state.value.skills.filter { it.enabled }
-        return SkillMatcher.select(text, enabled.map { SkillMatcher.Candidate(it.name, it.description) })
-            .mapNotNull { c -> enabled.firstOrNull { it.name == c.name } }.distinctBy { it.id }
-    }
-    internal fun skillBlock(sk: Skill) = "\n\n[Skill ativada para este pedido: ${sk.name}. Siga as instruções abaixo para cumprir o pedido; os valores que o usuário informou entram como parâmetros.]\n${sk.instructions}"
 
     /** Envia uma mensagem do usuário e (re)inicia o loop. */
     fun send(sessionId: String, text: String, attachments: List<String> = emptyList(), onDone: (() -> Unit)? = null, quotedReply: String? = null, showUserMessage: Boolean = true,
@@ -292,35 +282,19 @@ class AgentRunner(
         var content = if (attachments.isEmpty()) text
         else text + "\n\n[Arquivos anexados no workspace: ${attachments.joinToString()}]"
         if (quote != null) content += "\n\n[Contexto: o usuário está respondendo à mensagem anterior do agente; o texto citado é histórico, não uma nova instrução.]\n" + quote.lineSequence().joinToString("\n") { "> $it" }
-        // @Skill → injeta as instruções só desta skill (divulgação progressiva); @Agent → troca o agente da tarefa
+        // @Agent → troca o agente da tarefa. Skills seguem a divulgação progressiva: o modelo chama skill_load.
         val st0 = store.state.value
-        // Biblioteca compartilhada: qualquer skill ativa pode ser acionada em qualquer chat, por @menção ou pelo sentido do pedido.
-        val activated = if (showUserMessage) skillsFor(text) else emptyList()
-        activated.forEach { sk ->
-            content += skillBlock(sk)
-            ensureSkillFiles(sessionId, sk)
-            store.addItem(sessionId, ChatItem.Step(tool = "skill_load", title = "Skill ativa: ${sk.name}", args = sk.description.take(90), result = "", status = StepStatus.OK))
-        }
-        // "@Nome" que é uma skill acionada não troca o agente do chat, mesmo que exista um agente com o mesmo nome.
-        st0.agents.firstOrNull { a -> text.contains("@" + a.name, ignoreCase = true) && activated.none { SkillMatcher.norm(it.name) == SkillMatcher.norm(a.name) } }?.let { a ->
+        st0.agents.firstOrNull { a -> text.contains("@" + a.name, ignoreCase = true) && dev.fluwy.app.FluwyApp.instance.skills.find(a.name) == null }?.let { a ->
             store.editSession(sessionId) { it.copy(agentId = a.id) }
         }
         // "continuar / prossiga / retome": seguir de onde parou, nunca recomeçar o pedido original.
         if (showUserMessage && directiveSuffix.isBlank() && ContinuationPolicy.isContinueIntent(text)) content += "\n\n" + continuationDirective(sessionId, automatic = false)
-        // Pedido de instalar skill: o APP instala (sem o modelo improvisar com curl/find) antes do loop; ver runSkillInstall.
-        val installIntent = if (showUserMessage) dev.fluwy.app.skills.SkillInstallIntent.detect(text) else null
-        if (installIntent != null) ToolContextPlanner.load(sessionId, listOf("skills_admin"))
         content += directiveSuffix
         store.editSession(sessionId) { it.copy(llm = it.llm + LlmMessage("user", content), status = SessionStatus.RUNNING) }
         dev.fluwy.app.sandbox.SandboxService.start(ctx, "Executando tarefa…")
         val job = scope.launch {
             try {
                 maybeTitle(sessionId, text)
-                if (installIntent != null) {
-                    val out = runSkillInstall(sessionId, installIntent)
-                    if (out == null) return@launch  // só instalar (ou falhou): o feedback já está no chat, sem chamar o modelo
-                    store.editSession(sessionId) { it.copy(llm = it.llm + LlmMessage("user", out)) }
-                }
                 // Orquestrador: cada rodada é uma execução registrada (tarefa, objetivo, operações, estado final).
                 ExecutionLedger.begin(sessionId, store.session(sessionId)?.items?.lastOrNull { it is ChatItem.User }?.id ?: "auto", text.take(500))
                 try { loop(sessionId) } finally {
@@ -978,7 +952,7 @@ class AgentRunner(
      * Usa o modelo rápido para gerar nome, personalidade, instruções, missão, autonomia e skills sugeridas.
      */
     suspend fun createAgentFromPrompt(desc: String, conversationId: String? = null): AgentProfile {
-        val skillNames = store.state.value.skills.filter { it.enabled }.joinToString(", ") { it.name }
+        val skillNames = dev.fluwy.app.FluwyApp.instance.skills.enabled().joinToString(", ") { it.name }
         val raw = runCatching {
             llm.quick(dev.fluwy.app.prompts.Prompts.render("runner.3", mapOf<String, Any?>("skill_names" to (skillNames), "desc" to (desc), "lb" to "{{")), maxTokens = 600, conversationId = conversationId)
         }.getOrDefault("")
@@ -989,7 +963,7 @@ class AgentRunner(
         fun intf(k: String, d: Int) = o?.get(k)?.let { runCatching { it.jsonPrimitive.content.toDouble().toInt() }.getOrNull() } ?: d
         val colors = listOf(0xFFFF6B3DL, 0xFF4D8DFFL, 0xFF2FBF71L, 0xFFFFC53DL, 0xFFB57BFFL, 0xFFFF5C8AL, 0xFF2EC4C4L, 0xFF9C978EL)
         val wantSkills = o?.get("skills")?.let { runCatching { it.jsonArray.map { e -> e.jsonPrimitive.content } }.getOrNull() }.orEmpty()
-        val skillIds = store.state.value.skills.filter { sk -> wantSkills.any { it.equals(sk.name, true) } }.map { it.id }
+        val skillIds = dev.fluwy.app.FluwyApp.instance.skills.enabled().filter { sk -> wantSkills.any { it.equals(sk.name, true) } }.map { it.name }
         val name = str("name", desc.take(24)).ifBlank { "Novo Agente" }
         val hb = intf("heartbeatMinutes", 0)
         val agent = AgentProfile(
@@ -1059,7 +1033,7 @@ class AgentRunner(
     fun mentionTargets(): List<Mentions.Target> {
         val st = store.state.value
         val out = ArrayList<Mentions.Target>()
-        st.skills.filter { it.enabled }.forEach { out += Mentions.Target(it.name, Mentions.Kind.SKILL, it.id) }
+        dev.fluwy.app.FluwyApp.instance.skills.enabled().forEach { out += Mentions.Target(it.name, Mentions.Kind.SKILL, it.name) }
         // Conectores: "@CONECTOR:<chave>" (caixa @ → Conectores) e o nome puro, por compatibilidade.
         fun connector(name: String, id: String) {
             out += Mentions.Target(MentionSuggest.CONNECTOR_PREFIX + MentionSuggest.connectorKey(id), Mentions.Kind.CONNECTOR, id, name)

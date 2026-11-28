@@ -288,7 +288,7 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
                 onSend = { rawText, files ->
                     // /skill Nome … e /agent Nome … viram a menção "@Nome …" que o agente já entende.
                     val st0 = app.store.state.value
-                    val text = dev.fluwy.app.agent.SlashCommands.resolveArgCommand(rawText, st0.skills.filter { it.enabled }.map { it.name }, st0.agents.map { it.name }) ?: rawText
+                    val text = dev.fluwy.app.agent.SlashCommands.resolveArgCommand(rawText, app.skills.enabled().map { it.name }, st0.agents.map { it.name }) ?: rawText
                     val tt = text.trim()
                     if (tt.startsWith("/skill ", true) || tt.equals("/skill", true) || tt.startsWith("/agent ", true) || tt.equals("/agent", true)) {
                         draft = ""

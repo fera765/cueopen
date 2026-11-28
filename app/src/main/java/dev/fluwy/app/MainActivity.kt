@@ -239,7 +239,6 @@ fun FluwyNav(nav: NavHostController, startOnboarding: Boolean) {
             navArgument("section") { type = NavType.StringType; nullable = true; defaultValue = null },
         )) { e -> AgentEditScreen(nav, e.arguments!!.getString("id")!!, e.arguments?.getString("bot"), e.arguments?.getString("section")) }
         composable("skills") { SkillsScreen(nav) }
-        composable("skill/{id}") { e -> SkillEditScreen(nav, e.arguments!!.getString("id")!!) }
         composable("scheduled") { ScheduledScreen(nav) }
         composable("workflows") { dev.fluwy.app.ui.WorkflowsScreen(nav) }
         composable("workflow/{id}") { e -> dev.fluwy.app.ui.WorkflowEditorScreen(nav, e.arguments!!.getString("id")!!) }

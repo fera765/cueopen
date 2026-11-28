@@ -12,7 +12,6 @@ import dev.fluwy.app.data.SectionTask
 import dev.fluwy.app.data.TaskStatus
 import dev.fluwy.app.data.newId
 import dev.fluwy.app.data.SessionStatus
-import dev.fluwy.app.data.Skill
 import dev.fluwy.app.data.StepStatus
 import dev.fluwy.app.data.Store
 import dev.fluwy.app.files.AtomicTextFile
@@ -109,14 +108,12 @@ internal fun AgentRunner.systemPrompt(
     val st = store.state.value
     val lastUser = session.llm.lastOrNull { it.role == "user" }?.content.orEmpty()
     val query = lastUser + " " + session.summary.take(1500)
-    // Skills: as mais relevantes ao pedido primeiro, com teto (o índice inteiro não precisa ir em todo passo)
+    // Skills (divulgação progressiva): só name + description das ativas; as mais ligadas ao pedido primeiro, com teto.
     val qWords = ToolContextPlanner.norm(query).split(Regex("[^a-z0-9]+")).filter { it.length >= 4 }.toSet()
-    // Biblioteca compartilhada: toda skill ativa vale para todo agente. As do agente (skillIds) são só destaque na ordem.
     val pinned = agent?.skillIds.orEmpty().toSet()
-    val skills: List<Skill> = st.skills.filter { it.enabled }
-        .sortedWith(compareByDescending<Skill> { SkillMatcher.score(lastUser, SkillMatcher.Candidate(it.name, it.description)) }
-            .thenByDescending { it.id in pinned }
-            .thenByDescending { sk -> ToolContextPlanner.norm(sk.name + " " + sk.description).split(Regex("[^a-z0-9]+")).count { it in qWords } })
+    val skills: List<dev.fluwy.app.skills.SkillPackage> = runCatching { dev.fluwy.app.FluwyApp.instance.skills.enabled() }.getOrDefault(emptyList())
+        .sortedWith(compareByDescending<dev.fluwy.app.skills.SkillPackage> { sk -> ToolContextPlanner.norm(sk.name.replace('-', ' ') + " " + sk.description).split(Regex("[^a-z0-9]+")).count { it in qWords } }
+            .thenByDescending { it.name in pinned })
         .take(contextPlan?.skillsShown ?: Int.MAX_VALUE)
     val memories = ctxMgr.relevantMemories(query, agent?.id, maxChars = contextPlan?.memoryChars ?: 2400).also { ctxMgr.touch(it) }
     val knowledge = ctxMgr.relevantKnowledge(query, maxChars = contextPlan?.knowledgeChars ?: 4500)
@@ -304,9 +301,8 @@ internal fun AgentRunner.systemPrompt(
             }
     }.removeSuffix("\n")),
                 "agent_instructions" to (if ((!agent?.instructions.isNullOrBlank())) ((PromptContextPolicy.untrustedBlock("agent_instructions", agent!!.instructions, 8_000)).toString()) else ""),
-                "skill_description" to (if ((skills.isNotEmpty())) (buildString {
-    skills.forEach { sk -> appendLine(PromptContextPolicy.untrustedBlock("skill_description", "${sk.name}: ${sk.description}", 220)) }
-    }.removeSuffix("\n")) else ""),
+                "skill_description" to (if (skills.isNotEmpty()) PromptContextPolicy.untrustedBlock("skill_description",
+                    skills.joinToString("\n") { sk -> "- ${sk.name}: ${sk.description}" }, 60_000).toString() else ""),
                 "memory_facts" to (if ((memoryFacts.isNotEmpty())) ((PromptContextPolicy.untrustedBlock("memory_facts", memoryFacts.joinToString("\n- "), contextPlan?.memoryChars ?: 2_400)).toString()) else ""),
                 "isso" to (buildString {
     store.pagesIn(pageSpace(sessionId)).takeIf { it.isNotEmpty() }?.let { ps ->

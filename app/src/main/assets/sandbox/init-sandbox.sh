@@ -77,6 +77,13 @@ if [ "$MOUNT_CONNECTORS" = "1" ] && [ -n "$CONNECTORS_ROOT" ]; then
  ARGS="$ARGS -b $CONNECTORS_ROOT:/root/connectors"
 fi
 
+# Skills (pastas com SKILL.md, scripts/ e conhecimento/): montadas em /root/skills para o agente
+# ler as referências e rodar os scripts. Ficam no armazenamento do app (filesDir/skills).
+if [ -n "$SKILLS_ROOT" ]; then
+ mkdir -p "$SKILLS_ROOT"
+ ARGS="$ARGS -b $SKILLS_ROOT:/root/skills"
+fi
+
 
 # PRoot canonicalizes every -b host path with realpath(3).  The magic links
 # under /proc/self/fd only resolve when the descriptor points at a real file:

@@ -25,16 +25,15 @@ import dev.fluwy.app.agent.MentionSuggest
 import dev.fluwy.app.agent.Mentions
 import dev.fluwy.app.agent.SlashCommands
 import dev.fluwy.app.data.AgentProfile
-import dev.fluwy.app.data.Skill
 import dev.fluwy.app.ui.theme.Fluwy
 
 /** Uma linha da caixa de sugestões. [replaceAll]: substitui o texto todo (comandos) em vez do último token. */
 data class ComposerSuggestion(val label: String, val description: String, val insert: String, val icon: ImageVector, val replaceAll: Boolean = false, val header: String? = null)
 
 /** Monta as sugestões do Composer a partir do texto atual. */
-fun composerSuggestions(text: String, token: String, skills: List<Skill>, agents: List<AgentProfile>, targets: List<Mentions.Target>): List<ComposerSuggestion> {
+fun composerSuggestions(text: String, token: String, skills: List<SkillPackage>, agents: List<AgentProfile>, targets: List<Mentions.Target>): List<ComposerSuggestion> {
     SlashCommands.pickerQuery(text)?.let { (cmd, q) ->
-        val items = if (cmd == "/skill") skills.filter { it.enabled }.map { it.name to it.description }
+        val items = if (cmd == "/skill") skills.filter { it.enabled && it.valid }.map { it.name to it.description }
             else agents.map { it.name to it.mission.ifBlank { it.instructions } }
         return items.filter { q.isBlank() || it.first.contains(q, true) }.take(30).map { (name, desc) ->
             ComposerSuggestion("@$name", desc.take(60), "@$name ", if (cmd == "/skill") Icons.Rounded.AutoAwesome else Icons.Rounded.SmartToy, replaceAll = true)

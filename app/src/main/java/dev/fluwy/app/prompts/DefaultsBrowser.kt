@@ -35,9 +35,9 @@ internal object DefaultsBrowser {
         PromptDef(
             id = "demo.5",
             group = "Browser",
-            title = "Demonstração gravada · (2) crie uma skill reutilizável com create_skill…",
+            title = "Demonstração gravada · (2) escreva uma skill reutilizável no formato SKILL.md…",
             description = "Trecho do prompt \"Demonstração gravada\" montado conforme o contexto.",
-            default = """(2) crie uma skill reutilizável com create_skill (carregue o grupo skills_admin com tools_load se a ferramenta não estiver disponível): um nome curto com as palavras que eu usaria para pedir a tarefa, descrição de quando usar, """,
+            default = """(2) escreva uma skill reutilizável no formato SKILL.md em /root/workspace/<nome>/SKILL.md (frontmatter YAML com name em minúsculas-com-hífens e description dizendo o que faz e quando usar) e me ofereça o .zip da pasta para eu importar na tela Skills; no corpo inclua """,
         ),
         PromptDef(
             id = "demo.6",

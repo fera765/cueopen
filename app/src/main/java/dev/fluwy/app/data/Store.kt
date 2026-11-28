@@ -42,11 +42,8 @@ class Store(context: Context) {
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     private fun load(): AppState = runCatching {
         val s = file.inputStream().buffered().use { AppJson.decodeFromStream(AppState.serializer(), it) }
-        // Garante que skills nativas novas apareçam após updates
-        val missing = BuiltInSkills.all.filter { b -> s.skills.none { it.id == b.id } }
         // Tarefas que estavam rodando quando o app morreu viram "interrompidas"
         s.copy(
-            skills = (s.skills + missing).filterNot { it.builtIn && it.id in BuiltInSkills.retiredIds },
             // Conectores MCP antigos (catálogo fixo / registro aberto) saem: ficam só os do gateway e os personalizados.
             connectors = s.connectors.filter { it.gatewayRef?.startsWith("hub:") == true || it.description == "Personalizado" },
             pages = dev.fluwy.app.pages.PageOps.prune(s.pages, s.sessions.mapTo(HashSet()) { it.id }, s.agents.mapTo(HashSet()) { it.id }, s.sections.mapTo(HashSet()) { it.id }),
@@ -56,10 +53,7 @@ class Store(context: Context) {
                 val activeCaps = dev.fluwy.app.device.DeviceCapPolicy.removeRetiredCapabilities(agent.deviceCaps)
                 val migrated = dev.fluwy.app.device.DeviceCapPolicy.migrateLegacyBackgroundConsent(
                     activeCaps, agent.autonomous, s.settings.deviceBackgroundConsentMigrated)
-                (if (migrated == agent.deviceCaps) agent else agent.copy(deviceCaps = migrated)).let { a ->
-                    // Skills nativas retiradas deixam de estar ligadas ao agent.
-                    if (a.skillIds.any { it in BuiltInSkills.retiredIds }) a.copy(skillIds = a.skillIds.filterNot { it in BuiltInSkills.retiredIds }) else a
-                }
+                if (migrated == agent.deviceCaps) agent else agent.copy(deviceCaps = migrated)
             },
             settings = s.settings.let { st ->
                 st.copy(
@@ -272,10 +266,6 @@ class Store(context: Context) {
         return sessionIds
     }
 
-    fun upsertSkill(s: Skill) = update { st ->
-        st.copy(skills = if (st.skills.any { it.id == s.id }) st.skills.map { if (it.id == s.id) s else it } else st.skills + s)
-    }
-    fun deleteSkill(id: String) = update { it.copy(skills = it.skills.filterNot { s -> s.id == id }) }
 
     fun upsertScheduled(t: ScheduledTask) = update { st ->
         st.copy(scheduled = if (st.scheduled.any { it.id == t.id }) st.scheduled.map { if (it.id == t.id) t else it } else st.scheduled + t)

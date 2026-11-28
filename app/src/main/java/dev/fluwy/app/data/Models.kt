@@ -503,23 +503,6 @@ data class Connector(
 )
 
 @Serializable
-data class Skill(
-    val id: String = newId(),
-    val name: String,
-    val description: String,
-    val instructions: String,
-    val icon: String = "sparkles",
-    val enabled: Boolean = true,
-    val builtIn: Boolean = false,
-    /** Versões anteriores das instruções (mais recente primeiro), guardadas a cada revisão. */
-    val revisions: List<String> = emptyList(),
-    /** Origem da instalação (github.com/owner/repo/pasta@commit ou URL do SKILL.md). Vazio = criada no app. */
-    val source: String = "",
-    /** Arquivos que vieram com a skill (scripts, templates), guardados no app e copiados para o workspace ao usar. */
-    val files: List<String> = emptyList(),
-)
-
-@Serializable
 enum class Repeat { ONCE, HALF_HOUR, HOURLY, DAILY, WEEKLY }
 
 @Serializable
@@ -641,7 +624,6 @@ data class Settings(
 data class AppState(
     val sessions: List<Session> = emptyList(),
     val agents: List<AgentProfile> = emptyList(),
-    val skills: List<Skill> = BuiltInSkills.all,
     val scheduled: List<ScheduledTask> = emptyList(),
     val knowledge: List<KnowledgeItem> = emptyList(),
     val memories: List<MemoryItem> = emptyList(),

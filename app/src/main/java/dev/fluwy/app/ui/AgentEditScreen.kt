@@ -74,7 +74,7 @@ fun AgentEditScreen(nav: NavController, id: String, botId: String? = null, secti
                 }
             }
             AgentEditSection("Conhecimento e skills", Icons.Rounded.AutoAwesome, AgentConfigRules.knowledge(a), "knowledge" in open, { toggle("knowledge") }) {
-                AgentKnowledgePanel(a, st.skills) { a = it }
+                AgentKnowledgePanel(a, FluwyApp.instance.skills.enabled()) { a = it }
             }
             AgentEditSection("Autonomia e agenda", Icons.Rounded.Schedule, AgentConfigRules.autonomy(a), "auto" in open, { toggle("auto") }) {
                 AgentAutonomyPanel(a, resumeTick, onToggle = { on ->

@@ -22,7 +22,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.fluwy.app.agent.AgentConfigRules
 import dev.fluwy.app.data.AgentProfile
-import dev.fluwy.app.data.Skill
 import dev.fluwy.app.ui.theme.Fluwy
 
 @Composable
@@ -41,7 +40,7 @@ fun AgentIdentityPanel(a: AgentProfile, onChange: (AgentProfile) -> Unit) {
 }
 
 @Composable
-fun AgentKnowledgePanel(a: AgentProfile, skills: List<Skill>, onChange: (AgentProfile) -> Unit) {
+fun AgentKnowledgePanel(a: AgentProfile, skills: List<dev.fluwy.app.skills.SkillPackage>, onChange: (AgentProfile) -> Unit) {
     val c = Fluwy.c
     var query by remember { mutableStateOf("") }
     Text("Todas as skills ativas já ficam disponíveis. As marcadas aparecem primeiro para o agent.", fontSize = 12.sp, color = c.ink3)
@@ -49,13 +48,13 @@ fun AgentKnowledgePanel(a: AgentProfile, skills: List<Skill>, onChange: (AgentPr
     val shown = skills.filter { query.isBlank() || it.name.contains(query, true) || it.description.contains(query, true) }
     if (shown.isEmpty()) Text("Nenhuma skill encontrada.", fontSize = 13.sp, color = c.ink3)
     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 300.dp)) {
-        items(shown.size, key = { shown[it].id }) { i ->
+        items(shown.size, key = { shown[it].name }) { i ->
             val s = shown[i]
-            val on = s.id in a.skillIds
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onChange(a.copy(skillIds = if (on) a.skillIds - s.id else (a.skillIds + s.id).distinct())) },
+            val on = s.name in a.skillIds
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onChange(a.copy(skillIds = if (on) a.skillIds - s.name else (a.skillIds + s.name).distinct())) },
                 verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(on, { v -> onChange(a.copy(skillIds = if (v) (a.skillIds + s.id).distinct() else a.skillIds - s.id)) }, colors = CheckboxDefaults.colors(checkedColor = c.accent))
-                Icon(skillIcon(s.icon), null, Modifier.size(16.dp), tint = c.ink2)
+                Checkbox(on, { v -> onChange(a.copy(skillIds = if (v) (a.skillIds + s.name).distinct() else a.skillIds - s.name)) }, colors = CheckboxDefaults.colors(checkedColor = c.accent))
+                Icon(skillIcon("sparkles"), null, Modifier.size(16.dp), tint = c.ink2)
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
                     Text(s.name, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

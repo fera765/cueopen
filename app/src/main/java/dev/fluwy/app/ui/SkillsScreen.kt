@@ -1,0 +1,106 @@
+package dev.fluwy.app.ui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavController
+import dev.fluwy.app.FluwyApp
+import dev.fluwy.app.skills.SkillZipImporter
+import dev.fluwy.app.ui.theme.Fluwy
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Biblioteca de skills (mínima): ativar/desativar, apagar e importar .zip. O editor vem nas próximas fases. */
+@Composable
+fun SkillsScreen(nav: NavController) {
+    val repo = FluwyApp.instance.skills
+    val skills by repo.skills.collectAsStateWithLifecycle()
+    val c = Fluwy.c
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var report by remember { mutableStateOf<String?>(null) }
+    var confirmDelete by remember { mutableStateOf<String?>(null) }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            report = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bytes = ctx.contentResolver.openInputStream(uri)?.use { input ->
+                        val buf = java.io.ByteArrayOutputStream()
+                        val chunk = ByteArray(64 * 1024); var n: Int
+                        while (input.read(chunk).also { n = it } > 0) {
+                            buf.write(chunk, 0, n)
+                            if (buf.size() > SkillZipImporter.MAX_ZIP_BYTES) break
+                        }
+                        buf.toByteArray()
+                    } ?: error("não consegui abrir o arquivo")
+                    SkillZipImporter.report(repo.importZip(bytes))
+                }.getOrElse { e ->
+                    dev.fluwy.app.diag.ErrorLog.log("skill", "Importação de .zip falhou: ${e.message}")
+                    "Não foi possível importar a skill: ${e.message}"
+                }
+            }
+        }
+    }
+    Scaffold(containerColor = c.bg, topBar = { FluwyTopBar("Skills", { nav.popBackStack() }) },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(onClick = { pick.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) },
+                containerColor = c.ink, contentColor = c.bg, shape = CircleShape,
+                icon = { Icon(Icons.Rounded.FileUpload, null) }, text = { Text("Importar .zip") })
+        }) { pad ->
+        LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item {
+                Text("Cada skill é uma pasta com SKILL.md, referências e scripts. O agente vê só o nome e a descrição das ativas e carrega o resto quando precisa.",
+                    fontSize = 13.sp, color = c.ink2)
+            }
+            item { SectionLabel("Biblioteca (${skills.size})") }
+            items(skills, key = { it.name }) { s ->
+                FluwyCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(s.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (s.builtIn) { Spacer(Modifier.width(6.dp)); Text("nativa", fontSize = 11.sp, color = c.ink3) }
+                            }
+                            Text(if (s.valid) s.description else "Inválida: " + s.errors.first(), fontSize = 13.sp,
+                                color = if (s.valid) c.ink2 else c.err, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        }
+                        Switch(s.enabled && s.valid, { repo.setEnabled(s.name, it) }, enabled = s.valid,
+                            colors = SwitchDefaults.colors(checkedTrackColor = c.ink, checkedThumbColor = c.bg))
+                        IconButton(onClick = { confirmDelete = s.name }) { Icon(Icons.Rounded.DeleteOutline, "Apagar skill", tint = c.err) }
+                    }
+                }
+            }
+            item { Spacer(Modifier.height(80.dp)) }
+        }
+    }
+    confirmDelete?.let { name ->
+        AlertDialog(
+            onDismissRequest = { confirmDelete = null },
+            title = { Text("Apagar skill?") },
+            text = { Text("A pasta da skill “$name” será apagada deste aparelho.") },
+            confirmButton = { TextButton(onClick = { repo.delete(name); confirmDelete = null }) { Text("Apagar", color = c.err) } },
+            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancelar") } },
+        )
+    }
+    report?.let { r ->
+        AlertDialog(onDismissRequest = { report = null }, title = { Text("Importar skill") }, text = { Text(r) },
+            confirmButton = { TextButton(onClick = { report = null }) { Text("OK") } })
+    }
+}

@@ -1,0 +1,80 @@
+package dev.fluwy.app.skills
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.io.File
+
+/**
+ * Biblioteca de skills: uma pasta por skill em [root] (filesDir/skills/<nome>/). O estado (desativadas e nativas
+ * apagadas) fica em [stateFile], fora da pasta montada no sandbox. Sem dependência de Android: testável na JVM.
+ */
+class SkillRepository(val root: File, private val stateFile: File) {
+    @Serializable
+    data class State(val disabled: Set<String> = emptySet(), val removedBuiltins: Set<String> = emptySet(), val seededVersion: String = "")
+
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val _skills = MutableStateFlow<List<SkillPackage>>(emptyList())
+    val skills: StateFlow<List<SkillPackage>> = _skills.asStateFlow()
+
+    init { root.mkdirs(); refresh() }
+
+    @Synchronized
+    fun state(): State = runCatching { json.decodeFromString(State.serializer(), stateFile.readText()) }.getOrDefault(State())
+
+    @Synchronized
+    private fun saveState(s: State) { stateFile.parentFile?.mkdirs(); stateFile.writeText(json.encodeToString(State.serializer(), s)) }
+
+    @Synchronized
+    fun refresh() {
+        val st = state()
+        _skills.value = (root.listFiles()?.toList().orEmpty())
+            .filter { it.isDirectory && !it.name.startsWith(".") }
+            .mapNotNull { d -> SkillPackage.read(d, File(d, SkillPackage.BUILTIN_MARKER).isFile, d.name !in st.disabled) }
+            .sortedBy { it.name }
+    }
+
+    fun enabled(): List<SkillPackage> = skills.value.filter { it.enabled && it.valid }
+
+    fun find(name: String): SkillPackage? {
+        val n = name.trim().removePrefix("@").removePrefix("${SkillPackage.GUEST_ROOT}/").trimEnd('/').lowercase()
+        return skills.value.firstOrNull { it.name == n }
+            ?: skills.value.firstOrNull { it.name == n.replace(Regex("[\\s_]+"), "-") }
+    }
+
+    @Synchronized
+    fun setEnabled(name: String, on: Boolean) {
+        val st = state()
+        saveState(st.copy(disabled = if (on) st.disabled - name else st.disabled + name))
+        refresh()
+    }
+
+    /** Apaga a skill. Nativa apagada não volta nas próximas atualizações. */
+    @Synchronized
+    fun delete(name: String): Boolean {
+        val sk = find(name) ?: return false
+        sk.dir.deleteRecursively()
+        val st = state()
+        saveState(st.copy(disabled = st.disabled - sk.name, removedBuiltins = if (sk.builtIn) st.removedBuiltins + sk.name else st.removedBuiltins))
+        refresh()
+        return true
+    }
+
+    /** Copia/atualiza as nativas quando a versão embarcada muda. */
+    @Synchronized
+    fun seedBuiltins(seeder: BuiltinSkillSeeder): BuiltinSkillSeeder.Report? {
+        val st = state()
+        val version = seeder.indexVersion() ?: return null
+        if (version == st.seededVersion && skills.value.isNotEmpty()) return null
+        val r = seeder.seed(st.removedBuiltins)
+        saveState(state().copy(seededVersion = version))
+        refresh()
+        return r
+    }
+
+    @Synchronized
+    fun importZip(bytes: ByteArray): SkillZipImporter.Result =
+        SkillZipImporter.import(bytes, root) { n -> find(n) != null }.also { refresh() }
+}

@@ -12,7 +12,6 @@ import dev.fluwy.app.data.SectionTask
 import dev.fluwy.app.data.TaskStatus
 import dev.fluwy.app.data.newId
 import dev.fluwy.app.data.SessionStatus
-import dev.fluwy.app.data.Skill
 import dev.fluwy.app.data.StepStatus
 import dev.fluwy.app.data.Store
 import dev.fluwy.app.files.AtomicTextFile
@@ -403,7 +402,12 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
         put("limit", int("Quantos documentos devolver (1 a 8; padrão 4)"))
     }, listOf("query")))
     add(tool("memory_search", "Busca fatos na memória de longo prazo, do mais ao menos relevante. Cada linha traz id, título, categoria e notas ligadas (→ [[…]]). Use palavras-chave (nomes, projetos, temas), não frases longas.", buildJsonObject { put("query", str("O que procurar")) }, listOf("query")))
-    add(tool("skill_load", "Carrega as instruções completas de uma skill da lista de skills disponíveis.", buildJsonObject { put("name", str("Nome da skill")) }, listOf("name")))
+    add(tool("skill_load",
+        "Carrega uma skill da lista \"Skills disponíveis\" do prompt: devolve as instruções do SKILL.md e a árvore de arquivos da skill com caminhos completos em /root/skills/<nome>/. " +
+            "Chame ANTES de começar uma tarefa que corresponda à descrição de uma skill, uma vez por skill (o resultado continua valendo na conversa). " +
+            "Depois, leia referências (conhecimento/*.md) com file_read só quando o SKILL.md pedir e rode scripts/ pelo terminal com o caminho completo. " +
+            "Não use para listar skills (a lista já está no prompt) nem para skills fora da lista.",
+        buildJsonObject { put("name", str("Nome exato da skill, como aparece na lista (ex.: escritor-de-newsletter)")) }, listOf("name")))
     if (builder) add(tool("connector_spec", "Devolve a especificação YAML completa do UI Connector SDK (campos, tipos, limites e guardrails), sem presets. Chame antes de escrever uma definição.", buildJsonObject {}))
     if (builder) add(tool("connector_validate", "Valida o parsing e a estrutura de uma definição YAML de UI Connector. Não executa o conector nem os guardrails estáticos do dry-run. Devolve OK ou erros acionáveis, com caminho e motivo.", buildJsonObject {
         put("yaml", str("Definição YAML completa do conector"))
@@ -426,19 +430,6 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
     if (allowMultiAgent && sectionHere != null && agent?.id != sectionHere.coordinatorAgentId) add(tool("team_peer_message",
         "Envia uma mensagem direta a outro agente do time, ou ao coordenador, sem criar uma nova tarefa: avisar que um arquivo ficou pronto, tirar uma dúvida sobre a entrega dele, combinar quem mexe em qual arquivo. O destinatário lê no próximo passo, se estiver trabalhando. Não substitui a sua entrega ao coordenador.",
         buildJsonObject { put("to", str("Nome do agente do time, ou \"coordenador\"")); put("message", str("Mensagem objetiva e autossuficiente (cite caminhos de arquivo exatos)")) }, listOf("to", "message")))
-    if (allowMultiAgent) add(tool("skill_list", "Lista as skills da biblioteca do usuário (nome, descrição, se está ativa, se é embutida e quantas versões anteriores tem).", buildJsonObject {}))
-    if (allowMultiAgent) add(tool("skill_revise",
-        "Revisa uma skill existente da biblioteca: substitui as instruções (e, se informada, a descrição) e guarda a versão anterior no histórico. Use quando uma skill se mostrou incompleta ou errada na prática. Skills embutidas do app não podem ser revisadas; crie uma nova com create_skill.",
-        buildJsonObject { put("name", str("Nome exato da skill")); put("instructions", str("Novas instruções completas, passo a passo")); put("description", str("Opcional: nova descrição curta (quando usar)")) }, listOf("name", "instructions")))
-    if (allowMultiAgent) add(tool("skill_install",
-        "Instala uma skill a partir de um link (como o OpenBot): repositório/pasta/arquivo do GitHub (fixa o commit e baixa a pasta inteira: SKILL.md + scripts/templates) " +
-            "ou URL direta de um SKILL.md (baixa também os arquivos que ele cita). Valida o frontmatter, salva na biblioteca e copia os arquivos para /root/workspace/skills/<nome>/. " +
-            "Devolve o SKILL.md: depois, siga as instruções dele para o que o usuário pediu (configurar, rodar, montar o dashboard…).",
-        buildJsonObject { put("source", str("Link do GitHub (owner/repo, …/tree/<branch>/<pasta>, …/blob/…/SKILL.md) ou URL https do SKILL.md")); put("name", str("Nome local pedido pelo usuário (opcional)")) },
-        listOf("source")))
-    if (allowMultiAgent) add(tool("create_skill", "Cria uma skill nova na biblioteca do usuário, reutilizável em outras tarefas.", buildJsonObject {
-        put("name", str("Nome da skill")); put("description", str("Descrição curta: quando usar")); put("instructions", str("Instruções detalhadas, passo a passo"))
-    }, listOf("name", "description", "instructions")))
     if (allowMultiAgent) {
         add(tool("trigger_create", "Cria um GATILHO que acorda ESTA conversa quando algo novo acontecer (\"quando chegar e-mail…\", \"sempre que mudar o site…\"). Fonte 'connector': uma ação de LEITURA de um conector do hub (ex.: buscar e-mails recentes, listar mensagens), checada periodicamente; só itens novos acordam você. Fonte 'site': mudança no texto de uma página. Teste a ação com conector_executar antes.",
             buildJsonObject {
