@@ -38,7 +38,7 @@ Como o agente usa:
 | | `/autocompact` | Liga/desliga a compactação automática. |
 | | `/clear` | Reinicia a sessão do zero. |
 | | `/usage` | Uso de tokens e contexto. |
-| Skills e agentes | `/skill <skill> …` | Abre a lista de skills; escolher insere `@Skill`, que o agente carrega com `skill_load`. |
+| Skills e agentes | `/skill <skill> …` | Abre a lista de skills ativas; escolher insere `@nome-da-skill`, que o agente carrega com `skill_load`. |
 | | `/agent <agent> …` | Abre a lista de agents; escolher insere `@Agent` (passa a tarefa). |
 | | `/create-agent <descrição>` | Cria um agent a partir da descrição (`@create-agent` ainda funciona). |
 | Abrir | `/skills`, `/agents`, `/connectors`, `/memory` | Abre a tela. |

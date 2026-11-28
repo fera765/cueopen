@@ -10,6 +10,7 @@ Documentação técnica das principais funcionalidades do app Android Fluwy (pac
 | [tools.md](tools.md) | Convenções de schema, famílias de ferramentas, prefixos `ERRO`/`GUARDRAIL`/`RECUSADO`, como adicionar ferramenta, `ToolSchemaQualityTest`. |
 | [memory-and-knowledge.md](memory-and-knowledge.md) | `ContextManager`, memórias, knowledge, `NOTES.md`, `MemoryHygiene`, `MemoryGraph`, compactação. |
 | [commands-and-mentions.md](commands-and-mentions.md) | Caixa de mensagem: `@` (Conectores/API Hub), comandos `/`, tela de configuração do agent. |
+| [skills.md](skills.md) | Motor de skills (padrão Anthropic): pacote, frontmatter, nativas, `skill_load`, montagem em `/root/skills`, importação de .zip. |
 | [prompts.md](prompts.md) | Catálogo de prompts, sintaxe de template, Configurações > Prompts. |
 
 ## Ambientes de execução

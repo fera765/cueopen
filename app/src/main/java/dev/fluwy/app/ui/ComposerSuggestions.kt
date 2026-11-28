@@ -31,7 +31,7 @@ import dev.fluwy.app.ui.theme.Fluwy
 data class ComposerSuggestion(val label: String, val description: String, val insert: String, val icon: ImageVector, val replaceAll: Boolean = false, val header: String? = null)
 
 /** Monta as sugestões do Composer a partir do texto atual. */
-fun composerSuggestions(text: String, token: String, skills: List<SkillPackage>, agents: List<AgentProfile>, targets: List<Mentions.Target>): List<ComposerSuggestion> {
+fun composerSuggestions(text: String, token: String, skills: List<dev.fluwy.app.skills.SkillPackage>, agents: List<AgentProfile>, targets: List<Mentions.Target>): List<ComposerSuggestion> {
     SlashCommands.pickerQuery(text)?.let { (cmd, q) ->
         val items = if (cmd == "/skill") skills.filter { it.enabled && it.valid }.map { it.name to it.description }
             else agents.map { it.name to it.mission.ifBlank { it.instructions } }

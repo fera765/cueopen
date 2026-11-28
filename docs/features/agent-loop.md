@@ -50,10 +50,10 @@ flowchart TD
 
 ## ToolContextPlanner
 
-- `GROUPS`: `core`, `web_dev`, `agents`, `build`, `workflow`, `schedule`, `channels`, `cofre`, `pages`, `live`, `skills_admin`, `wallet`, `device`, `connector_builder`.
+- `GROUPS`: `core`, `web_dev`, `agents`, `build`, `workflow`, `schedule`, `channels`, `cofre`, `pages`, `live`, `wallet`, `device`, `connector_builder`.
 - Um grupo entra se: palavra-gatilho do pedido (`TRIGGERS`, texto normalizado sem acento), ferramenta do grupo já usada, grupo carregado antes via `tools_load` (pegajoso por sessão em `loaded`) ou modo construtor.
 - Conectores entram por nome/id/descrição (≥2 palavras em comum) ou uso anterior; "use o conector…" sem nome expõe todos.
-- Orçamento: espaço livre > 60% → fator 1.0; > 30% → 0.6; senão 0.35. Knowledge = 4500×fator caracteres, memórias = 2400×fator, skills mostradas 20 ou 10.
+- Orçamento: espaço livre > 60% → fator 1.0; > 30% → 0.6; senão 0.35. Knowledge = 4500×fator caracteres, memórias = 2400×fator, skills listadas (só nome + descrição) até 80 ou 30.
 
 ## Guardas de loop
 

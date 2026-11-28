@@ -42,6 +42,8 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
+internal val dateFmt = SimpleDateFormat("dd/MM HH:mm", Locale("pt", "BR"))
+
 @Composable
 fun KnowledgeScreen(nav: NavController) {
     val app = FluwyApp.instance
