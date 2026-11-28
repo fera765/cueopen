@@ -21,14 +21,21 @@ object GeneralAgent {
      * Membro virtual de seção: cópia do agente geral com nome = skill. As instruções da skill entram no prompt
      * (ver AgentPrompts), não aqui; a autonomia/heartbeat continua só no registro geral.
      */
-    fun virtualMember(general: AgentProfile, skill: String): AgentProfile = general.copy(
-        id = memberId(skill), name = skill, autonomous = false, homeSessionId = null, mission = "",
-    )
+    fun virtualMember(general: AgentProfile, skill: String, avatar: dev.fluwy.app.agent.SkillAvatar.Avatar? = null): AgentProfile {
+        val av = avatar ?: dev.fluwy.app.agent.SkillAvatar.preferred(skill)
+        return general.copy(id = memberId(skill), name = skill, autonomous = false, homeSessionId = null, mission = "",
+            face = av.face, color = av.color)
+    }
+
+    /** Avatar do membro: o definido numa seção (memberAvatars) ou o padrão coerente com a skill. */
+    fun memberAvatar(state: AppState, skill: String): dev.fluwy.app.agent.SkillAvatar.Avatar =
+        state.sections.firstNotNullOfOrNull { s -> dev.fluwy.app.agent.SkillAvatar.decode(s.memberAvatars[skill]) }
+            ?: dev.fluwy.app.agent.SkillAvatar.preferred(skill)
 
     /** Resolve qualquer id de agente: membro virtual, o registro geral, ou o geral como padrão (chat comum). */
     fun resolve(state: AppState, id: String?): AgentProfile {
         val general = of(state)
-        skillOf(id)?.let { return virtualMember(general, it) }
+        skillOf(id)?.let { return virtualMember(general, it, memberAvatar(state, it)) }
         return general
     }
 

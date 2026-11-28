@@ -242,6 +242,8 @@ internal fun AgentRunner.systemPrompt(
                     else dev.fluwy.app.prompts.Prompts.render("agent_system.19", mapOf<String, Any?>("cats" to (cats.joinToString("; ")), "lb" to "{{")))
                 store.section(session.sectionId)?.takeIf { it.coordinatorAgentId != agent?.id && it.sessionId != session.id }?.let { sec ->
                     appendLine(); appendLine(dev.fluwy.app.prompts.Prompts.render("agent_system.20", mapOf<String, Any?>("sec_name" to (sec.name), "lb" to "{{")))
+                    appendLine(dev.fluwy.app.prompts.Prompts.render("section.focus", mapOf<String, Any?>("title" to sec.name,
+                        "description" to sec.description.ifBlank { "-" }, "rules" to sec.coordinatorRules.ifBlank { "-" })))
                     dev.fluwy.app.data.GeneralAgent.skillOf(session.agentId)?.let { sk ->
                         appendLine(dev.fluwy.app.prompts.Prompts.render("section.member", mapOf<String, Any?>("skill" to sk,
                             "description" to (dev.fluwy.app.FluwyApp.instance.skills.find(sk)?.description?.take(300) ?: ""))))
@@ -263,6 +265,8 @@ internal fun AgentRunner.systemPrompt(
                 }
                 store.section(session.sectionId)?.takeIf { it.coordinatorAgentId == agent?.id }?.let { sec ->
                     appendLine(); appendLine("## Você coordena a seção ${sec.name}")
+                    appendLine(dev.fluwy.app.prompts.Prompts.render("section.focus", mapOf<String, Any?>("title" to sec.name,
+                        "description" to sec.description.ifBlank { "-" }, "rules" to sec.coordinatorRules.ifBlank { "-" })))
                     appendLine(dev.fluwy.app.prompts.Prompts.render("section.coordinator", mapOf<String, Any?>("title" to sec.name,
                         "description" to sec.description.ifBlank { "-" }, "rules" to sec.coordinatorRules.ifBlank { "-" }, "roster" to rosterOf(sec))))
                     appendLine(dev.fluwy.app.prompts.Prompts.render("runner.27", mapOf<String, Any?>("lb" to "{{")))
@@ -309,8 +313,7 @@ internal fun AgentRunner.systemPrompt(
             }
     }.removeSuffix("\n")),
                 "agent_instructions" to (if ((!agent?.instructions.isNullOrBlank())) ((PromptContextPolicy.untrustedBlock("agent_instructions", agent!!.instructions, 8_000)).toString()) else ""),
-                "skill_description" to (if (skills.isNotEmpty()) PromptContextPolicy.untrustedBlock("skill_description",
-                    skills.joinToString("\n") { sk -> "- ${sk.name}: ${sk.description}" }, 60_000).toString() else ""),
+                "skill_description" to dev.fluwy.app.skills.SkillPromptBlock.of(skills),
                 "memory_facts" to (if ((memoryFacts.isNotEmpty())) ((PromptContextPolicy.untrustedBlock("memory_facts", memoryFacts.joinToString("\n- "), contextPlan?.memoryChars ?: 2_400)).toString()) else ""),
                 "isso" to (buildString {
     store.pagesIn(pageSpace(sessionId)).takeIf { it.isNotEmpty() }?.let { ps ->

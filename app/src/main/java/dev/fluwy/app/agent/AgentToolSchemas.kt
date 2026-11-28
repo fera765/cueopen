@@ -173,6 +173,8 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
             put("suggest_wallet", bool("true se o time precisa da carteira"))
             put("autonomous", bool("true quando o usuário pedir que a seção funcione de forma autônoma, sozinha, sem intervenção ou 100% automática"))
             put("schedule_minutes", int("Repetição pedida pelo usuário, em minutos: 60 = a cada hora, 1440 = uma vez por dia, 10080 = semanal; 0 = roda uma única vez. O próprio app faz o agendamento na ativação, então não use set_schedule para isso."))
+            put("new_skills_json", str(dev.fluwy.app.prompts.Prompts.render("section.param_new_skills")))
+            put("avatars_json", str(dev.fluwy.app.prompts.Prompts.render("section.param_avatars")))
         }, listOf("name", "skills_json")))
     if (allowMultiAgent && sectionHere != null && agent?.id == sectionHere.coordinatorAgentId) {
         add(tool("team_delegate",
@@ -257,13 +259,14 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
         "EDIÇÕES DEPOIS: projeto já feito pelo time = toda mudança seguinte também vai pelo time (o app recusa edição direta do orquestrador). Para ajustes, 1 a 3 tarefas pequenas com file do componente existente " +
         "(o app não recria a base nem duplica seções) e o mesmo preview; leia antes a seção \"## Entregas\" de .fluwy/TIME.md para dividir certo. Não reduza budget_tokens (o app garante no mínimo 800 mil por agente e amplia o teto quando a tarefa precisa). " +
         "No fim o app ainda roda o build de produção e chama o Doc se falhar. " +
-        "Bloqueia até o time terminar e devolve o relatório; depois teste, corrija o que faltar e mostre o resultado ao usuário.", buildJsonObject {
+        "Bloqueia até o time terminar e devolve o relatório; depois teste, corrija o que faltar e mostre o resultado ao usuário. " + dev.fluwy.app.prompts.Prompts.render("army.tool_note"), buildJsonObject {
         put("goal", str("Objetivo do time em uma frase"))
         put("tasks_json", str("Array JSON de objetos {id, role, task, file, target, depends_on:[ids]}. file (front-end): componente da tarefa, ex.: \"src/components/Hero.jsx\" — o app cria o esqueleto e liga no App ANTES do time, na ordem das tarefas. target: seletor CSS do elemento, ex.: \"#hero\""))
         put("preview", str("Pasta do projeto (ex.: /root/workspace/app): front-end React/Vite/Next ou API Node; o app instala, sobe e confere antes do time entrar. Ou a URL de um servidor já rodando (http://127.0.0.1:PORTA)"))
         put("contract", str("Contrato compartilhado por TODOS os agentes: nome da marca, paleta (cores Tailwind/hex), fontes, tom de voz, dados reais (endereço, telefone, preços), ids/âncoras e rotas. Evita que cada agente invente nomes e links diferentes"))
         put("max_parallel", int("Agentes trabalhando ao mesmo tempo (1-8; padrão 6)"))
         put("budget_tokens", int("Orçamento de tokens por agente, contando o prompt de cada chamada (padrão 1500000; mínimo aplicado 800000; o app amplia se precisar)"))
+        put("specialist_skills", bool(dev.fluwy.app.prompts.Prompts.render("army.param_specialist_skills")))
     }, listOf("goal", "tasks_json")))
     if (allowMultiAgent) add(tool("workflow_manage", "Fluxos (automação estilo n8n; página Fluxos na barra lateral). Use SÓ quando o usuário pedir claramente para criar/alterar um fluxo ou automação recorrente. " +
         "Roteiro obrigatório: 1) descubra os conectores ativos (conectores_listar; ações e campos com conector_acoes); 2) action=create (salva RASCUNHO e valida); " +
@@ -406,11 +409,16 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
     }, listOf("query")))
     add(tool("memory_search", "Busca fatos na memória de longo prazo, do mais ao menos relevante. Cada linha traz id, título, categoria e notas ligadas (→ [[…]]). Use palavras-chave (nomes, projetos, temas), não frases longas.", buildJsonObject { put("query", str("O que procurar")) }, listOf("query")))
     add(tool("skill_load",
-        "Carrega uma skill da lista \"Skills disponíveis\" do prompt: devolve as instruções do SKILL.md e a árvore de arquivos da skill com caminhos completos em /root/skills/<nome>/. " +
+        "Carrega uma skill listada em <available_skills> no prompt: devolve as instruções do SKILL.md e a árvore de arquivos da skill com caminhos completos em /root/skills/<nome>/. " +
             "Chame ANTES de começar uma tarefa que corresponda à descrição de uma skill, uma vez por skill (o resultado continua valendo na conversa). " +
             "Depois, leia referências (conhecimento/*.md) com file_read só quando o SKILL.md pedir e rode scripts/ pelo terminal com o caminho completo. " +
             "Não use para listar skills (a lista já está no prompt) nem para skills fora da lista.",
         buildJsonObject { put("name", str("Nome exato da skill, como aparece na lista (ex.: escritor-de-newsletter)")) }, listOf("name")))
+    add(tool("agent_set_avatar", dev.fluwy.app.prompts.Prompts.render("agent.avatar_tool"),
+        buildJsonObject {
+            put("mascot", str("Mascote: jelly, bot, ghost, cat, owl, octo, sprout, cloud, star, bee, flame, orbit (ou o nome em português: coruja, gato, robô…)"))
+            put("color", str("Cor: nome (azul, verde, laranja, roxo, rosa, amarelo, ciano, vermelho, cinza) ou hex #RRGGBB"))
+        }, emptyList()))
     add(tool("skill_create",
         "Abre o skill-creator: planeja, gera, testa em contexto separado (10 casos + casos de não acionamento) e instala uma skill nova; o progresso aparece no chat. " +
             "Use quando o usuário pedir uma skill nova (\"@skill-creator …\") ou quando uma tarefa/seção precisar de uma skill que não existe, depois de confirmar com o usuário. Não use para skills que já estão na lista.",

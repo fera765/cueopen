@@ -231,7 +231,7 @@ internal fun StepRow(s: ChatItem.Step, onOpenComputer: (String) -> Unit) {
     val c = Fluwy.c
     // Só há expansão quando existe conteúdo útil. Comandos sem saída (ex.: mkdir) não viram pílulas clicáveis.
     val hasUsefulOutput = s.result.isNotBlank() && (
-        s.tool in setOf("file_write", "file_edit", "file_read") ||
+        s.tool in setOf("file_write", "file_edit", "file_read", "skill_load") || dev.fluwy.app.agent.SkillActivity.isSkillTitle(s.title) ||
         s.status == StepStatus.ERROR ||
         s.result.lineSequence().any { it.trim().isNotEmpty() && !it.trim().matches(Regex("\\[exit \\d+\\]")) }
     )
@@ -247,11 +247,11 @@ internal fun StepRow(s: ChatItem.Step, onOpenComputer: (String) -> Unit) {
                 when (s.status) {
                     StepStatus.RUNNING -> CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = c.accent)
                     StepStatus.ERROR -> Icon(Icons.Rounded.Close, null, Modifier.size(14.dp), tint = c.err)
-                    StepStatus.OK -> Icon(toolIcon(s.tool), null, Modifier.size(14.dp), tint = c.ink2)
+                    StepStatus.OK -> Icon(if (dev.fluwy.app.agent.SkillActivity.isSkillTitle(s.title)) Icons.Rounded.AutoAwesome else toolIcon(s.tool), null, Modifier.size(14.dp), tint = c.ink2)
                 }
             }
             Spacer(Modifier.width(8.dp))
-            Text(s.title, fontSize = 14.sp, color = c.ink2)
+            Text(s.title, Modifier.weight(1f, fill = false), fontSize = 14.sp, color = c.ink2, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (s.args.isNotBlank()) {
                 Spacer(Modifier.width(6.dp))
                 Text(s.args, Modifier.weight(1f, fill = false).clip(RoundedCornerShape(8.dp)).background(c.surface2).padding(horizontal = 8.dp, vertical = 3.dp),
@@ -267,7 +267,7 @@ internal fun StepRow(s: ChatItem.Step, onOpenComputer: (String) -> Unit) {
                     Text(preview, fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 15.sp, color = c.ink2)
                     Text("Prévia: até 10 linhas", fontSize = 10.sp, color = c.ink3)
                 } else {
-                    Text(s.result.takeLast(2500), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = if (s.tool == "shell") Color(0xFFE6E6E6) else c.ink2)
+                    Text(if (s.tool == "skill_load") s.result.take(2500) else s.result.takeLast(2500), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = if (s.tool == "shell") Color(0xFFE6E6E6) else c.ink2)
                 }
                 TextButton({ onOpenComputer(if (s.tool.startsWith("browser")) "browser" else if (s.tool.startsWith("file")) "files" else "terminal") }) {
                     Text("Ver no computador", color = c.accent)

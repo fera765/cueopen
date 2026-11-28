@@ -48,6 +48,8 @@ fun GeneralAgentScreen(nav: NavController) {
                 AgentIdentityPanel(a) { a = it }
             }
             AgentEditSection("Instruções globais", Icons.Rounded.Psychology, AgentConfigRules.behavior(a), "behavior" in open, { toggle("behavior") }) {
+                Text("Valem em todos os chats. No chat de uma seção, o agente geral combina estas instruções com o objetivo e as regras da seção e se molda a ela (a seção vence no que for específico dela; segurança e permissões nunca mudam).",
+                    fontSize = 12.sp, color = c.ink3)
                 FluwyField(a.instructions, { a = a.copy(instructions = it) }, "Instruções (como agir, tom, objetivos)", modifier = Modifier.height(200.dp), minLines = 5)
             }
             AgentEditSection("Modelo", Icons.Rounded.Memory, AgentConfigRules.model(a), "model" in open, { toggle("model") }) {

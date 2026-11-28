@@ -3,6 +3,7 @@ package dev.fluwy.app.ui
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.automirrored.rounded.WrapText
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -24,6 +25,7 @@ import dev.fluwy.app.ui.theme.Fluwy
 fun SkillEditorScreen(nav: NavController, name: String?, path: String?) {
     val repo = FluwyApp.instance.skills
     val c = Fluwy.c
+    var wrap by remember { mutableStateOf(true) }
     val isNew = name == null
     val file = if (isNew) SkillPackage.SKILL_MD else path.orEmpty()
     val pkg = name?.let { repo.find(it) }
@@ -53,6 +55,7 @@ fun SkillEditorScreen(nav: NavController, name: String?, path: String?) {
 
     Scaffold(containerColor = c.bg, topBar = {
         FluwyTopBar(if (isNew) "Nova skill" else (if (dirty) "• " else "") + file.substringAfterLast('/'), { back() }) {
+            IconButton({ wrap = !wrap }) { Icon(Icons.AutoMirrored.Rounded.WrapText, if (wrap) "Desligar quebra de linha" else "Ligar quebra de linha", tint = if (wrap) c.accent else c.ink3) }
             IconButton({ save() }, enabled = isNew || dirty) { Icon(Icons.Rounded.Save, "Salvar", tint = if (isNew || dirty) c.accent else c.ink3) }
         }
     }) { pad ->
@@ -61,7 +64,7 @@ fun SkillEditorScreen(nav: NavController, name: String?, path: String?) {
             if (isNew) Text("Escreva o SKILL.md. O 'name' vira o nome da pasta; ao salvar, o frontmatter é validado e a skill é criada com scripts/ e conhecimento/.",
                 fontSize = 12.sp, color = c.ink2, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
             errors.forEach { Text("• $it", fontSize = 12.sp, color = c.err, modifier = Modifier.padding(horizontal = 12.dp)) }
-            if (loaded.isSuccess) CodeEditor(text, { text = it; errors = emptyList() }, file, Modifier.weight(1f).fillMaxWidth())
+            if (loaded.isSuccess) CodeEditor(text, { text = it; errors = emptyList() }, file, Modifier.weight(1f).fillMaxWidth(), softWrap = wrap)
         }
     }
     if (confirmExit) AlertDialog(onDismissRequest = { confirmExit = false }, title = { Text("Descartar alterações?") },

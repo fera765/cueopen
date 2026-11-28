@@ -111,3 +111,27 @@ Outras ferramentas: `team_status`, `team_message`, `team_peer_message` (entre me
 - Repetição agendada usa a autonomia do agente geral (uma home por vez): se ele já estiver autônomo em outro chat, a seção não
   sobrescreve.
 - Gaveta: "Adicionar skill" lista as skills ativas; tirar uma skill da seção não apaga nada da biblioteca.
+
+## Entrevista, avatares, foco e especialistas
+- **Entrevista antes de criar**: `create_section` recusa (prompt `section.ask_first`) enquanto o chat de origem não tiver um `ask_question`
+  nas últimas 40 mensagens ou o usuário não disser para criar direto (`SectionIntake`). As perguntas cobrem objetivo, entregáveis, cadência e autonomia.
+- **Avatares**: cada membro tem mascote + cor coerentes com a skill e distintos no time (`SkillAvatar.assign`), gravados em `Section.memberAvatars`
+  e aplicados por `GeneralAgent.virtualMember` (aparecem no chat, pílulas e gaveta). `avatars_json` no `create_section` fixa escolhas.
+  O avatar do agente geral não fica em Configurações > Agente: o usuário pede no chat e o agente chama `agent_set_avatar`.
+- **Foco da seção**: todo chat da seção recebe `section.focus` (instruções globais + objetivo/regras da seção; a seção vence no que é específico).
+- **Skills novas**: `new_skills_json` (ou nomes inexistentes em `skills_json`) passam por `ensureSpecialistSkills` → `QuickSkillFactory` (reaproveita ou cria a skill completa, até 4).
+- **Exército de especialistas** (`build_team`, `specialist_skills=true` padrão): um papel = uma skill (reaproveitada ou criada, até 6); cada especialista começa
+  com a skill pré-carregada (`army.specialist` + `skills.load`) no próprio contexto.
+
+## Contextos (`ContextRouting`)
+| Trabalho | Onde roda | Volta ao coordenador |
+|---|---|---|
+| Skill usada pelo próprio agente | contexto dele (divulgação progressiva) | — |
+| Membro de seção | chat próprio; recebe a tarefa (blocos não confiáveis) + contexto compartilhado marcado como `<section_shared_context>` e sem segredos | relatório + `[Verificado pelo app]` |
+| Especialista do exército / worker de `multi_agents` | sessão própria, cofre próprio (não herda segredos do pai) | resumo condensado (`ContextRouting.condense`, 400/1200 chars) |
+
+Base: [How we built our multi-agent research system](https://www.anthropic.com/engineering/multi-agent-research-system) (subagente com janela própria,
+briefing com objetivo/formato/ferramentas/limites, resultados condensados) e [Effective context engineering for AI agents](https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents)
+(subagentes devolvem resumo de ~1–2 mil tokens; coordenador limpo; contexto just-in-time).
+
+Limitações: a entrevista é checada pelo histórico (qualquer `ask_question` recente conta); criar skills no modo rápido não roda avaliação nem executa os scripts gerados.

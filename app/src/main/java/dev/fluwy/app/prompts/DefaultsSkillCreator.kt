@@ -6,6 +6,15 @@ internal object DefaultsSkillCreator {
 
     val all = listOf(
         PromptDef(
+            id = "skill_creator.quick_request",
+            group = G,
+            title = "Modo rápido · pedido de skill de especialista",
+            description = "Pedido enviado ao planejador quando o exército ou uma seção precisa de um especialista que ainda não existe.",
+            default = """Crie uma skill de especialista para o papel "{{role}}". Ela será carregada por um agente geral que vai executar tarefas como esta:
+{{task}}
+A skill precisa ser completa e reutilizável: SKILL.md com passo a passo e formato de saída; conhecimento/ com referências do domínio quando forem longas; scripts/ quando houver cálculo, conversão ou verificação repetível. A description diz o que a skill faz e quando usar, com termos que o usuário diria.""",
+        ),
+        PromptDef(
             id = "skill_creator.plan",
             group = G,
             title = "Planejar a skill",

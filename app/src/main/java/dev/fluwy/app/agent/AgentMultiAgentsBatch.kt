@@ -246,7 +246,7 @@ internal suspend fun AgentRunner.runMultiAgentsBatch(sessionId: String, tasksJso
             appendLine()
             appendLine("### Agente " + (index + 1) + " · " + (outcome?.status ?: "desconhecido"))
             appendLine("Tarefa: " + tasks[index])
-            appendLine("Resultado: " + (outcome?.summary ?: "Nenhum relatório final foi produzido.").take(1200))
+            appendLine("Resultado: " + ContextRouting.condense(outcome?.summary ?: "Nenhum relatório final foi produzido.", 1200))
             if (outcome?.errors?.isNotEmpty() == true) appendLine("Erros: " + outcome.errors.joinToString(" | ").take(400))
         }
     }
