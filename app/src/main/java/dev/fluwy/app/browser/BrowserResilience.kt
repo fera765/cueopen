@@ -82,7 +82,7 @@ internal fun BrowserHost.onMemoryPressure(level: Int, now: Long = System.current
         MemoryPressurePolicy.TabState(
             id = t.id, live = v != null, active = t.id == activeTabId,
             visible = v != null && v.isAttachedToWindow && !OffscreenStage.isStaged(v),
-            busy = t.pageDone?.isCompleted == false, lastUsed = t.lastUsed,
+            busy = t.pageDone?.isCompleted == false || (t.id == activeTabId && busyCalls.get() > 0), lastUsed = t.lastUsed,
         )
     }
     val park = MemoryPressurePolicy.tabsToPark(states, level, now).toSet()
@@ -113,7 +113,7 @@ internal fun BrowserHost.fleetStates(running: Boolean, pinned: Boolean): List<Br
     BrowserFleetPolicy.Tab(
         hostId = sessionId, tabId = t.id, live = v != null,
         visible = v != null && v.isAttachedToWindow && !OffscreenStage.isStaged(v),
-        busy = t.pageDone?.isCompleted == false,
+        busy = t.pageDone?.isCompleted == false || (t.id == activeTabId && busyCalls.get() > 0),
         inUse = running && t.id == activeTabId,
         pinned = pinned, lastUsed = t.lastUsed, liveSince = t.liveSince,
     )

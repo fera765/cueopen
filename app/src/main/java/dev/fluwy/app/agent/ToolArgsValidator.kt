@@ -29,6 +29,11 @@ object ToolArgsValidator {
         val props = (params["properties"] as? JsonObject) ?: JsonObject(emptyMap())
         val required = (params["required"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
         val raw = argsJson.ifBlank { "{}" }
+        // Imagem/arquivo em base64 dentro dos argumentos estoura a resposta do modelo e corta o JSON.
+        Regex("data:[a-z]+/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]{20000,}").find(raw)?.let {
+            return Result(argsJson, "ERRO: $tool não foi executada — os argumentos trazem um arquivo inteiro em base64 (${it.value.length / 1024} KB). " +
+                "Salve o arquivo na área de trabalho e passe o CAMINHO (ex.: image_path=\"img/foto.png\" ou file_path), nunca o conteúdo em data:…;base64.")
+        }
         val parsed: JsonObject = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrElse {
             return Result(argsJson, "ERRO: os argumentos de $tool não são um JSON válido (provavelmente a resposta foi cortada). " +
                 "Envie um objeto JSON com: ${describe(props, required)}. Para conteúdo grande, divida em partes menores.")

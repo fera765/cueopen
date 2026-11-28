@@ -285,6 +285,12 @@ class BrowserHost(internal val appCtx: Context, internal val sessionId: String =
     }
 
     /** Libera o WebView da aba guardando o histórico (recriado sob demanda). */
+    /** Chamadas longas em andamento neste browser (Web API, browser_js): a aba ativa não é estacionada enquanto > 0. */
+    internal val busyCalls = java.util.concurrent.atomic.AtomicInteger(0)
+
+    /** Marca a aba ativa como usada agora (o tempo ocioso conta a partir do fim da última chamada). */
+    internal fun touchActive() { activeTab()?.lastUsed = System.currentTimeMillis() }
+
     internal fun parkTab(tab: BrowserTab) {
         val v = tab.webView ?: return
         runCatching { persistWebViewState(tab, v) }
@@ -897,6 +903,27 @@ class BrowserHost(internal val appCtx: Context, internal val sessionId: String =
      */
     suspend fun runJs(code: String, promiseTimeoutMs: Long = 25_000): String {
         val tab = onMain { activeTab() } ?: return "ERROR: não há aba ativa no browser."
+        busyCalls.incrementAndGet()
+        try { return runJsOn(tab, code, promiseTimeoutMs) } finally { busyCalls.decrementAndGet(); tab.lastUsed = System.currentTimeMillis() }
+    }
+
+    private suspend fun runJsOn(tab: BrowserTab, code: String, promiseTimeoutMs: Long): String {
+        // Aba estacionada (memória): ela é recarregada agora; rodar o script no meio da recarga perdia o resultado
+        // (o log mostrou um timeout de 25 s). Espera a página assentar e avisa o agente que o estado se perdeu.
+        val reloaded = onMain { tab.webView == null }
+        var note = ""
+        if (reloaded) {
+            onMain { ensureTabView(tab, appCtx) }
+            runCatching { waitForStable(tab, 12_000) }
+            note = (tab.reloadNote ?: "a aba tinha sido liberada para economizar memória e foi recarregada").let {
+                tab.reloadNote = null
+                "⚠ PÁGINA RECARREGADA: $it. Variáveis e scripts injetados antes se perderam; refaça o que precisar.\n\n"
+            }
+        }
+        return note + runJsCore(tab, code, promiseTimeoutMs)
+    }
+
+    private suspend fun runJsCore(tab: BrowserTab, code: String, promiseTimeoutMs: Long): String {
         val key = "__fjs" + System.nanoTime()
         val ser = "function(v){try{return v===undefined?'__UNDEF__':v===null?'__NULL__':(typeof v==='string'?v:JSON.stringify(v))}catch(e){return String(v)}}"
         // Sem eval (sites com CSP rígida — WhatsApp Web, bancos — bloqueiam 'unsafe-eval'): o evaluateJavascript do app
@@ -916,7 +943,7 @@ class BrowserHost(internal val appCtx: Context, internal val sessionId: String =
                 val r = eval("(function(){var x=window['$key'];if(!x)return '__WAIT__';delete window['$key'];return x.e!==undefined?'ERROR: Promise rejeitada — '+x.e:x.v})()", tab = tab)
                 if (r != "__WAIT__") got = r
             }
-            got ?: "timeout: a Promise não terminou em ${promiseTimeoutMs / 1000}s (algo no código ficou esperando para sempre)"
+            got ?: "ERROR: timeout — a Promise não terminou em ${promiseTimeoutMs / 1000}s (algo no código ficou esperando para sempre; confira awaits, fetch sem resposta e streams que não fecham)."
         }
         return when (out) {
             "__NULL__" -> "null"
