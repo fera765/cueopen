@@ -46,7 +46,10 @@ object WebApiRunner {
         return lockFor(key).withLock {
             // Arquivos (api.saveFile…) e stream (api.emit): na área de trabalho do chat que chamou, com token de uso único.
             val fsTok = WebApiFs.begin(workspace ?: defaultWorkspace(), onChunk)
-            try { runLocked(ctx, a, args, timeoutMs0, fsTok, host(key)) } finally { WebApiFs.end(fsTok) }
+            val h = host(key)
+            // Ocupado durante toda a chamada: a frota de WebViews não estaciona a aba no meio de um teste/chamada longa.
+            h.busyCalls.incrementAndGet()
+            try { runLocked(ctx, a, args, timeoutMs0, fsTok, h) } finally { WebApiFs.end(fsTok); h.busyCalls.decrementAndGet(); h.touchActive() }
         }
     }
 

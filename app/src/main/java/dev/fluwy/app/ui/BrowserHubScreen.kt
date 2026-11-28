@@ -436,18 +436,22 @@ private fun WebApiHubTab(nav: NavController) {
     var aiDialog by remember { mutableStateOf(false) }
     var trying by remember { mutableStateOf<dev.fluwy.app.data.WebApi?>(null) }
     var waOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val transfer = rememberWebApiTransfer()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Text("APIs prontas sobre sites: os agentes chamam com webapi_call e recebem JSON (com paginação). Rodam num navegador separado, com os mesmos logins e o mesmo proxy do Browser.",
                 fontSize = 13.sp, color = c.ink2)
             Spacer(Modifier.height(8.dp))
-            Button({ aiDialog = true }) { Icon(Icons.Rounded.AutoAwesome, null); Spacer(Modifier.width(6.dp)); Text("Criar API com IA") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button({ aiDialog = true }) { Icon(Icons.Rounded.AutoAwesome, null); Spacer(Modifier.width(6.dp)); Text("Criar API com IA") }
+                OutlinedButton({ transfer.upload() }) { Icon(Icons.Rounded.Upload, null); Spacer(Modifier.width(6.dp)); Text("Upload") }
+            }
         }
         val wa = apis.filter { it.slug.startsWith("whatsapp_") }
         if (wa.isNotEmpty()) item(key = "__wa__") { WhatsAppSection(wa.size, waOpen) { waOpen = !waOpen } }
         // APIs do WhatsApp como itens da lista (abrir/fechar é instantâneo: nada pesado dentro do cabeçalho).
-        if (waOpen) items(wa, key = { it.slug }) { a -> ApiRow(a, nav) { trying = it } }
-        items(apis.filterNot { it.slug.startsWith("whatsapp_") }, key = { it.slug }) { a -> ApiRow(a, nav) { trying = it } }
+        if (waOpen) items(wa, key = { it.slug }) { a -> ApiRow(a, nav, { transfer.download(a) }) { trying = it } }
+        items(apis.filterNot { it.slug.startsWith("whatsapp_") }, key = { it.slug }) { a -> ApiRow(a, nav, { transfer.download(a) }) { trying = it } }
     }
     if (aiDialog) {
         var what by remember { mutableStateOf("") }
@@ -509,7 +513,7 @@ private fun WebApiHubTab(nav: NavController) {
 }
 
 @Composable
-private fun ApiRow(a: dev.fluwy.app.data.WebApi, nav: NavController, onTry: (dev.fluwy.app.data.WebApi) -> Unit) {
+private fun ApiRow(a: dev.fluwy.app.data.WebApi, nav: NavController, onDownload: () -> Unit, onTry: (dev.fluwy.app.data.WebApi) -> Unit) {
     val c = Fluwy.c
     val app = FluwyApp.instance
     Surface(shape = RoundedCornerShape(16.dp), color = c.surface2, modifier = Modifier.fillMaxWidth()) {
@@ -551,6 +555,8 @@ private fun ApiRow(a: dev.fluwy.app.data.WebApi, nav: NavController, onTry: (dev
                 }) { Text("Ajustar com IA") }
                 if (!a.builtin || app.store.state.value.webApis.any { it.slug == a.slug && !it.builtin })
                     TextButton({ app.store.deleteWebApi(a.slug) }) { Text(if (a.builtin) "Restaurar" else "Remover", color = c.err) }
+                Spacer(Modifier.weight(1f))
+                IconButton(onDownload) { Icon(Icons.Rounded.Download, contentDescription = "Baixar script") }
             }
         }
     }
