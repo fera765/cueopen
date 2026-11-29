@@ -370,8 +370,8 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
         val awaitingApproval = round.awaitingApproval
         val resultLong = round.resultLong
         if (repeatedToolFailure != null && repeatedFileFailure == null) {
-            runCatching { dev.fluwy.app.diag.ErrorLog.log("agent", "A mesma chamada de $repeatedToolFailure falhou 5 vezes igual; turno encerrado.", sessionId, repeatedToolFailure) }
-            store.addItemUnique(sessionId, ChatItem.Error(text = "Parei: a ferramenta $repeatedToolFailure falhou 5 vezes do mesmo jeito. Ajuste o pedido ou troque de modelo e envie continuar."))
+            runCatching { dev.fluwy.app.diag.ErrorLog.log("agent", "A mesma chamada de $repeatedToolFailure falhou 5 vezes igual; turno encerrado. Último erro: ${round.repeatedToolError}", sessionId, repeatedToolFailure) }
+            store.addItemUnique(sessionId, ChatItem.Error(text = "Parei: a ferramenta $repeatedToolFailure falhou 5 vezes do mesmo jeito (último erro: ${round.repeatedToolError.lineSequence().firstOrNull().orEmpty().take(160)}). Ajuste o pedido ou troque de modelo e envie continuar."))
             store.editSession(sessionId) { it.copy(status = SessionStatus.WAITING_USER) }
             return
         }
@@ -772,6 +772,8 @@ internal suspend fun AgentRunner.callModelWithRecovery(
             val llmFailure = t as? dev.fluwy.app.llm.LlmRequestFailure
             val retryable = llmFailure?.retryable == true
             val category = dev.fluwy.app.llm.LlmRecovery.classify(t.message, retryable, llmFailure?.responseTruncated == true)
+            // Falhas do modelo entram no resumo por ferramenta (antes o resumo mostrava 0 falhas).
+            runCatching { dev.fluwy.app.diag.ActivityLog.llm(sessionId, stepModel(agent), false, 0, "${category.name}: ${t.message.orEmpty().take(200)}") }
             dev.fluwy.app.llm.PlanUsage.orgIdFrom(t.message)?.let { org -> if (store.settings.opencodeOrgId.isBlank()) store.updateSettings { it.copy(opencodeOrgId = org) } }
             if (llmFailure?.responseTruncated != true) breaker.onFailure(System.currentTimeMillis(), llmFailure?.retryAfterMillis)
             // Contexto estourado: compacta e continua (uma vez a cada 10 min, para nunca virar ciclo).
@@ -860,6 +862,8 @@ internal class RoundState {
     val resultLong = HashSet<String>()
     var repeatedFileFailure: String? = null
     var repeatedToolFailure: String? = null
+    /** Texto do erro que se repetiu (vai para a mensagem "Parei:" e para o log). */
+    var repeatedToolError: String = ""
     val staleSnapshotRecoveryCache = HashMap<String?, String>()
     /** Depois que uma ação pediu confirmação, nada mais desta resposta é executado. */
     var awaitingApproval = false
@@ -1032,7 +1036,7 @@ internal suspend fun AgentRunner.runRoundTools(
                 // OpenBot 0.71: a mesma chamada falhando igual várias vezes = troque de abordagem; na 5ª, para o turno.
                 when (repeatGuard.record(call.name, normArgs(call.argsJson), rawResult.output)) {
                     RepeatedToolFailureGuard.Verdict.WARN -> "$o\n\n${RepeatedToolFailureGuard.WARN_NOTE}"
-                    RepeatedToolFailureGuard.Verdict.STOP -> { repeatedToolFailure = call.name; o }
+                    RepeatedToolFailureGuard.Verdict.STOP -> { repeatedToolFailure = call.name; repeatedToolError = rawResult.output.take(300); o }
                     else -> o
                 }
             }

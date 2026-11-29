@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Code
@@ -82,26 +85,37 @@ fun SkillsScreen(nav: NavController) {
             item { SectionLabel("Biblioteca (${skills.size})") }
             items(skills, key = { it.name }) { s ->
                 FluwyCard(onClick = { nav.navigate("skill/${s.name}") }) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(s.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                if (s.builtIn) { Spacer(Modifier.width(6.dp)); Text("nativa", fontSize = 11.sp, color = c.ink3) }
-                            }
-                            Text(if (s.valid) s.description else "Inválida: " + s.errors.first(), fontSize = 13.sp,
-                                color = if (s.valid) c.ink2 else c.err, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    // Cabeçalho: nome + selo "nativa" à esquerda, chave à direita.
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(s.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false))
+                        if (s.builtIn) {
+                            Spacer(Modifier.width(8.dp))
+                            Text("nativa", fontSize = 11.sp, color = c.ink3, maxLines = 1, softWrap = false,
+                                modifier = Modifier.clip(RoundedCornerShape(50)).background(c.surface2).padding(horizontal = 8.dp, vertical = 2.dp))
                         }
+                        Spacer(Modifier.weight(1f))
                         Switch(s.enabled && s.valid, { repo.setEnabled(s.name, it) }, enabled = s.valid,
                             colors = SwitchDefaults.colors(checkedTrackColor = c.ink, checkedThumbColor = c.bg))
-                        IconButton(onClick = { nav.navigate("skill/${s.name}") }) { Icon(Icons.Rounded.Code, "Editar código", tint = c.ink2) }
-                        IconButton(onClick = { dev.fluwy.app.skills.creator.SkillEditRunner.openChat(s.name)?.let { nav.navigate("chat/${android.net.Uri.encode(it)}") } }) {
-                            Icon(Icons.Rounded.AutoAwesome, "Editar com IA", tint = c.ink2)
+                    }
+                    // Descrição na largura inteira.
+                    Text(if (s.valid) s.description else "Inválida: " + s.errors.first(), fontSize = 13.sp,
+                        color = if (s.valid) c.ink2 else c.err, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+                    // Ações alinhadas à direita.
+                    Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { nav.navigate("skill/${s.name}") }) {
+                            Icon(Icons.Rounded.Code, null, Modifier.size(18.dp), tint = c.ink2); Spacer(Modifier.width(4.dp)); Text("Código", color = c.ink2, fontSize = 13.sp)
+                        }
+                        TextButton(onClick = { dev.fluwy.app.skills.creator.SkillEditRunner.openChat(s.name)?.let { nav.navigate("chat/${android.net.Uri.encode(it)}") } }) {
+                            Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(18.dp), tint = c.ink2); Spacer(Modifier.width(4.dp)); Text("Editar com IA", color = c.ink2, fontSize = 13.sp)
                         }
                         IconButton(onClick = { confirmDelete = s.name }) { Icon(Icons.Rounded.DeleteOutline, "Apagar skill", tint = c.err) }
                     }
                 }
             }
-            item { Spacer(Modifier.height(80.dp)) }
+            // Espaço para os botões flutuantes não cobrirem o último card.
+            item { Spacer(Modifier.height(200.dp)) }
         }
     }
     confirmDelete?.let { name ->

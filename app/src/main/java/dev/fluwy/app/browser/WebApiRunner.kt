@@ -75,8 +75,8 @@ object WebApiRunner {
             // 1) URL pelo template (precisa de uma página qualquer para rodar JS).
             // Template fixo (ex.: WhatsApp): sem ida e volta ao WebView.
             val url = if (!a.urlTemplate.contains("\${")) a.urlTemplate.trim() else {
-                if (h.runJs("1").startsWith("ERROR")) h.navigate("about:blank")
-                h.runJs("(function(){$helpers;const args=$argsJs;return `${a.urlTemplate}`})()").trim()
+                if (h.runJsQuiet("1").startsWith("ERROR")) h.navigate("about:blank")
+                h.runJsQuiet("(function(){$helpers;const args=$argsJs;return `${a.urlTemplate}`})()").trim()
             }
             if (!Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(url))
                 return@withTimeoutOrNull err(a, full, "URL inválida a partir do template: ${url.take(200)}")
@@ -94,7 +94,7 @@ object WebApiRunner {
                 for (lib in a.inject) {
                     stage = "injetar biblioteca $lib"
                     val key = "__inj_" + Integer.toHexString(lib.hashCode())
-                    if (h.runJs("!!window['$key']") == "true") continue
+                    if (h.runJsQuiet("!!window['$key']") == "true") continue
                     val code = library(ctx, lib) ?: return "não consegui baixar a biblioteca $lib"
                     h.evalRaw(code + "\n;window['$key']=true;1", 60_000)
                 }
@@ -106,7 +106,7 @@ object WebApiRunner {
                 suspend fun waState(ms: Long): String {
                     val t0 = System.currentTimeMillis()
                     while (System.currentTimeMillis() - t0 < ms) {
-                        val st = h.runJs("(function(){if(document.querySelector('canvas[aria-label*=\"QR\"],div[data-ref] canvas,[data-testid=\"qrcode\"]'))return 'qr';return (window.WPP&&WPP.isReady)?'ready':'wait'})()")
+                        val st = h.runJsQuiet("(function(){if(document.querySelector('canvas[aria-label*=\"QR\"],div[data-ref] canvas,[data-testid=\"qrcode\"]'))return 'qr';return (window.WPP&&WPP.isReady)?'ready':'wait'})()")
                         if (st == "ready" || st == "qr") return st
                         kotlinx.coroutines.delay(400)
                     }
@@ -121,7 +121,8 @@ object WebApiRunner {
                 }
             }
             // Bloqueio anti-robô: não tenta contornar — avisa.
-            val blocked = if (url.contains("web.whatsapp.com")) "" else h.runJs("(function(){$helpers;try{return api.blocked()}catch(e){return ''}})()").let { if (it.startsWith("(sem valor")) "" else it }
+            stage = "checar bloqueio do site"
+            val blocked = if (url.contains("web.whatsapp.com")) "" else h.runJsQuiet("(function(){$helpers;try{return api.blocked()}catch(e){return ''}})()").let { if (it.contains("(sem valor")) "" else it }
             if (blocked.isNotBlank() && !blocked.startsWith("ERROR")) return@withTimeoutOrNull buildJsonObject {
                 put("api", a.slug); put("ok", false); put("blocked", true); put("args", full); put("url", url); put("error", blocked)
                 put("hint", "O site pediu verificação humana. O usuário pode resolvê-la uma vez no Browser (mesma sessão); depois a API volta a funcionar.")
@@ -131,11 +132,11 @@ object WebApiRunner {
                 stage = "esperar o seletor wait_for (${a.waitFor})"
                 val sel = Json.encodeToString(JsonPrimitive.serializer(), JsonPrimitive(a.waitFor))
                 var n = 0
-                while (n++ < 40 && h.runJs("!!document.querySelector($sel)") != "true") kotlinx.coroutines.delay(250)
+                while (n++ < 40 && h.runJsQuiet("!!document.querySelector($sel)") != "true") kotlinx.coroutines.delay(250)
             }
             // 4) Código da API — runJs aguarda a Promise e devolve o erro real.
             stage = "rodar o código (algum await não terminou: confira api.wait/fetch/seletores)"
-            val r = h.runJs("(async()=>{$helpers;const args=$argsJs;api.__tok='$fsTok';try{const r=await (async function(args,api){\n${a.code}\n})(args,api);" +
+            val r = h.runJsQuiet("(async()=>{$helpers;const args=$argsJs;api.__tok='$fsTok';try{const r=await (async function(args,api){\n${a.code}\n})(args,api);" +
                 "return JSON.stringify({ok:true,url:location.href,data:r===undefined?null:r})}catch(e){return JSON.stringify({ok:false,url:location.href,error:String(e&&e.message||e)})}})()", promiseTimeoutMs = (timeoutMs - 10_000).coerceAtLeast(30_000))
             val o = runCatching { json.parseToJsonElement(r).jsonObject }.getOrNull()
                 ?: return@withTimeoutOrNull err(a, full, "o código não devolveu JSON: ${r.take(300)}", url)
@@ -161,10 +162,10 @@ object WebApiRunner {
             val nav = h.navigate(url)
             if (nav.startsWith("ERROR")) return@withTimeoutOrNull "ERRO ao abrir: " + nav.take(300)
             kotlinx.coroutines.delay(2500)
-            h.runJs("(function(){window.scrollTo(0,document.body.scrollHeight/2);return 1})()")
+            h.runJsQuiet("(function(){window.scrollTo(0,document.body.scrollHeight/2);return 1})()")
             kotlinx.coroutines.delay(1500)
             val pat = JsonPrimitive(pattern).toString()
-            h.runJs("(async()=>{${helpers(FluwyApp.instance)};return JSON.stringify(await api.probe($pat||'',8),null,1)})()", promiseTimeoutMs = 45_000)
+            h.runJsQuiet("(async()=>{${helpers(FluwyApp.instance)};return JSON.stringify(await api.probe($pat||'',8),null,1)})()", promiseTimeoutMs = 45_000)
         } ?: "ERRO: a descoberta passou de 70 s"
     }
 
