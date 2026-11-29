@@ -58,7 +58,7 @@ object WebApiRunner {
                     runLocked(ctx, a, args, timeoutMs0, fsTok, host(key)).let { r -> if (r.contains("\"ok\":true")) r.replaceFirst("{", "{\"retried\":true,") else r }
                 }
                 withRetryAfter(res)
-            } finally { WebApiFs.end(fsTok); h.busyCalls.decrementAndGet(); h.touchActive(); MemoryAdmission.touch(key) }
+            } finally { WebApiFs.end(fsTok); h.busyCalls.decrementAndGet(); h.touchActive() }
         }
     }
 
