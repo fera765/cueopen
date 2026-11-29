@@ -111,6 +111,7 @@ internal fun SectionRow(
             DropdownMenuItem(text = { Text("Adicionar skill") }, leadingIcon = { Icon(Icons.Rounded.AutoAwesome, null) }, onClick = { menu = false; addAgent = true })
             if (sec.archived) DropdownMenuItem(text = { Text("Restaurar") }, leadingIcon = { Icon(Icons.Rounded.Unarchive, null) }, onClick = { menu = false; app.agent.restoreSection(sec.id) })
             else DropdownMenuItem(text = { Text("Arquivar") }, leadingIcon = { Icon(Icons.Rounded.Archive, null) }, onClick = { menu = false; app.agent.archiveSection(sec.id) })
+            DropdownMenuItem(text = { Text("Duplicar") }, leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) }, onClick = { menu = false; app.agent.duplicateSection(sec.id) })
             DropdownMenuItem(text = { Text("Excluir seção", color = c.err) }, leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = c.err) }, onClick = { menu = false; confirm = "delete" })
         }
     }
@@ -134,7 +135,8 @@ internal fun SectionRow(
                 val chat = chats.firstOrNull { it.agentId == id && it.id != sec.sessionId }
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { if (chat != null) onOpen(chat.id) }
                     .padding(horizontal = 8.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(18.dp), tint = c.accent); Spacer(Modifier.width(8.dp))
+                    val av = dev.fluwy.app.agent.SkillAvatar.decode(sec.memberAvatars[skill]) ?: dev.fluwy.app.agent.SkillAvatar.preferred(skill)
+                    AgentFace(Color(av.color), av.face, 20.dp); Spacer(Modifier.width(8.dp))
                     Text(skill, fontSize = 14.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (chat?.status == SessionStatus.RUNNING) PulsingDot(c.ok) else StatusDot(chat?.status ?: SessionStatus.IDLE)
                     IconButton({ removing = id }, Modifier.size(28.dp)) { Icon(Icons.Rounded.Close, "Remover $skill", Modifier.size(16.dp), tint = c.ink3) }

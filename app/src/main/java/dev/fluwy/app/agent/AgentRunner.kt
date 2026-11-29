@@ -551,6 +551,23 @@ class AgentRunner(
         return sec.sessionId
     }
 
+    /**
+     * Duplica a seção logo abaixo da original: mesmas skills, avatares, regras e permissões, mas começando limpa
+     * (chat principal novo e vazio, sem plano; os chats dos membros são criados quando forem usados).
+     */
+    fun duplicateSection(sectionId: String): String? {
+        val sec = store.section(sectionId) ?: return null
+        val names = store.state.value.sections.map { it.name }.toSet()
+        var name = sec.name + " (cópia)"; var n = 2
+        while (name in names) name = sec.name + " (cópia ${n++})"
+        val newId = dev.fluwy.app.data.newId()
+        val main = Session(title = "📁 $name", agentId = sec.coordinatorAgentId, sectionId = newId)
+        store.upsertSession(main)
+        store.insertSectionAfter(sec.id, sec.copy(id = newId, name = name, sessionId = main.id, createdAt = System.currentTimeMillis(),
+            plan = emptyList(), planGoal = "", planItemId = null, firstTask = "", archived = false, originSessionId = sec.originSessionId))
+        return newId
+    }
+
     /** Arquiva a seção: pausa tudo (inclusive o ciclo agendado) e a tira da lista principal. Nada é apagado. */
     fun archiveSection(sectionId: String) {
         val sec = store.section(sectionId) ?: return

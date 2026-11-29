@@ -231,6 +231,13 @@ class Store(context: Context) {
 
     // ---------- Seções
     fun section(id: String?) = id?.let { i -> _state.value.sections.firstOrNull { it.id == i } }
+    /** Insere [sec] logo abaixo da seção [afterId] na lista (ou no fim, se ela não existir). */
+    fun insertSectionAfter(afterId: String, sec: Section) = update { st ->
+        val i = st.sections.indexOfFirst { it.id == afterId }
+        val list = st.sections.toMutableList().apply { if (i < 0) add(sec) else add(i + 1, sec) }
+        st.copy(sections = list)
+    }
+
     fun upsertSection(sec: Section) = update { st ->
         // Sem kanban automático do plano: a seção tem só a página que o pedido do usuário pede.
         st.copy(sections = if (st.sections.any { it.id == sec.id }) st.sections.map { if (it.id == sec.id) sec else it } else st.sections + sec,
