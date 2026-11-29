@@ -550,9 +550,9 @@ private fun ApiRow(a: dev.fluwy.app.data.WebApi, nav: NavController, onDownload:
                     "Fluxo seguro: 1) reproduza o problema com webapi_test usando o código atual; 2) ajuste; 3) webapi_test até PASSAR (funções que enviam/alteram testam em modo seguro, sem executar); 4) webapi_save.\n" +
                     "nome: ${a.name}\ndescrição: ${a.description}\nurl_template: ${a.urlTemplate}\nwait_for: ${a.waitFor}\ndesktop: ${a.desktop}\ninject: ${a.inject.joinToString(",")}\n" +
                     "params: " + kotlinx.serialization.json.Json.encodeToString(kotlinx.serialization.builtins.ListSerializer(dev.fluwy.app.data.WebApiParam.serializer()), a.params) +
-                    (if (a.lastError.isNotBlank()) "\núltimo erro: ${a.lastError}" else "") + "\ncódigo atual:\n${a.code}"))
+                    (if (a.lastError.isNotBlank()) "\núltimo erro: ${a.lastError}" else "") + "\ncódigo atual:\n${a.code}")
                     // Não envia nada sozinho: o chat abre com o contexto da API e o usuário diz o que quer mudar.
-                    app.store.editSession(sess.id) { it.copy(llm = it.llm + dev.fluwy.app.llm.LlmMessage("assistant", ctxText)) }
+                    app.store.editSession(sess.id) { it.copy(llm = it.llm + dev.fluwy.app.data.LlmMessage("assistant", ctxText)) }
                     app.store.addItem(sess.id, dev.fluwy.app.data.ChatItem.Assistant(text = "Pronto para editar a Web API **${a.name}** (`${a.slug}`). Já tenho o código, o template e os parâmetros atuais. O que você quer mudar?", final = true))
                     nav.navigate("chat/${sess.id}")
                 }) { Text("Ajustar com IA") }
