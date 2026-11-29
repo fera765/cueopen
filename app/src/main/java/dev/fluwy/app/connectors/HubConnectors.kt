@@ -68,7 +68,7 @@ object HubConnectors {
     }
 
     suspend fun list(store: Store): String {
-        val conns = runCatching { connections(store, fresh = true) }.getOrElse { return "ERRO: ${it.message}" }
+        val conns = runCatching { connections(store, fresh = true) }.getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it; return "ERRO: ${it.message}" }
         if (conns.isEmpty()) return "Nenhuma conta conectada ainda. Conectores sem login (ex.: http, date-helper) já funcionam: veja com conector_acoes. " +
             "Para apps com login, peça ao usuário para conectar em Apps › Conectores › Adicionar conector."
         return "Conectores disponíveis (${conns.size}):\n" + conns.joinToString("\n") { c ->
@@ -81,14 +81,14 @@ object HubConnectors {
     suspend fun actions(store: Store, conector: String, acao: String, busca: String): String {
         if (conector.isBlank()) return "ERRO: informe conector (ex.: gmail)."
         val piece = HubApi.pieceName(conector)
-        if (acao.isNotBlank()) return runCatching { fields(store, piece, acao.trim()) }.getOrElse { "ERRO: ${it.message}" }
+        if (acao.isNotBlank()) return runCatching { fields(store, piece, acao.trim()) }.getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it; "ERRO: ${it.message}" }
         val q = busca.trim().lowercase()
         // Lista de ações vem do catálogo (instantâneo, sem instalar); se o conector não está no catálogo, do mini-hub.
         val cat = HubApi.catalogPiece(piece)
         data class A(val name: String, val title: String, val desc: String)
         val (title, acts, needsAuth) = if (cat != null) Triple(cat.displayName, cat.actions.map { A(it.name, it.displayName, it.description) }, cat.authTypes.isNotEmpty() && !cat.authOptional)
         else {
-            val meta = runCatching { HubApi.piece(piece) }.getOrElse { return "ERRO: ${it.message}" }
+            val meta = runCatching { HubApi.piece(piece) }.getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it; return "ERRO: ${it.message}" }
             Triple(meta.s("displayName"), (meta["actions"] as? JsonObject).orEmpty().values.mapNotNull { it as? JsonObject }.map { A(it.s("name"), it.s("displayName"), it.s("description")) },
                 HubApi.authList(meta["auth"]).isNotEmpty())
         }

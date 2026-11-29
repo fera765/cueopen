@@ -454,6 +454,7 @@ class BrowserHost(internal val appCtx: Context, internal val sessionId: String =
             })();
         """.trimIndent()
 
+        const val RELOAD_PREFIX = "⚠ PÁGINA RECARREGADA:"
         const val HOME = "file:///android_asset/start/index.html"
         /** Marca de leitura sem texto e sem controles (canvas, app JS que não renderizou, página em branco). */
         const val EMPTY_PAGE_MARK = "(Página sem texto e sem controles legíveis.)"
@@ -901,6 +902,11 @@ class BrowserHost(internal val appCtx: Context, internal val sessionId: String =
      * browser_js: roda o código com eval (aceita instruções e expressão final), ESPERA Promise (async/await, fetch)
      * e devolve o erro lançado em vez de "null". Sem valor de retorno, diz isso explicitamente para o agente mudar a abordagem.
      */
+    /** Igual a [runJs], sem o aviso "PÁGINA RECARREGADA" no resultado (uso interno do API Hub). */
+    suspend fun runJsQuiet(code: String, promiseTimeoutMs: Long = 25_000): String = runJs(code, promiseTimeoutMs).let { r ->
+        if (r.startsWith(RELOAD_PREFIX)) r.substringAfter("\n\n", "") else r
+    }
+
     suspend fun runJs(code: String, promiseTimeoutMs: Long = 25_000): String {
         val tab = onMain { activeTab() } ?: return "ERROR: não há aba ativa no browser."
         busyCalls.incrementAndGet()
@@ -917,7 +923,7 @@ class BrowserHost(internal val appCtx: Context, internal val sessionId: String =
             runCatching { waitForStable(tab, 12_000) }
             note = (tab.reloadNote ?: "a aba tinha sido liberada para economizar memória e foi recarregada").let {
                 tab.reloadNote = null
-                "⚠ PÁGINA RECARREGADA: $it. Variáveis e scripts injetados antes se perderam; refaça o que precisar.\n\n"
+                "$RELOAD_PREFIX $it. Variáveis e scripts injetados antes se perderam; refaça o que precisar.\n\n"
             }
         }
         return note + runJsCore(tab, code, promiseTimeoutMs)
