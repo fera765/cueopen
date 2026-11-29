@@ -132,6 +132,11 @@ internal suspend fun AgentRunner.runBuildTeam(sessionId: String, argsJson: Strin
     val budget = budgetArg.coerceIn(150_000, 2_000_000).toLong()
     val parallel = parallelArg.coerceIn(1, 8)
     val personas = BuildSquad.assign(tasks.map { it.role to it.task })
+    // Exército de especialistas: cada papel roda com uma skill (reaproveitada ou criada no modo rápido do skill-creator).
+    val roleOf = tasks.mapIndexed { n, t -> t.id to t.role.ifBlank { personas[n].role } }.toMap()
+    val roleSkill: Map<String, String?> = if (o.optBoolean("specialist_skills", true))
+        ensureSpecialistSkills(sessionId, tasks.groupBy { roleOf[it.id]!! }.map { (role, ts) -> role to ts.joinToString("\n") { it.task.take(300) } }, maxNew = 6)
+    else emptyMap()
     val parent = store.session(sessionId)
     val parentRequest = parent?.llm?.lastOrNull { it.role == "user" && it.content?.startsWith("[Sistema]") != true }?.content.orEmpty()
     val teamLine = personas.joinToString { "${it.name} (${it.role})" }.take(900)
@@ -203,9 +208,11 @@ internal suspend fun AgentRunner.runBuildTeam(sessionId: String, argsJson: Strin
         val myId = componentFiles[t.id]?.second
         val taskText = t.task + (compFile?.let { "\n\nSeu arquivo: $it — já existe com um esqueleto e JÁ está importado (default) e renderizado no App. " +
             "Substitua o conteúdo pela seção pronta mantendo `export default function`, e o elemento raiz com id=\"$myId\" (alvo dos links). Não edite o App." } ?: "")
-        val child = Session(title = "[Worker ${n + 1}] ${p.name} · $label", agentId = parent?.agentId, squadParentId = sessionId,
+        val skill = roleSkill[roleOf[t.id]]
+        val preamble = skill?.let { specialistPreamble(it) }.orEmpty()
+        val child = Session(title = "[Worker ${n + 1}] ${p.name} · " + (skill?.let { "$it · " } ?: "") + label, agentId = parent?.agentId, squadParentId = sessionId,
             status = SessionStatus.RUNNING,
-            llm = listOf(LlmMessage("user", PromptContextPolicy.squadTask(p.name, p.role, goal, taskText, t.target.ifBlank { myId?.let { "#$it" }.orEmpty() },
+            llm = listOf(LlmMessage("user", (if (preamble.isNotEmpty()) preamble + "\n\n---\n\n" else "") + PromptContextPolicy.squadTask(p.name, p.role, goal, taskText, t.target.ifBlank { myId?.let { "#$it" }.orEmpty() },
                 teamLine, parentRequest, previewUrl, squadProjectDir[sessionId], wantTailwind, squadPlanText))))
         store.upsertSession(child)
         BuildSquad.Worker(n, p, t.task, label, child.id, t.target.ifBlank { myId?.let { "#$it" }.orEmpty() }, hint = compFile?.let { BuildSquad.hintFromPath(it) }.orEmpty())
@@ -508,7 +515,7 @@ internal suspend fun AgentRunner.runBuildTeam(sessionId: String, argsJson: Strin
         appendLine("Exército de agentes: $okCount de ${workers.size} concluíram (até $parallel ao mesmo tempo).")
         sq?.workers?.forEach { w ->
             val answer = (store.session(w.sessionId)?.items?.lastOrNull { it is ChatItem.Assistant } as? ChatItem.Assistant)?.text.orEmpty()
-            appendLine("- ${w.persona.name} (${w.persona.role}) · ${w.label}: ${if (w.status == BuildSquad.St.DONE) "ok" else "FALHOU"} — ${answer.ifBlank { w.doing }.replace('\n', ' ').take(260)}")
+            appendLine("- ${w.persona.name} (${w.persona.role}) · ${w.label}: ${if (w.status == BuildSquad.St.DONE) "ok" else "FALHOU"} — ${ContextRouting.condense(SecretVault.redact(w.sessionId, answer.ifBlank { w.doing }), 400).replace('\n', ' ')}")
         }
         append(workspaceChanges(sessionId, startedAt))
         if (previewNotes.isNotBlank()) append("\n" + previewNotes.toString().trim())

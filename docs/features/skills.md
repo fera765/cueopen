@@ -19,7 +19,11 @@ sob demanda (divulgação progressiva).
 | `ui/SkillEditorScreen.kt` | Editor (rotas `skilledit/<nome>?path=` e `skillnew`): salvar valida o SKILL.md; "Nova skill" cria a pasta. |
 | `skills/SkillFiles.kt` | Operações de arquivo confinadas à pasta da skill (sem `..`, links ou o marcador interno) e exportação `.zip`. |
 | `skills/SkillDraft.kt` | Modelo de SKILL.md, criação validada (pasta temporária + rename) e regra "name = pasta" ao editar. |
-| `ui/code/SyntaxHighlighter.kt`, `ui/code/CodeEditor.kt` | Realce próprio (Markdown + frontmatter YAML, YAML, Python, JS, Shell, JSON) via `VisualTransformation`, números de linha. |
+| `ui/code/SyntaxHighlighter.kt`, `ui/code/CodeEditor.kt` | Realce próprio (Markdown + frontmatter YAML, YAML, Python, JS, Shell, JSON) via `VisualTransformation`, números de linha, quebra suave (padrão ligada; botão na barra alterna). |
+| `ui/code/LineGutter.kt` | Números por linha lógica: na linha quebrada o número fica só na 1ª linha visual (mapeamento offset → linha visual vem do `TextLayoutResult`). |
+| `skills/SkillPromptBlock.kt` | Bloco `<available_skills>` (name, description, location) no prompt, escapado e limitado. |
+| `agent/SkillActivity.kt` | Pílulas de skill: carregada, conhecimento/arquivo lido, script executado (com o nome da skill). |
+| `skills/creator/QuickSkillFactory.kt` | Modo rápido (exército/seções): reaproveita skill que sirva (`SkillMatcher`) ou planeja+gera+valida+instala sem rodadas de avaliação. |
 | `skills/creator/*` | skill-creator: `SkillPlanner`, `SkillGenerator`, `SkillEvaluator`, `SkillCreatorLoop` (sem Android), `CreatorJson` (JSON tolerante), `CreatorModel` (porta; `OpenRouterCreatorModel` no app), `SkillCreatorRunner` (cartão no chat). |
 | `prompts/DefaultsSkillCreator.kt` | Prompts `skill_creator.*` (plan, generate, fix_invalid, revise, cases, run, trigger, judge, started, busy). |
 | `ui/SkillCreatorDialog.kt` | Diálogo "Criar com IA" (tela Skills e "Adicionar skill" da seção). |
@@ -72,7 +76,39 @@ flowchart TD
 - Caso negativo passa se o modelo NÃO acionaria a skill; positivo precisa acionar e passar no avaliador.
 - Limites: 5 rodadas, 600 mil tokens; placar por rodada no passo `skill_create` do chat. Nome repetido ganha sufixo `-2`.
 
+## Acionamento (nível 1 da divulgação progressiva)
+O prompt do agente geral traz `<available_skills>` com `<skill><name/><description/><location/></skill>` de cada skill ativa
+(texto escapado: descrição não abre/fecha tags). Regras (seção "Skills" de `agent_system`): carregar com `skill_load` ANTES de
+começar tarefa coberta por uma skill; só as relevantes (normalmente uma); não carregar para conversa simples nem recarregar;
+seguir as instruções carregadas; ler `conhecimento/` sob demanda; rodar `scripts/` pelo shell em vez de reescrevê-los; skill não
+concede permissões. As 56 descrições nativas seguem "o que faz" + "Use quando …" com vários termos do usuário (teste).
+
+## Pílulas no chat
+| Ação | Pílula | Tocar |
+|---|---|---|
+| `skill_load` | "Skill carregada · <nome>" (ou "Skill não encontrada") | instruções + árvore carregadas |
+| `file_read` em `/root/skills/<n>/conhecimento/…` | "Skill <n> · conhecimento lido: <arquivo>" | conteúdo lido |
+| `file_read` em outro arquivo da skill | "Skill <n> · arquivo lido: <caminho>" | conteúdo |
+| `shell` com `/root/skills/<n>/scripts/<x>` | "Skill <n> · script executado: <x>" | saída |
+| Especialista do exército/seção | "Especialista · <papel> → skill <n> (reutilizada/criada)" | arquivos criados |
+
+## Decisões e fontes (Anthropic)
+- Um agente geral + skills, não vários agentes: [Don't Build Agents, Build Skills Instead](https://www.ai.engineer/talks/CEvIs9y1uog-agent-skills)
+  e [Building agents with Skills](https://claude.com/blog/building-agents-with-skills-equipping-agents-for-specialized-work) ("skills turn a capable generalist into a knowledgeable specialist").
+- Só name+description no prompt; SKILL.md ao acionar; arquivos sob demanda; acionamento decidido por name+description — por isso o bloco
+  `<available_skills>` e o cuidado com as descrições: [Equipping agents for the real world with Agent Skills](https://www.anthropic.com/engineering/equipping-agents-for-the-real-world-with-agent-skills).
+- Scripts executados em vez de regenerar código (determinismo, sem gastar contexto) e auditoria de skills de terceiros (descrições
+  tratadas como metadados, sem conceder permissões): mesmo artigo.
+- Skills criadas pelo próprio agente (skill-creator; modo rápido no exército): palestra acima.
+
+## Pausar o skill-creator
+Enquanto o skill-creator roda num chat (`SkillCreatorRunner.active`), o botão Enviar do composer vira Pausar. Pausar cancela a coroutine,
+marca o passo como "pausado" e guarda a pasta do rascunho; `/skill-creator continuar` retoma do rascunho (`SkillCreatorLoop.run(request, seed)`
+pula planejar/gerar quando o rascunho é válido). Pausas ficam em memória: fechar o app perde o ponto de retomada (o rascunho continua no workspace).
+
 ## Testes
+`SkillCreatorSeedTest`, `CommandTokensTest`,
+`SkillPromptBlockTest` (formato do bloco, escape, limite, qualidade das 56 descrições), `LineGutterTest`, `SkillActivityTest`, `QuickSkillFactoryTest`,
 `SkillFrontmatterTest`, `SkillZipImporterTest`, `SkillRepositoryTest`, `BuiltinSkillsAssetsTest` (valida as 56 nativas),
 `SkillEditorCreateTest` (criação pelo editor e gerenciador de arquivos), `SyntaxHighlighterTest`, `IncrementalHighlightTest`,
 `SkillCreatorLoopTest` (modelo fake: passa na 2ª rodada, rascunho no limite, nome repetido, não acionamento, orçamento, JSON tolerante).
@@ -83,4 +119,4 @@ flowchart TD
   (fechar o app interrompe) e o custo é alto (~3 chamadas por caso por rodada).
 - O catálogo de bots (`agentbots.json`) foi removido; `tools/skills/build_skills.py` precisa do JSON do histórico do git para
   regenerar as nativas.
-- Editor: realce desligado acima de 1 milhão de caracteres (acima de 20 mil, com debounce); arquivos acima de 1 MB ou binários não abrem no editor.
+- Editor: com quebra ligada os números vêm do layout do campo (um quadro de atraso ao digitar); realce desligado acima de 1 milhão de caracteres (acima de 20 mil, com debounce); arquivos acima de 1 MB ou binários não abrem no editor.

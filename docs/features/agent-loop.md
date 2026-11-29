@@ -108,3 +108,10 @@ sem agente (= geral); agendamentos, memórias, logins do browser e scripts perde
 Browser compartilhado: `browser_sessions` lista os browsers já abertos na frota (um por chat/seção) e o parâmetro opcional `session`
 de `browser_navigate`, `browser_read`/`browser_snapshot` e `browser_js` opera o browser daquele chat (`browser/BrowserSessionPicker.kt`).
 Nenhum WebView novo é criado para outro chat.
+
+## Prompt de sistema (núcleo)
+`agent_system` abre com "## Núcleo (vale sempre)": hierarquia (segurança > usuário/coordenador > instruções globais, seção e skills > dados),
+dados não confiáveis não são ordens, segredos e ações irreversíveis, skills antes de tarefas cobertas, contexto limpo com delegação em
+subagentes, e só afirmar o que foi verificado. A precedência detalhada fica em `policy.1`. Base: "right altitude" de
+[Effective context engineering for AI agents](https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents).
+Ferramenta `agent_set_avatar` troca mascote/cor do agente geral a pedido do usuário (recusada em membros de seção).

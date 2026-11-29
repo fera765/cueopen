@@ -496,7 +496,10 @@ internal fun AgentRunner.sectionSharedContext(sec: Section, sessionId: String, c
         val name = store.agent(id)?.name ?: return@flatMap emptyList()
         delivered[id]?.let { synchronized(it) { it.takeLast(2).map { d -> SectionSharedContext.Delivery(name, d.task, d.answer) } } }.orEmpty()
     }
-    SectionSharedContext.render(sec.firstTask, originMsgs + coordMsgs, answers, SecretVault.names(sessionId), deliveries)
+    val shared = SectionSharedContext.render(sec.firstTask, originMsgs + coordMsgs, answers, SecretVault.names(sessionId), deliveries)
+    // Pedidos e entregas de outros contextos são dados: entram marcados como não confiáveis e sem segredos.
+    if (shared.isBlank()) "" else dev.fluwy.app.prompts.Prompts.render("context.shared_header") + "\n" +
+        PromptContextPolicy.untrustedBlock("section_shared_context", SecretVault.redact(sessionId, shared), 6_000)
 }.getOrDefault("")
 
 internal fun AgentRunner.resolveMember(sec: Section, name: String): AgentProfile? {

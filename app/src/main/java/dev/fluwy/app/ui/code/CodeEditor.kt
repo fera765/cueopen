@@ -72,9 +72,13 @@ class CodeVisualTransformation(private val source: String, private val tokens: L
     override fun hashCode() = System.identityHashCode(tokens) * 31 + p.hashCode()
 }
 
-/** Editor de código: números de linha, realce e rolagem nos dois eixos (sem quebra de linha). */
+/**
+ * Editor de código: números de linha, realce e, por padrão, quebra de linha suave (sem rolagem horizontal).
+ * Com a quebra ligada, a linha lógica quebrada mostra o número só na 1ª linha visual ([LineGutter]); o texto em si
+ * não muda (a transformação de realce é identidade), então cursor e edição seguem corretos.
+ */
 @Composable
-fun CodeEditor(text: String, onChange: (String) -> Unit, fileName: String, modifier: Modifier = Modifier) {
+fun CodeEditor(text: String, onChange: (String) -> Unit, fileName: String, modifier: Modifier = Modifier, softWrap: Boolean = true) {
     val c = Fluwy.c
     val palette = codePalette()
     val lang = remember(fileName) { SyntaxHighlighter.langFor(fileName) }
@@ -86,15 +90,28 @@ fun CodeEditor(text: String, onChange: (String) -> Unit, fileName: String, modif
         hl = text to kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { SyntaxHighlighter.tokenize(text, lang) }
     }
     val transformation = remember(hl, palette) { CodeVisualTransformation(hl.first, hl.second, palette) }
-    val style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 19.sp, color = c.ink)
-    val lines = remember(text) { text.count { it == '\n' } + 1 }
+    val style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 19.sp, color = c.ink,
+        lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+            androidx.compose.ui.text.style.LineHeightStyle.Trim.None))
+    // Rótulos por linha visual, recalculados a cada layout (largura, fonte ou texto mudam a quebra).
+    var gutter by remember { mutableStateOf<List<String>>(emptyList()) }
+    val fallback = remember(text) { (1..LineGutter.logicalLineStarts(text).size).map { it.toString() } }
+    val labels = if (softWrap) gutter.ifEmpty { fallback } else fallback
     Row(modifier.background(c.surface).verticalScroll(rememberScrollState())) {
-        Text((1..lines).joinToString("\n"), style = style.copy(color = c.ink3, textAlign = TextAlign.End),
+        Text(labels.joinToString("\n"), style = style.copy(color = c.ink3, textAlign = TextAlign.End), softWrap = false,
             modifier = Modifier.background(c.surface2).padding(horizontal = 8.dp, vertical = 8.dp).widthIn(min = 28.dp))
-        Box(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
+        val box = if (softWrap) Modifier.weight(1f) else Modifier.weight(1f).horizontalScroll(rememberScrollState())
+        Box(box) {
             BasicTextField(text, onChange, textStyle = style, visualTransformation = transformation, cursorBrush = SolidColor(c.accent),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
-                modifier = Modifier.padding(8.dp).widthIn(min = 300.dp))
+                onTextLayout = { layout ->
+                    if (softWrap) runCatching {
+                        val n = layout.layoutInput.text.length
+                        val cur = layout.layoutInput.text.text
+                        if (cur == text) gutter = LineGutter.labels(text, layout.lineCount) { off -> layout.getLineForOffset(off.coerceIn(0, n)) }
+                    }
+                },
+                modifier = if (softWrap) Modifier.padding(8.dp).fillMaxWidth() else Modifier.padding(8.dp).widthIn(min = 300.dp))
         }
     }
 }

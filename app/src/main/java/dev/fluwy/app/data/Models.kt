@@ -461,6 +461,8 @@ data class Section(
     val coordinatorRules: String = "",
     /** Contrato de dados do app (chaves de state.data e formato), definido por quem construiu o app. */
     val appContract: String = "",
+    /** Avatar de cada membro (nome da skill → "mascote|corARGBhex"), definido na criação; ver SkillAvatar. */
+    val memberAvatars: Map<String, String> = emptyMap(),
 )
 
 /** Estados de uma tarefa do plano. REVIEW = o agente entregou e o coordenador precisa validar. */

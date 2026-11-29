@@ -27,14 +27,9 @@ import dev.fluwy.app.ui.theme.Fluwy
 @Composable
 fun AgentIdentityPanel(a: AgentProfile, onChange: (AgentProfile) -> Unit) {
     val c = Fluwy.c
-    dev.fluwy.app.ui.mascot.MascotPreview(a.face, Color(a.color))
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-        agentColors.forEach { col ->
-            Box(Modifier.padding(4.dp).size(28.dp).clip(CircleShape).background(Color(col))
-                .border(if (a.color == col) 3.dp else 0.dp, c.ink, CircleShape).clickable { onChange(a.copy(color = col)) })
-        }
-    }
-    dev.fluwy.app.ui.mascot.MascotPicker(a.face, Color(a.color)) { onChange(a.copy(face = it)) }
+    // O avatar do agente geral não é configurado aqui: o usuário pede a troca no chat (ferramenta agent_set_avatar).
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) { AgentFace(Color(a.color), a.face, 72.dp) }
+    Text("Para trocar o avatar, peça no chat (ex.: \"mude seu avatar para a coruja azul\").", fontSize = 12.sp, color = c.ink3)
     FluwyField(a.name, { onChange(a.copy(name = it.take(AgentConfigRules.MAX_NAME))) }, "Nome do agente")
     FluwyField(a.mission, { onChange(a.copy(mission = it)) }, "Missão em uma frase (aparece nas seções e na autonomia)")
 }

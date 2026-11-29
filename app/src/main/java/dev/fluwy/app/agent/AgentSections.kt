@@ -112,13 +112,16 @@ internal fun AgentRunner.rosterOf(sec: Section): String = sec.agentIds.mapNotNul
  * create_section com skills: o coordenador é o agente geral no chat da seção e cada membro é o agente geral
  * com uma skill carregada (id `skill:<nome>`). [skillsJson] = array de nomes ou de objetos {"skill": "<nome>"}.
  */
-internal fun AgentRunner.createSection(
+internal suspend fun AgentRunner.createSection(
     sessionId: String, name: String, description: String, coordinatorInstructions: String,
     skillsJson: String, firstTask: String, capsCsv: String, suggestWallet: Boolean,
-    autonomous: Boolean = false, scheduleMinutes: Int = 0,
+    autonomous: Boolean = false, scheduleMinutes: Int = 0, newSkillsJson: String = "", avatarsJson: String = "",
 ): ToolResult {
     val title = name.trim().take(40)
     if (title.isBlank()) return ToolResult("ERRO: informe o nome da seção.")
+    // Entrevista antes de criar: objetivo, entregáveis, cadência e autonomia (ask_question).
+    if (SectionIntake.needsQuestions(store.session(sessionId)?.items.orEmpty()))
+        return ToolResult(dev.fluwy.app.prompts.Prompts.render("section.ask_first", mapOf("topics" to SectionIntake.TOPICS.joinToString(", "))))
     store.state.value.sections.firstOrNull { it.name.equals(title, ignoreCase = true) }?.let { existing ->
         if (existing.configured) return ToolResult("Já existe uma seção ativa chamada \"$title\". Use a existente (está na sidebar) ou peça outro nome ao usuário.")
         store.addItem(sessionId, ChatItem.SectionSetup(sectionId = existing.id, sectionName = existing.name,
@@ -127,8 +130,11 @@ internal fun AgentRunner.createSection(
     }
     val library = dev.fluwy.app.FluwyApp.instance.skills
     val wanted = SectionSkills.parse(skillsJson)
-    val skills = wanted.mapNotNull { library.find(it)?.takeIf { sk -> sk.enabled && sk.valid }?.name }.distinct().take(12)
-    val missing = wanted.filter { library.find(it) == null }.distinct().take(6)
+    // Skills que não existem (pedidas pelo nome ou em new_skills_json) viram skills completas no modo rápido do skill-creator.
+    val toCreate = (wanted.filter { library.find(it) == null }.map { it to description } + SectionSkills.parseNew(newSkillsJson)).distinctBy { it.first }
+    val created = ensureSpecialistSkills(sessionId, toCreate, maxNew = 4)
+    val skills = (wanted.mapNotNull { library.find(it)?.takeIf { sk -> sk.enabled && sk.valid }?.name } + created.values.filterNotNull()).distinct().take(12)
+    val missing = created.filterValues { it == null }.keys.toList().take(6)
     if (skills.isEmpty()) return ToolResult(dev.fluwy.app.prompts.Prompts.render("section.no_skills",
         mapOf<String, Any?>("available" to library.enabled().joinToString(", ") { it.name }.take(1_500))))
     val sectionId = newId()
@@ -142,7 +148,9 @@ internal fun AgentRunner.createSection(
     store.upsertSection(Section(id = sectionId, name = title, description = description.trim(), coordinatorAgentId = GeneralAgent.ID,
         agentIds = skills.map { GeneralAgent.memberId(it) }, sessionId = chat.id, configured = false, firstTask = task, originSessionId = sessionId,
         autonomous = autonomous || scheduleMinutes > 0, scheduleMinutes = scheduleMinutes.coerceIn(0, 10_080),
-        coordinatorRules = coordinatorInstructions.trim().take(2_000)))
+        coordinatorRules = coordinatorInstructions.trim().take(2_000),
+        memberAvatars = SkillAvatar.assign(skills.map { it to (library.find(it)?.description ?: "") }, SectionSkills.parseAvatars(avatarsJson))
+            .mapValues { it.value.encode() }))
     val allowedCaps = setOf(dev.fluwy.app.device.DeviceCapPolicy.BACKGROUND, dev.fluwy.app.device.DeviceCapPolicy.POST_NOTIFICATIONS,
         dev.fluwy.app.device.DeviceCapPolicy.PHONE_NOTIFICATIONS, dev.fluwy.app.device.DeviceCapPolicy.ACCESSIBILITY, dev.fluwy.app.device.DeviceCapPolicy.SCREEN)
     val caps = (capsCsv.split(',').map { it.trim() } + (if (scheduleMinutes > 0) listOf(dev.fluwy.app.device.DeviceCapPolicy.BACKGROUND) else emptyList())).filter { it in allowedCaps }.distinct()

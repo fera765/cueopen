@@ -44,8 +44,8 @@ object Fluwy { val c: FluwyColors @Composable get() = LocalFluwy.current }
 fun FluwyTheme(mode: ThemeMode, content: @Composable () -> Unit) {
     val dark = when (mode) { ThemeMode.SYSTEM -> isSystemInDarkTheme(); ThemeMode.DARK -> true; ThemeMode.LIGHT -> false }
     val c = if (dark) DarkFluwy else LightFluwy
-    val scheme = if (dark) darkColorScheme(primary = c.accent, background = c.bg, surface = c.surface, onSurface = c.ink, onBackground = c.ink, surfaceVariant = c.surface2, outline = c.line)
-                 else lightColorScheme(primary = c.accent, background = c.bg, surface = c.surface, onSurface = c.ink, onBackground = c.ink, surfaceVariant = c.surface2, outline = c.line)
+    val scheme = if (dark) darkColorScheme(primary = c.accent, background = c.bg, surface = c.surface, onSurface = c.ink, onBackground = c.ink, surfaceVariant = c.surface2, outline = FieldStyle.border(c), onSurfaceVariant = c.ink3)
+                 else lightColorScheme(primary = c.accent, background = c.bg, surface = c.surface, onSurface = c.ink, onBackground = c.ink, surfaceVariant = c.surface2, outline = FieldStyle.border(c), onSurfaceVariant = c.ink3)
     val base = TextStyle(fontFamily = FontFamily.SansSerif)
     val typo = Typography(
         headlineLarge = base.copy(fontSize = 28.sp, fontWeight = FontWeight.Bold, lineHeight = 34.sp, letterSpacing = (-0.5).sp),

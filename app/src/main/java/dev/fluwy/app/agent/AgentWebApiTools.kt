@@ -353,9 +353,13 @@ internal suspend fun AgentRunner.browserMode(sessionId: String, mode: String) {
 }
 
 /** Pílula do API Hub mostra qual API foi usada: "API Hub · google_search". */
-internal fun AgentRunner.stepTitle(tool: String, argsJson: String, default: String): String =
-    if (tool != "webapi_call") default
-    else "API Hub · " + (runCatching { kotlinx.serialization.json.Json.parseToJsonElement(argsJson).jsonObject["api"]?.jsonPrimitive?.contentOrNull }.getOrNull() ?: "?")
+internal fun AgentRunner.stepTitle(tool: String, argsJson: String, default: String): String {
+    val o = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(argsJson).jsonObject }.getOrNull()
+    fun arg(k: String) = runCatching { o?.get(k)?.jsonPrimitive?.contentOrNull }.getOrNull().orEmpty()
+    // Uso de skill (arquivo de conhecimento lido, script executado) aparece com o nome da skill.
+    SkillActivity.classify(tool, ::arg)?.let { return it.title }
+    return if (tool != "webapi_call") default else "API Hub · " + arg("api").ifBlank { "?" }
+}
 
 /** args do webapi_*: aceita objeto JSON ou string com JSON. */
 internal fun AgentRunner.webApiArgs(e: kotlinx.serialization.json.JsonElement?): JsonObject? = when {

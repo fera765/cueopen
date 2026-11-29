@@ -92,12 +92,16 @@ fun Composer(
     val mentionTargets = remember(editor.text.count { it == '@' }) {
         runCatching { FluwyApp.instance.agent.mentionTargets() }.getOrDefault(emptyList())
     }
-    val mentionTransformation = remember(mentionRange, editor.text, mentionTargets) {
+    val commandBlue = if (Fluwy.c.dark) Color(0xFF6EA8FF) else Color(0xFF1F5FD1)
+    val mentionTransformation = remember(mentionRange, editor.text, mentionTargets, commandBlue) {
         VisualTransformation { source ->
             val annotated = buildAnnotatedString {
                 append(source)
                 dev.fluwy.app.agent.Mentions.find(source.text, mentionTargets).forEach { h ->
                     addStyle(SpanStyle(color = Color.White, background = Color(0xFF246BCE), fontWeight = FontWeight.SemiBold), h.start, h.end)
+                }
+                dev.fluwy.app.agent.CommandTokens.find(source.text).forEach { r ->
+                    addStyle(SpanStyle(color = commandBlue, fontWeight = FontWeight.SemiBold), r.first, r.last + 1)
                 }
             }
             TransformedText(annotated, OffsetMapping.Identity)
@@ -273,7 +277,7 @@ fun Composer(
     }
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = if (imeVisible) 0.dp else 12.dp)
-        .clip(RoundedCornerShape(26.dp)).background(c.surface).border(1.dp, c.line, RoundedCornerShape(26.dp)).padding(12.dp)) {
+        .clip(RoundedCornerShape(26.dp)).background(c.surface).border(1.dp, dev.fluwy.app.ui.theme.FieldStyle.border(c), RoundedCornerShape(26.dp)).padding(12.dp)) {
         if (!replyText.isNullOrBlank()) {
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.surface2).padding(start = 8.dp, end = 2.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.width(3.dp).height(34.dp).clip(RoundedCornerShape(2.dp)).background(c.accent))

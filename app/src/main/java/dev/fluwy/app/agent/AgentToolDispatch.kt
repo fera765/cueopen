@@ -141,7 +141,8 @@ internal suspend fun AgentRunner.runTool(
     // Ferramentas "silenciosas" com card próprio
     when (call.name) {
         "create_section" -> return createSection(sessionId, s("name"), s("description"), s("coordinator_instructions"), s("skills_json").ifBlank { s("agents_json") },
-            s("first_task"), s("suggested_android_caps"), b("suggest_wallet"), b("autonomous"), i("schedule_minutes") ?: 0)
+            s("first_task"), s("suggested_android_caps"), b("suggest_wallet"), b("autonomous"), i("schedule_minutes") ?: 0,
+            s("new_skills_json"), s("avatars_json"))
         "team_delegate" -> {
             val sec = store.section(store.session(sessionId)?.sectionId)
             val goal = sec?.planGoal?.ifBlank { null } ?: store.session(sessionId)?.llm?.lastOrNull { it.role == "user" && it.content?.startsWith("[") != true }?.content?.take(600)
@@ -334,8 +335,25 @@ internal suspend fun AgentRunner.runTool(
         "skill_load" -> {
             val repo = dev.fluwy.app.FluwyApp.instance.skills
             val sk = repo.find(s("name"))?.takeIf { it.enabled && it.valid }
-            return ToolResult(if (sk != null) dev.fluwy.app.prompts.Prompts.render("skills.load", dev.fluwy.app.skills.SkillLoader.vars(sk))
-                else dev.fluwy.app.prompts.Prompts.render("skills.not_found", mapOf("name" to s("name"), "available" to repo.enabled().joinToString { it.name }.ifBlank { "nenhuma" })))
+            val out = if (sk != null) dev.fluwy.app.prompts.Prompts.render("skills.load", dev.fluwy.app.skills.SkillLoader.vars(sk))
+                else dev.fluwy.app.prompts.Prompts.render("skills.not_found", mapOf("name" to s("name"), "available" to repo.enabled().joinToString { it.name }.ifBlank { "nenhuma" }))
+            // Pílula "Skill carregada · <nome>": tocar mostra as instruções e a árvore de arquivos carregadas.
+            val use = SkillActivity.classify("skill_load", ::s)
+            store.addItem(sessionId, ChatItem.Step(tool = "skill_load", title = if (sk != null) use?.title ?: "Skill carregada" else "Skill não encontrada · ${s("name")}",
+                args = sk?.let { "${it.guestPath}/SKILL.md" } ?: s("name"), result = out.take(4000), status = if (sk != null) StepStatus.OK else StepStatus.ERROR))
+            return ToolResult(out)
+        }
+        "agent_set_avatar" -> {
+            // Só o próprio agente geral, a pedido do usuário (membros de seção têm avatar da seção).
+            if (dev.fluwy.app.data.GeneralAgent.skillOf(store.session(sessionId)?.agentId) != null)
+                return ToolResult(dev.fluwy.app.prompts.Prompts.render("agent.avatar_member"))
+            val face = s("mascot").takeIf { it.isNotBlank() }?.let { SkillAvatar.parseFace(it) ?: return ToolResult(dev.fluwy.app.prompts.Prompts.render("agent.avatar_invalid", mapOf("value" to it.take(40)))) }
+            val color = s("color").takeIf { it.isNotBlank() }?.let { SkillAvatar.parseColor(it) ?: return ToolResult(dev.fluwy.app.prompts.Prompts.render("agent.avatar_invalid", mapOf("value" to it.take(40)))) }
+            if (face == null && color == null) return ToolResult(dev.fluwy.app.prompts.Prompts.render("agent.avatar_invalid", mapOf("value" to "(vazio)")))
+            store.editGeneralAgent { it.copy(face = face ?: it.face, color = color ?: it.color) }
+            val g = store.generalAgent()
+            store.addItem(sessionId, ChatItem.Step(tool = "agent_set_avatar", title = "Avatar do agente atualizado", args = g.face, result = "", status = StepStatus.OK))
+            return ToolResult(dev.fluwy.app.prompts.Prompts.render("agent.avatar_changed", mapOf("face" to g.face, "color" to "#" + java.lang.Long.toHexString(g.color and 0xFFFFFF).padStart(6, '0'))))
         }
         "skill_create" -> {
             val req = s("description").trim()
