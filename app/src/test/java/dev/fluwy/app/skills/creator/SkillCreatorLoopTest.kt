@@ -28,7 +28,7 @@ class SkillCreatorLoopTest {
         val executions = AtomicInteger(0)
         val baselineRuns = AtomicInteger(0)
         override suspend fun complete(system: String?, user: String, maxTokens: Int, json: Boolean): CreatorReply {
-            calls += user.take(60)
+            calls += user
             maxInFlight.accumulateAndGet(inFlight.incrementAndGet(), ::maxOf)
             try {
                 if (delayMs > 0) delay(delayMs)
@@ -64,7 +64,7 @@ class SkillCreatorLoopTest {
         )).let { "{\"files\": $it}" }
     }
 
-    private fun repo() = SkillRepository(tmp.newFolder("skills"), tmp.root.resolve("state.json"))
+    private fun repo() = SkillRepository(tmp.newFolder(), tmp.newFile())
 
     @Test fun `evals primeiro, linha de base e instala com evals salvos`() = runBlocking {
         val r = repo()
