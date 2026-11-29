@@ -80,7 +80,7 @@ fun ModelPicker(
             shape = RoundedCornerShape(16.dp),
             keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { onChange(query.trim()); open = false }),
             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
-            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.ink, unfocusedBorderColor = c.line, focusedContainerColor = c.surface, unfocusedContainerColor = c.surface),
+            colors = dev.fluwy.app.ui.theme.FieldStyle.colors(),
         )
         if (open) {
             Column(Modifier.fillMaxWidth().padding(top = 4.dp).clip(RoundedCornerShape(16.dp)).background(c.surface).border(1.dp, c.line, RoundedCornerShape(16.dp))) {

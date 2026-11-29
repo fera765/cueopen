@@ -36,6 +36,7 @@ import dev.fluwy.app.data.*
 import dev.fluwy.app.scheduler.Scheduler
 import kotlinx.coroutines.launch
 import dev.fluwy.app.ui.theme.Fluwy
+import dev.fluwy.app.ui.theme.fluwyFieldFrame
 import dev.fluwy.app.wallet.WalletAgentPolicyStore
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -106,7 +107,7 @@ fun MemoryScreen(nav: NavController) {
                 }
             }
             item {
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surface).border(1.dp, c.line, RoundedCornerShape(16.dp)).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().fluwyFieldFrame(radius = 16.dp).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.Add, null, tint = c.ink3, modifier = Modifier.size(20.dp))
                     BasicTextField(new, { new = it }, Modifier.weight(1f).padding(14.dp), singleLine = true,
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.ink), cursorBrush = androidx.compose.ui.graphics.SolidColor(c.accent),
@@ -117,7 +118,7 @@ fun MemoryScreen(nav: NavController) {
             item {
                 OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(16.dp),
                     placeholder = { Text("Buscar memórias") }, leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.ink, unfocusedBorderColor = c.line, focusedContainerColor = c.surface, unfocusedContainerColor = c.surface))
+                    colors = dev.fluwy.app.ui.theme.FieldStyle.colors())
             }
             if (list.isEmpty()) item { EmptyState(Icons.Rounded.Psychology, "Sem memórias", "Elas aparecem aqui conforme o agente aprende sobre você e seus projetos.") }
             if (selecting && list.isNotEmpty()) item {

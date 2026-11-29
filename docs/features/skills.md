@@ -101,7 +101,13 @@ concede permissões. As 56 descrições nativas seguem "o que faz" + "Use quando
   tratadas como metadados, sem conceder permissões): mesmo artigo.
 - Skills criadas pelo próprio agente (skill-creator; modo rápido no exército): palestra acima.
 
+## Pausar o skill-creator
+Enquanto o skill-creator roda num chat (`SkillCreatorRunner.active`), o botão Enviar do composer vira Pausar. Pausar cancela a coroutine,
+marca o passo como "pausado" e guarda a pasta do rascunho; `/skill-creator continuar` retoma do rascunho (`SkillCreatorLoop.run(request, seed)`
+pula planejar/gerar quando o rascunho é válido). Pausas ficam em memória: fechar o app perde o ponto de retomada (o rascunho continua no workspace).
+
 ## Testes
+`SkillCreatorSeedTest`, `CommandTokensTest`,
 `SkillPromptBlockTest` (formato do bloco, escape, limite, qualidade das 56 descrições), `LineGutterTest`, `SkillActivityTest`, `QuickSkillFactoryTest`,
 `SkillFrontmatterTest`, `SkillZipImporterTest`, `SkillRepositoryTest`, `BuiltinSkillsAssetsTest` (valida as 56 nativas),
 `SkillEditorCreateTest` (criação pelo editor e gerenciador de arquivos), `SyntaxHighlighterTest`, `IncrementalHighlightTest`,

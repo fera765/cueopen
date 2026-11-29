@@ -120,6 +120,10 @@ internal fun UserBubble(i: ChatItem.User) {
                     dev.fluwy.app.agent.Mentions.find(i.text, targets).forEach { h ->
                         addStyle(androidx.compose.ui.text.SpanStyle(color = Color.White, background = Color(0xFF246BCE), fontWeight = FontWeight.SemiBold), h.start, h.end)
                     }
+                    // Comandos executados (@skill-creator, /comando, @APIHUB:…, @CONECTOR:…) em azul.
+                    dev.fluwy.app.agent.CommandTokens.find(i.text).forEach { r ->
+                        addStyle(androidx.compose.ui.text.SpanStyle(color = if (c.dark) Color(0xFF6EA8FF) else Color(0xFF1F5FD1), fontWeight = FontWeight.SemiBold), r.first, r.last + 1)
+                    }
                 }
             }
             // Mensagem longa: mostra o começo e um "Ver mais"/"Ver menos" dentro do próprio card.

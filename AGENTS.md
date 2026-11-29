@@ -29,3 +29,6 @@ Visão geral e mapa de pastas no [README](README.md#estrutura-do-código).
 1. `./gradlew testDebugUnitTest` passa.
 2. A mudança tem teste quando altera regra ou parsing.
 3. Commit no formato `tipo(escopo): resumo`.
+
+## Campos de texto
+Campos editáveis precisam de borda visível: use `FluwyField` ou `OutlinedTextField` com `FieldStyle.colors()` (o tema já usa a borda de campo como `outline`); em `BasicTextField`, envolva com `Modifier.fluwyFieldFrame()` (`ui/theme/FieldStyle.kt`).

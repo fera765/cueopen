@@ -55,6 +55,7 @@ import dev.fluwy.app.data.AgentProfile
 import dev.fluwy.app.data.Session
 import dev.fluwy.app.data.SessionStatus
 import dev.fluwy.app.ui.theme.Fluwy
+import dev.fluwy.app.ui.theme.fluwyFieldFrame
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -119,7 +120,7 @@ internal fun SessionDrawer(nav: NavController, sessions: List<Session>, agents: 
         }
         Spacer(Modifier.height(10.dp))
         // Busca compacta em pílula.
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.surface2).padding(horizontal = 12.dp, vertical = 10.dp),
+        Row(Modifier.fillMaxWidth().then(Modifier.fluwyFieldFrame()).padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.Search, null, Modifier.size(18.dp), tint = c.ink3)
             Spacer(Modifier.width(8.dp))

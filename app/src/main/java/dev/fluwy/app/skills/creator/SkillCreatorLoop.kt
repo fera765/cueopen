@@ -39,13 +39,22 @@ class SkillCreatorLoop(
     private val meter = TokenMeter(tokenBudget)
     val tokensUsed get() = meter.used
 
-    suspend fun run(request: String): CreatorOutcome {
+    /** [seed] = rascunho salvo numa pausa: retoma a partir dele (sem planejar/gerar de novo) quando é válido. */
+    suspend fun run(request: String, seed: Map<String, String>? = null): CreatorOutcome {
         val others = repo.enabled().map { "${it.name}: ${it.description.take(160)}" }
-        onProgress(CreatorProgress.Planning)
-        val plan = SkillPlanner(model, meter).plan(request, repo.skills.value.map { it.name })
-        onProgress(CreatorProgress.Planned(plan.name, plan.useCases))
         val gen = SkillGenerator(model, meter)
-        var files = gen.generate(request, plan)
+        val seedName = seed?.get("SKILL.md")?.let { dev.fluwy.app.skills.SkillFrontmatter.parse(it).name }?.takeIf { n -> SkillGenerator.validate(seed, n).isEmpty() }
+        val plan: SkillPlan
+        var files: Map<String, String>
+        if (seed != null && seedName != null) {
+            plan = SkillPlan(seedName, "", emptyList(), emptyList(), "")
+            files = seed
+        } else {
+            onProgress(CreatorProgress.Planning)
+            plan = SkillPlanner(model, meter).plan(request, repo.skills.value.map { it.name })
+            onProgress(CreatorProgress.Planned(plan.name, plan.useCases))
+            files = gen.generate(request, plan)
+        }
         val invalid = SkillGenerator.validate(files, plan.name)
         if (invalid.isNotEmpty()) return CreatorOutcome.Failed("A skill gerada não passou na validação: " + invalid.joinToString("; "))
         SkillGenerator.writeDraft(draftDir, files)

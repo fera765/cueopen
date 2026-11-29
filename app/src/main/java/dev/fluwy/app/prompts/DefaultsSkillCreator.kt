@@ -6,6 +6,13 @@ internal object DefaultsSkillCreator {
 
     val all = listOf(
         PromptDef(
+            id = "skill_creator.paused",
+            group = G,
+            title = "Skill-creator pausado",
+            description = "Mensagem no chat quando o usuário pausa o skill-creator.",
+            default = """Skill-creator pausado. O rascunho atual ficou salvo em /root/workspace/skill-rascunhos/{{draft}}. Para continuar de onde parou, envie `/skill-creator continuar`.""",
+        ),
+        PromptDef(
             id = "skill_creator.quick_request",
             group = G,
             title = "Modo rápido · pedido de skill de especialista",

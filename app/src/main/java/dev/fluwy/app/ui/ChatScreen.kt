@@ -79,6 +79,7 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
     val act = activity[sessionId] ?: Activity()
     val autoAgent = st.agents.firstOrNull { it.id == session.agentId && it.autonomous && it.homeSessionId == sessionId }
     val running = session.status == SessionStatus.RUNNING
+    val creatorRunning = sessionId in dev.fluwy.app.skills.creator.SkillCreatorRunner.active.collectAsState().value
     // Chat principal de uma seção: "rodando" enquanto o coordenador OU qualquer agente do time trabalha.
     val homeSection = st.sections.firstOrNull { it.sessionId == sessionId }
     val sectionRunning = homeSection != null && st.sessions.any { it.sectionId == homeSection.id && it.status == SessionStatus.RUNNING }
@@ -281,8 +282,10 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
             Composer(
                 value = draft, onChange = { draft = it },
                 placeholder = if (session.status == SessionStatus.WAITING_USER) "Responda ao agente…" else "Envie uma mensagem",
-                running = running || sectionRunning || session.status == SessionStatus.SLEEPING || autoAgent != null,
+                running = running || sectionRunning || session.status == SessionStatus.SLEEPING || autoAgent != null || creatorRunning,
                 onStop = {
+                    // Skill-creator rodando neste chat: o botão pausa o loop dele (rascunho guardado para continuar).
+                    if (creatorRunning) { dev.fluwy.app.skills.creator.SkillCreatorRunner.pause(sessionId); return@Composer }
                     // Chat da seção: pausa em cascata (coordenador + todos os agentes). Senão, no meio de um passo só interrompe.
                     if (homeSection != null) app.agent.pauseSection(homeSection.id) else app.agent.stop(sessionId, pauseAutonomy = !running)
                 },
@@ -300,6 +303,7 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
                         draft = ""
                         app.store.addItem(sessionId, ChatItem.User(text = rawText.trim()))
                         val msg = when {
+                            req.equals("continuar", true) -> if (dev.fluwy.app.skills.creator.SkillCreatorRunner.resume(sessionId)) null else "Não há skill-creator pausado neste chat."
                             req.isBlank() -> "Diga o que a skill deve fazer, ex.: `@skill-creator roteiros curtos de vídeo para Reels`."
                             !dev.fluwy.app.skills.creator.SkillCreatorRunner.start(sessionId, req) -> "Já há um skill-creator em andamento neste chat."
                             else -> null

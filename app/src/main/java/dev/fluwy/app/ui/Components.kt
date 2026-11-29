@@ -117,7 +117,7 @@ fun FluwyField(value: String, onChange: (String) -> Unit, label: String, modifie
         value = value, onValueChange = onChange, label = { Text(label) }, modifier = modifier.fillMaxWidth(),
         minLines = minLines, singleLine = singleLine, shape = RoundedCornerShape(16.dp),
         visualTransformation = if (password) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
-        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.ink, unfocusedBorderColor = c.line, focusedContainerColor = c.surface, unfocusedContainerColor = c.surface),
+        colors = dev.fluwy.app.ui.theme.FieldStyle.colors(),
     )
 }
 

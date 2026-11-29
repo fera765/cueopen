@@ -54,3 +54,7 @@ Não há mais criação de agentes (`/agent`, `/create-agent`, `/agents` e menç
 (Configurações > Agente, rota `settings/agent`) reúne em seções recolhíveis (`ui/AgentEditSection.kt`, resumos em `agent/AgentConfigRules.kt`):
 Nome e persona, Instruções globais, Modelo, Ferramentas/permissões/carteira/confirmações (`ui/AgentToolsPanel.kt`), Autonomia e agenda e
 Avançado. Tudo grava no registro único `GeneralAgent.ID` (`data/GeneralAgent.kt`); acessos ao Android e autonomia gravam na hora.
+
+## Comandos em azul
+`agent/CommandTokens.kt` acha `@skill-creator` e `/comando` no início da mensagem e `@APIHUB:<slug>` / `@CONECTOR:<chave>` em qualquer
+posição; a bolha do usuário (`ChatSteps`) e o composer (transformação visual) pintam esses tokens em azul (cor de link do tema).
