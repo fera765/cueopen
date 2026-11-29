@@ -25,38 +25,44 @@ A skill precisa ser completa e reutilizável: SKILL.md com passo a passo e forma
             id = "skill_creator.plan",
             group = G,
             title = "Planejar a skill",
-            description = "Primeira etapa: casos de uso, gatilhos e divisão entre SKILL.md, conhecimento/ e scripts/. Saída JSON.",
-            default = """Você é o skill-creator do Fluwy e projeta Agent Skills no padrão Anthropic.
+            description = "Capturar a intenção: casos de uso, gatilhos, divisão SKILL.md/conhecimento/scripts e, se faltar o essencial, perguntas (flag ask). Saída JSON.",
+            default = """Você é o skill-creator do Fluwy e segue o processo da Anthropic para criar Agent Skills.
 Pedido do usuário: {{request}}
 Skills que já existem (não duplique): {{existing}}
 
-Planeje a skill antes de escrever:
-1. Liste 3 a 6 casos de uso concretos (pedidos reais que um usuário faria).
-2. Liste os gatilhos: quando o agente deve usar a skill e quando NÃO deve.
-3. Divulgação progressiva: decida o que vai no SKILL.md (passo a passo enxuto, imperativo, menos de 500 linhas), o que vai em conhecimento/*.md (referências longas, lidas só quando necessário) e o que vira scripts/ (tarefas determinísticas ou repetitivas; Python 3, Shell ou Node).
-4. Escreva a description: diga O QUE a skill faz e QUANDO usar, em até 1024 caracteres, terceira pessoa, sem tags XML.
-5. name: minúsculas, números e hífens, até 64 caracteres, sem "anthropic" nem "claude".
+Etapa 1 — capturar a intenção (rápido e preciso):
+1. O que a skill deve permitir fazer? Quando deve acionar (pedidos e termos do usuário)? Qual o formato da saída?
+2. Liste 3 a 6 casos de uso concretos e os gatilhos (quando usar e quando NÃO usar).
+3. Divulgação progressiva: SKILL.md só com o essencial (Claude já é capaz; não explique o óbvio); referências longas em conhecimento/*.md; operações determinísticas ou repetitivas em scripts/.
+4. Graus de liberdade: instruções abertas quando várias abordagens servem; passos exatos ou script quando a tarefa é frágil.
+5. description em terceira pessoa: O QUE faz + QUANDO usar (termos que o usuário diria), até 1024 caracteres, sem tags XML.
+6. name: minúsculas, números e hífens, até 64 caracteres, sem "anthropic" nem "claude" (prefira forma de gerúndio ou substantivo claro).
+{{#ask}}
+7. Se faltar informação ESSENCIAL que você não consegue presumir com segurança (ex.: formato de saída obrigatório, público, fonte de dados), devolva até 3 perguntas curtas em "questions". Na dúvida razoável, presuma e deixe "questions" vazio.
+{{/ask}}
 
 Responda SOMENTE com JSON:
-{"name": "...", "description": "...", "use_cases": ["..."], "triggers": ["..."], "not_triggers": ["..."], "skill_md": "o que entra no SKILL.md", "knowledge": ["conhecimento/arquivo.md: conteúdo"], "scripts": ["scripts/arquivo.py: o que faz"]}""",
+{"name": "...", "description": "...", "use_cases": ["..."], "triggers": ["..."], "not_triggers": ["..."], "skill_md": "o que entra no SKILL.md", "knowledge": ["conhecimento/arquivo.md: conteúdo"], "scripts": ["scripts/arquivo.py: o que faz"]{{#ask}}, "questions": []{{/ask}}}""",
         ),
         PromptDef(
             id = "skill_creator.generate",
             group = G,
             title = "Gerar os arquivos da skill",
-            description = "Segunda etapa: escreve SKILL.md, conhecimento/ e scripts/ a partir do plano. Saída JSON com os arquivos.",
-            default = """Você é o skill-creator do Fluwy. Escreva a skill completa a partir do plano.
+            description = "Escreve a skill mínima que resolve os evals já criados (SKILL.md conciso, conhecimento/, scripts/). Saída JSON com os arquivos.",
+            default = """Você é o skill-creator do Fluwy. Os evals já foram escritos (evals antes da documentação). Escreva a skill MÍNIMA que faz esses casos passarem.
 Pedido do usuário: {{request}}
 Plano (JSON):
 {{plan}}
 
-Regras:
-- SKILL.md começa com frontmatter YAML entre linhas '---' contendo SOMENTE name e description (opcionais: license, allowed-tools, metadata).
-- O name do frontmatter é exatamente "{{name}}".
-- Corpo do SKILL.md: instruções imperativas ("Faça", "Verifique"), seções "Quando usar", "Passo a passo", "Formato da saída" e "Arquivos" (quando houver). Menos de 500 linhas.
-- Referências longas vão em conhecimento/*.md; o SKILL.md diz QUANDO ler cada uma, pelo caminho /root/skills/{{name}}/conhecimento/....
-- Scripts vão em scripts/ e são chamados pelo caminho completo (ex.: python3 /root/skills/{{name}}/scripts/x.py). Sem segredos, sem rede desnecessária, sem binários.
-- Caminhos relativos permitidos: SKILL.md, conhecimento/..., scripts/..., assets/.... Sem "..".
+Evals que a skill precisa resolver:
+{{evals}}
+
+Regras (boas práticas da Anthropic):
+- SKILL.md começa com frontmatter YAML entre linhas '---' contendo SOMENTE name e description (opcionais: license, allowed-tools, metadata). name exatamente "{{name}}"; description em terceira pessoa com o que faz + quando usar.
+- Corpo conciso: só o que o modelo ainda não sabe. Imperativo. Seções curtas: "Passo a passo", "Formato da saída" e "Arquivos" (quando houver). Bem menos de 500 linhas.
+- Detalhes e referências longas em conhecimento/*.md (um nível de profundidade); o SKILL.md diz QUANDO ler cada um, pelo caminho /root/skills/{{name}}/conhecimento/....
+- Operações determinísticas (cálculo, conversão, validação) em scripts/, chamadas pelo caminho completo (ex.: python3 /root/skills/{{name}}/scripts/x.py). Sem segredos, sem rede desnecessária, sem binários.
+- Não escreva evals/ (já existem). Caminhos permitidos: SKILL.md, conhecimento/..., scripts/..., assets/.... Sem "..".
 
 Responda SOMENTE com JSON: {"files": {"SKILL.md": "conteúdo", "conhecimento/x.md": "conteúdo"}}""",
         ),
@@ -78,19 +84,19 @@ Corrija apenas o necessário e responda SOMENTE com JSON: {"files": {"SKILL.md":
             group = G,
             title = "Revisar a skill a partir das falhas",
             description = "Iteração: recebe os casos que falharam e reescreve SKILL.md/conhecimento/scripts.",
-            default = """Você é o skill-creator do Fluwy. A skill "{{name}}" foi avaliada e passou em {{score}}.
+            default = """Você é o skill-creator do Fluwy. A skill "{{name}}" foi testada em contexto separado e passou em {{score}}.
 Pedido original do usuário: {{request}}
 
-Falhas (prompt do caso, critério e motivo do avaliador):
+Falhas observadas (prompt do caso, critério e motivo do avaliador):
 {{failures}}
 
 Arquivos atuais (JSON):
 {{files}}
 
-Revise a skill para corrigir as causas das falhas, sem quebrar o que passou:
-- Falha de execução: deixe as instruções mais explícitas, acrescente exemplos ou o formato de saída exigido, mova detalhes para conhecimento/ se o SKILL.md estiver longo.
-- Falha de acionamento (usou quando não devia, ou não usou quando devia): ajuste a description (o que faz + quando usar + quando não usar).
-- Mantenha o name "{{name}}" e o SKILL.md com menos de 500 linhas.
+Itere a partir das falhas observadas, sem quebrar o que passou:
+- [execução]: torne explícito o passo ou o formato que faltou (um exemplo curto ajuda); mova detalhes longos para conhecimento/; use script quando a operação for determinística.
+- [não acionou] / [não devia acionar]: ajuste a description (o que faz + quando usar + quando não usar).
+- Não acrescente texto que não resolve nenhuma falha. Mantenha o name "{{name}}" e não escreva evals/.
 
 Responda SOMENTE com JSON: {"files": {"SKILL.md": "conteúdo", ...}} com TODOS os arquivos.""",
         ),
@@ -98,17 +104,19 @@ Responda SOMENTE com JSON: {"files": {"SKILL.md": "conteúdo", ...}} com TODOS o
             id = "skill_creator.cases",
             group = G,
             title = "Criar os casos de teste",
-            description = "Avaliação: {{positive}} prompts realistas com critérios verificáveis + {{negative}} casos que não devem acionar a skill.",
-            default = """Crie casos de teste para avaliar a skill abaixo.
-name: {{name}}
-description: {{description}}
+            description = "Evals primeiro: {{positive}} prompts realistas com expectations verificáveis + {{negative}} casos que não devem acionar, escritos antes da skill.",
+            default = """Escreva os evals ANTES da skill (processo da Anthropic: evals primeiro, depois a skill mínima que os resolve).
+Skill planejada: {{name}}
+description planejada: {{description}}
 Pedido original do usuário: {{request}}
+Plano:
+{{plan}}
 
-Crie {{positive}} casos POSITIVOS: pedidos realistas e variados (como um usuário escreveria, com detalhes concretos) que devem usar a skill, cada um com 2 a 4 critérios objetivos e verificáveis só pela resposta (ex.: "lista exatamente 5 títulos", "inclui a seção Riscos").
-Crie {{negative}} casos NEGATIVOS: pedidos parecidos no tema, mas que NÃO devem acionar a skill.
+Crie {{positive}} casos POSITIVOS: pedidos realistas e variados (como um usuário escreveria, com detalhes concretos) que devem usar a skill. Cada um com expected_output (1 frase) e 2 a 4 expectations objetivas e verificáveis só pela resposta (ex.: "lista exatamente 5 títulos", "inclui a seção Riscos").
+Crie {{negative}} casos NEGATIVOS: pedidos parecidos no tema (quase acionam), mas que NÃO devem acionar a skill.
 
 Responda SOMENTE com JSON:
-{"cases": [{"prompt": "...", "criteria": ["..."], "should_trigger": true}, {"prompt": "...", "criteria": [], "should_trigger": false}]}""",
+{"evals": [{"prompt": "...", "expected_output": "...", "expectations": ["..."], "should_trigger": true}, {"prompt": "...", "expected_output": "", "expectations": [], "should_trigger": false}]}""",
         ),
         PromptDef(
             id = "skill_creator.run",
@@ -147,6 +155,7 @@ Responda SOMENTE com JSON: {"use": true ou false, "motivo": "..."}""",
             default = """Você é um avaliador rigoroso e objetivo. Julgue se a resposta cumpre TODOS os critérios.
 
 Pedido: {{prompt}}
+Saída esperada (referência): {{expected}}
 
 Critérios (todos obrigatórios):
 {{criteria}}
@@ -158,6 +167,85 @@ Resposta avaliada:
 
 Rubrica: pass=true só se cada critério for claramente atendido pela resposta; na dúvida, false. Não avalie estilo além dos critérios.
 Responda SOMENTE com JSON: {"pass": true ou false, "motivo": "frase curta citando o critério que falhou ou confirmando todos"}""",
+        ),
+        PromptDef(
+            id = "skill_creator.baseline_run",
+            group = G,
+            title = "Linha de base (sem a skill)",
+            description = "System da chamada isolada que mede o mesmo caso SEM a skill, para comparar com skill x sem skill.",
+            default = """{{agent}}
+
+# Contexto de avaliação
+Não há ferramentas nem skills carregadas nesta conversa. Responda direto com o resultado final que entregaria ao usuário.""",
+        ),
+        PromptDef(
+            id = "skill_creator.description",
+            group = G,
+            title = "Otimizar a description (acionamento)",
+            description = "Quando só o acionamento falhou: reescreve a description com os casos que devem e não devem acionar. Saída JSON.",
+            default = """Otimize a description da skill "{{name}}" para acionamento. O agente decide usar a skill SÓ por name + description.
+description atual: {{description}}
+
+Falhas de acionamento:
+{{failures}}
+
+Pedidos que DEVEM acionar:
+{{should}}
+
+Pedidos que NÃO devem acionar:
+{{should_not}}
+
+Escreva em terceira pessoa: o que faz + "Use quando …" com os termos que o usuário diria + quando não usar, se ajudar a separar dos casos negativos. Até 1024 caracteres, sem tags XML, uma linha.
+Responda SOMENTE com JSON: {"description": "..."}""",
+        ),
+        PromptDef(
+            id = "skill_creator.edit",
+            group = G,
+            title = "Editar uma skill existente",
+            description = "Modo edição: aplica mudanças mínimas e focadas pedidas pelo usuário (flag retry com as falhas dos evals). Saída JSON.",
+            default = """Você é o skill-creator do Fluwy em modo EDIÇÃO da skill "{{name}}".
+Pedido de mudança do usuário: {{request}}
+
+Arquivos atuais (JSON):
+{{files}}
+{{#retry}}
+
+A versão editada falhou nestes evals (contexto separado). Corrija a causa sem desfazer o pedido:
+{{failures}}
+{{/retry}}
+
+Regras:
+- Mudanças MÍNIMAS e focadas no pedido; não reescreva o que não precisa mudar. Mantenha name "{{name}}" e o padrão: SKILL.md conciso, detalhes em conhecimento/, operações determinísticas em scripts/.
+- Se o pedido mudar quando a skill deve ser usada, ajuste a description (terceira pessoa, o que faz + quando usar).
+- Não escreva evals/.
+
+Responda SOMENTE com JSON: {"files": {"caminho": "conteúdo COMPLETO de cada arquivo alterado ou novo"}, "deleted": ["caminho de arquivo a apagar"], "summary": "resumo curto em pt-BR do que mudou"}""",
+        ),
+        PromptDef(
+            id = "skill_creator.edit_cases",
+            group = G,
+            title = "Casos novos de uma edição",
+            description = "Modo edição: casos que verificam o pedido de mudança, somados aos evals salvos da skill. Saída JSON.",
+            default = """A skill "{{name}}" vai ser editada.
+description atual: {{description}}
+Pedido de mudança: {{request}}
+Evals que já existem:
+{{existing}}
+
+Crie {{positive}} casos POSITIVOS novos que só passam se a mudança pedida for aplicada (expectations objetivas e verificáveis pela resposta) e {{negative}} caso(s) que NÃO devem acionar a skill. Não repita os existentes.
+
+Responda SOMENTE com JSON:
+{"evals": [{"prompt": "...", "expected_output": "...", "expectations": ["..."], "should_trigger": true}, {"prompt": "...", "expectations": [], "should_trigger": false}]}""",
+        ),
+        PromptDef(
+            id = "skill_creator.with_answers",
+            group = G,
+            title = "Pedido completado com as respostas",
+            description = "Junta o pedido original às respostas do card de perguntas da captura de intenção.",
+            default = """{{request}}
+
+Respostas do usuário às perguntas essenciais:
+{{answers}}""",
         ),
         PromptDef(
             id = "skill_creator.started",

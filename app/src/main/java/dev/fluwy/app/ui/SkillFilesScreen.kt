@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import dev.fluwy.app.FluwyApp
 import dev.fluwy.app.skills.SkillFiles
+import dev.fluwy.app.skills.creator.SkillEditRunner
 import dev.fluwy.app.ui.theme.Fluwy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -51,6 +52,9 @@ fun SkillFilesScreen(nav: NavController, name: String) {
 
     Scaffold(containerColor = c.bg, topBar = {
         FluwyTopBar(name, { nav.popBackStack() }) {
+            IconButton({ SkillEditRunner.openChat(name)?.let { nav.navigate("chat/${android.net.Uri.encode(it)}") } }) {
+                Icon(Icons.Rounded.AutoAwesome, "Editar com IA", tint = c.ink2)
+            }
             IconButton({ export.launch("$name.zip") }) { Icon(Icons.Rounded.IosShare, "Exportar .zip", tint = c.ink2) }
         }
     }) { pad ->

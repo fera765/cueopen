@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material3.*
@@ -92,6 +93,10 @@ fun SkillsScreen(nav: NavController) {
                         }
                         Switch(s.enabled && s.valid, { repo.setEnabled(s.name, it) }, enabled = s.valid,
                             colors = SwitchDefaults.colors(checkedTrackColor = c.ink, checkedThumbColor = c.bg))
+                        IconButton(onClick = { nav.navigate("skill/${s.name}") }) { Icon(Icons.Rounded.Code, "Editar código", tint = c.ink2) }
+                        IconButton(onClick = { dev.fluwy.app.skills.creator.SkillEditRunner.openChat(s.name)?.let { nav.navigate("chat/${android.net.Uri.encode(it)}") } }) {
+                            Icon(Icons.Rounded.AutoAwesome, "Editar com IA", tint = c.ink2)
+                        }
                         IconButton(onClick = { confirmDelete = s.name }) { Icon(Icons.Rounded.DeleteOutline, "Apagar skill", tint = c.err) }
                     }
                 }

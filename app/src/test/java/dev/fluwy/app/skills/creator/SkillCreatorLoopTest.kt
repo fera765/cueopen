@@ -1,6 +1,7 @@
 package dev.fluwy.app.skills.creator
 
 import dev.fluwy.app.skills.SkillRepository
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -9,35 +10,52 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.util.Collections
+import java.util.concurrent.atomic.AtomicInteger
 
 class SkillCreatorLoopTest {
     @get:Rule val tmp = TemporaryFolder()
 
-    /** Modelo fake roteado pelo texto do prompt. [goodFrom]: versão da skill que passa no avaliador (null = nunca). */
-    private class Fake(val goodFrom: Int?, val triggerOnNegative: Boolean = false) : CreatorModel {
-        val calls = mutableListOf<String>()
+    /**
+     * Modelo fake roteado pelo texto do prompt. [goodFrom]: versão da skill que passa no avaliador (null = nunca).
+     * [triggerOnNegative]: aciona nos negativos enquanto a description não tiver "NAO-TRADUZ".
+     */
+    private class Fake(val goodFrom: Int?, val triggerOnNegative: Boolean = false, val questions: Boolean = false, val delayMs: Long = 0) : CreatorModel {
+        val calls: MutableList<String> = Collections.synchronizedList(mutableListOf())
         var version = 0
+        val inFlight = AtomicInteger(0)
+        val maxInFlight = AtomicInteger(0)
+        val executions = AtomicInteger(0)
+        val baselineRuns = AtomicInteger(0)
         override suspend fun complete(system: String?, user: String, maxTokens: Int, json: Boolean): CreatorReply {
-            calls += user.take(40)
-            val text = when {
-                system != null -> if (goodFrom != null && Regex("VERSAO-(\\d+)").find(system)!!.groupValues[1].toInt() >= goodFrom) "OK-RESP" else "resposta ruim"
-                "Planeje a skill" in user -> """Claro! ```json
-{"name": "Roteiro Curto", "description": "Gera roteiros curtos. Use quando pedirem roteiro de Reels.", "use_cases": ["reels"], "triggers": ["roteiro"],}
+            calls += user
+            maxInFlight.accumulateAndGet(inFlight.incrementAndGet(), ::maxOf)
+            try {
+                if (delayMs > 0) delay(delayMs)
+                return CreatorReply(answer(system, user), 100)
+            } finally { inFlight.decrementAndGet() }
+        }
+
+        private fun answer(system: String?, user: String): String = when {
+            system != null && "Não há ferramentas nem skills carregadas" in system -> { baselineRuns.incrementAndGet(); "resposta sem skill" }
+            system != null -> { executions.incrementAndGet(); if (goodFrom != null && Regex("VERSAO-(\\d+)").find(system)!!.groupValues[1].toInt() >= goodFrom) "OK-RESP" else "resposta ruim" }
+            "capturar a intenção" in user -> """Claro! ```json
+{"name": "Roteiro Curto", "description": "Gera roteiros curtos. Use quando pedirem roteiro de Reels.", "use_cases": ["reels"], "triggers": ["roteiro"],
+ "questions": [${if (questions) "\"Qual a duração do vídeo?\"" else ""}],}
 ```"""
-                "Escreva a skill completa" in user -> files(++version)
-                "Revise a skill" in user -> files(++version)
-                "Crie casos de teste" in user -> buildString {
-                    append("{\"cases\": [")
-                    append((1..10).joinToString(",") { """{"prompt": "roteiro $it", "criteria": ["tem gancho"], "should_trigger": true}""" })
-                    append(",")
-                    append((1..3).joinToString(",") { """{"prompt": "NEG traduza $it", "criteria": [], "should_trigger": "false"}""" })
-                    append("]}")
-                }
-                "Você chamaria skill_load" in user -> """{"use": ${if ("NEG" in user) triggerOnNegative else true}}"""
-                "avaliador rigoroso" in user -> if ("OK-RESP" in user) "```json\n{\"pass\": \"sim\", \"motivo\": \"ok\"}\n```" else "Veredito: {\"pass\": false, \"motivo\": \"sem gancho\"}"
-                else -> error("prompt inesperado: ${user.take(80)}")
+            "Escreva os evals ANTES" in user -> buildString {
+                append("{\"evals\": [")
+                append((1..10).joinToString(",") { """{"prompt": "roteiro $it", "expected_output": "roteiro", "expectations": ["tem gancho"], "should_trigger": true}""" })
+                append(",")
+                append((1..3).joinToString(",") { """{"prompt": "NEG traduza $it", "expectations": [], "should_trigger": "false"}""" })
+                append("]}")
             }
-            return CreatorReply(text, 100)
+            "Escreva a skill MÍNIMA" in user -> files(++version)
+            "Itere a partir das falhas" in user -> files(++version)
+            "Otimize a description" in user -> """{"description": "Gera roteiros curtos de Reels. Use quando pedirem roteiro. NAO-TRADUZ."}"""
+            "Você chamaria skill_load" in user -> """{"use": ${if ("NEG" in user) triggerOnNegative && "NAO-TRADUZ" !in user else true}}"""
+            "avaliador rigoroso" in user -> if ("OK-RESP" in user) "```json\n{\"pass\": \"sim\", \"motivo\": \"ok\"}\n```" else "Veredito: {\"pass\": false, \"motivo\": \"sem gancho\"}"
+            else -> error("prompt inesperado: ${user.take(80)}")
         }
 
         fun files(v: Int) = CreatorJson.encodeFiles(mapOf(
@@ -46,20 +64,39 @@ class SkillCreatorLoopTest {
         )).let { "{\"files\": $it}" }
     }
 
-    private fun repo() = SkillRepository(tmp.newFolder("skills"), tmp.root.resolve("state.json"))
+    private fun repo() = SkillRepository(tmp.newFolder(), tmp.newFile())
 
-    @Test fun `passa na segunda rodada e instala ativa`() = runBlocking {
+    @Test fun `evals primeiro, linha de base e instala com evals salvos`() = runBlocking {
         val r = repo()
         val scores = mutableListOf<String>()
-        val out = SkillCreatorLoop(Fake(goodFrom = 2), r, tmp.root.resolve("draft"), "SYSTEM DO AGENTE") { p ->
+        var baseline: RoundScore? = null
+        val fake = Fake(goodFrom = 2)
+        val out = SkillCreatorLoop(fake, r, tmp.root.resolve("draft"), "SYSTEM DO AGENTE") { p ->
             if (p is CreatorProgress.Scored) scores += p.score.label
+            if (p is CreatorProgress.Baseline) baseline = p.score
         }.run("roteiros de reels")
         out as CreatorOutcome.Installed
         assertEquals("roteiro-curto", out.name)
         assertEquals(listOf("0/10 · não acionar 3/3", "10/10 · não acionar 3/3"), scores)
-        assertTrue(r.find("roteiro-curto")!!.enabled)
-        assertTrue(r.find("roteiro-curto")!!.dir.resolve("conhecimento/ganchos.md").isFile)
+        // Evals escritos antes da skill; linha de base sem skill antes de gerar.
+        val casesAt = fake.calls.indexOfFirst { "Escreva os evals ANTES" in it }
+        val genAt = fake.calls.indexOfFirst { "Escreva a skill MÍNIMA" in it }
+        assertTrue(casesAt in 0 until genAt)
+        assertEquals(10, fake.baselineRuns.get())
+        assertEquals(0, baseline!!.passed)
+        assertEquals("linha de base 0/10 → 10/10", out.rounds.last().comparison)
+        val sk = r.find("roteiro-curto")!!
+        assertTrue(sk.enabled)
+        assertTrue(sk.dir.resolve("conhecimento/ganchos.md").isFile)
+        assertEquals(13, SkillEvals.decode(sk.dir.resolve(SkillEvals.PATH).readText()).size)
         assertTrue(tmp.root.resolve("draft/SKILL.md").readText().contains("VERSAO-2"))
+    }
+
+    @Test fun `para cedo quando passa tudo na primeira rodada`() = runBlocking {
+        val fake = Fake(goodFrom = 1)
+        val out = SkillCreatorLoop(fake, repo(), tmp.root.resolve("d"), "S").run("a") as CreatorOutcome.Installed
+        assertEquals(1, out.rounds.size)
+        assertTrue(fake.calls.none { "Itere" in it || "Otimize" in it })
     }
 
     @Test fun `nao passa no limite e vira rascunho desativado`() = runBlocking {
@@ -79,20 +116,48 @@ class SkillCreatorLoopTest {
         assertTrue(r.find("roteiro-curto-2")!!.skillMd.readText().contains("name: roteiro-curto-2"))
     }
 
-    @Test fun `acionar em caso negativo reprova a rodada`() = runBlocking {
-        val r = repo()
-        val out = SkillCreatorLoop(Fake(goodFrom = 1, triggerOnNegative = true), r, tmp.root.resolve("d"), "S", maxRounds = 2).run("a")
-        out as CreatorOutcome.Draft
-        val last = out.rounds.last()
-        assertEquals(10, last.passed)
-        assertEquals(0, last.triggerPassed)
-        assertTrue(out.failures.all { !it.case.shouldTrigger })
+    @Test fun `falha so de acionamento otimiza a description e reaproveita execucoes`() = runBlocking {
+        val fake = Fake(goodFrom = 1, triggerOnNegative = true)
+        val out = SkillCreatorLoop(fake, repo(), tmp.root.resolve("d"), "S").run("a")
+        out as CreatorOutcome.Installed
+        assertEquals(2, out.rounds.size)
+        assertEquals(0, out.rounds[0].triggerPassed)
+        assertTrue(fake.calls.any { "Otimize a description" in it })
+        assertTrue(fake.calls.none { "Itere" in it })
+        // A description mudou, o corpo não: as 10 execuções da rodada 1 são reaproveitadas.
+        assertEquals(10, fake.executions.get())
+        assertEquals(10, out.rounds[1].reusedCount)
+    }
+
+    @Test fun `pergunta o essencial antes de gerar`() = runBlocking {
+        val fake = Fake(goodFrom = 1, questions = true)
+        val out = SkillCreatorLoop(fake, repo(), tmp.root.resolve("d"), "S").run("roteiro", allowQuestions = true)
+        assertEquals(listOf("Qual a duração do vídeo?"), (out as CreatorOutcome.NeedsInfo).questions)
+        assertTrue(fake.calls.none { "evals ANTES" in it || "MÍNIMA" in it })
+        // Sem permissão para perguntar, segue direto.
+        assertTrue(SkillCreatorLoop(Fake(goodFrom = 1, questions = true), repo(), tmp.root.resolve("d2"), "S").run("roteiro") is CreatorOutcome.Installed)
+    }
+
+    @Test fun `casos rodam em paralelo com limite de concorrencia`() = runBlocking {
+        val fake = Fake(goodFrom = 1, delayMs = 20)
+        SkillCreatorLoop(fake, repo(), tmp.root.resolve("d"), "S", concurrency = 3).run("a") as CreatorOutcome.Installed
+        assertTrue("máx ${fake.maxInFlight.get()}", fake.maxInFlight.get() in 2..3)
     }
 
     @Test fun `orcamento esgotado para cedo`() = runBlocking {
         val out = SkillCreatorLoop(Fake(goodFrom = null), repo(), tmp.root.resolve("d"), "S", tokenBudget = 500).run("a")
-        assertTrue(out is CreatorOutcome.Draft)
-        assertEquals(1, out.rounds.size)
+        assertTrue(out is CreatorOutcome.Draft || out is CreatorOutcome.Failed)
+        assertTrue(out.rounds.size <= 1)
+    }
+
+    @Test fun `evals json ida e volta e troca de description`() {
+        val cases = listOf(TestCase("p1", listOf("c1"), true, "saida"), TestCase("n1", emptyList(), false))
+        assertEquals(cases, SkillEvals.decode(SkillEvals.encode("x", cases)))
+        val md = "---\nname: x\ndescription: >\n  linha 1\n  linha 2\n---\n\ncorpo"
+        val out = SkillGenerator.replaceDescription(md, "Nova desc. Use quando X.")
+        assertEquals("Nova desc. Use quando X.", dev.fluwy.app.skills.SkillFrontmatter.parse(out).description)
+        assertTrue(out.endsWith("corpo"))
+        assertTrue(SkillGenerator.safePath(SkillEvals.PATH))
     }
 
     @Test fun `parsing tolerante do avaliador`() {

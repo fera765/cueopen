@@ -358,8 +358,17 @@ internal suspend fun AgentRunner.runTool(
         "skill_create" -> {
             val req = s("description").trim()
             if (req.isBlank()) return ToolResult("ERRO: informe description.")
-            val ok = dev.fluwy.app.skills.creator.SkillCreatorRunner.start(sessionId, req)
+            val ok = dev.fluwy.app.skills.creator.SkillCreatorRunner.start(sessionId, req, allowQuestions = !autoSectionSession(sessionId))
             return ToolResult(dev.fluwy.app.prompts.Prompts.render(if (ok) "skill_creator.started" else "skill_creator.busy"))
+        }
+        "skill_edit" -> {
+            val skills = dev.fluwy.app.FluwyApp.instance.skills
+            val sk = skills.find(s("name")) ?: return ToolResult(dev.fluwy.app.prompts.Prompts.render("skill_editor.not_found",
+                mapOf("name" to s("name").take(80), "available" to skills.skills.value.joinToString(", ") { it.name }.take(1_500))))
+            val req = s("request").trim()
+            if (req.isBlank()) return ToolResult("ERRO: informe request.")
+            val ok = dev.fluwy.app.skills.creator.SkillEditRunner.start(sessionId, sk.name, req)
+            return ToolResult(dev.fluwy.app.prompts.Prompts.render(if (ok) "skill_editor.started" else "skill_creator.busy", mapOf("name" to sk.name)))
         }
         "ask_user" -> {
             if (autoSectionSession(sessionId)) return ToolResult("MODO AUTÔNOMO: o usuário não vai responder. Decida você mesmo a melhor opção com os dados que tem, registre a escolha em 1 frase e continue o trabalho agora.")

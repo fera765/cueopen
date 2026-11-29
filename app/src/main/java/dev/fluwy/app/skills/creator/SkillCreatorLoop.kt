@@ -1,5 +1,6 @@
 package dev.fluwy.app.skills.creator
 
+import dev.fluwy.app.skills.SkillFrontmatter
 import dev.fluwy.app.skills.SkillRepository
 import java.io.File
 
@@ -7,15 +8,18 @@ import java.io.File
 sealed class CreatorProgress {
     object Planning : CreatorProgress()
     data class Planned(val name: String, val useCases: List<String>) : CreatorProgress()
-    data class Generated(val round: Int, val files: List<String>) : CreatorProgress()
     data class CasesReady(val positive: Int, val negative: Int) : CreatorProgress()
+    data class Baseline(val score: RoundScore) : CreatorProgress()
+    data class Generated(val round: Int, val files: List<String>) : CreatorProgress()
     data class Evaluating(val round: Int, val done: Int, val total: Int) : CreatorProgress()
     data class Scored(val score: RoundScore) : CreatorProgress()
-    data class Revising(val round: Int) : CreatorProgress()
+    data class Revising(val round: Int, val descriptionOnly: Boolean) : CreatorProgress()
 }
 
 sealed class CreatorOutcome {
     abstract val rounds: List<RoundScore>
+    /** Falta informação essencial: perguntar ao usuário (ask_question) antes de gerar. */
+    data class NeedsInfo(val questions: List<String>) : CreatorOutcome() { override val rounds = emptyList<RoundScore>() }
     /** Passou em todos os casos e foi instalada (ativa). */
     data class Installed(val name: String, override val rounds: List<RoundScore>) : CreatorOutcome()
     /** Não passou no limite: salva como rascunho desativado. */
@@ -24,8 +28,10 @@ sealed class CreatorOutcome {
 }
 
 /**
- * Orquestra planejar → gerar → avaliar (contexto separado) → revisar, até passar em tudo, [maxRounds] ou o orçamento de
- * tokens. Sem Android: testável com um [CreatorModel] fake.
+ * Processo do skill-creator da Anthropic, sem Android (testável com [CreatorModel] fake):
+ * capturar a intenção (perguntas só se faltar o essencial) → evals primeiro (devem/não devem acionar) → linha de base
+ * SEM a skill → skill mínima que resolve os evals → avaliar em contexto separado → iterar pelas falhas (corpo ou só a
+ * description) → instalar com `evals/evals.json`. Para cedo ao passar em tudo; respeita [maxRounds] e o orçamento.
  */
 class SkillCreatorLoop(
     private val model: CreatorModel,
@@ -34,62 +40,89 @@ class SkillCreatorLoop(
     private val agentSystem: String,
     private val maxRounds: Int = 5,
     tokenBudget: Long = 600_000,
+    private val concurrency: Int = SkillEvaluator.CONCURRENCY,
     private val onProgress: (CreatorProgress) -> Unit = {},
 ) {
     private val meter = TokenMeter(tokenBudget)
     val tokensUsed get() = meter.used
 
-    /** [seed] = rascunho salvo numa pausa: retoma a partir dele (sem planejar/gerar de novo) quando é válido. */
-    suspend fun run(request: String, seed: Map<String, String>? = null): CreatorOutcome {
+    /**
+     * [seed] = rascunho salvo numa pausa (retoma sem planejar/gerar; os evals vêm de `evals/evals.json`).
+     * [allowQuestions] = pode parar com [CreatorOutcome.NeedsInfo] antes de gerar.
+     */
+    suspend fun run(request: String, seed: Map<String, String>? = null, allowQuestions: Boolean = false): CreatorOutcome {
         val others = repo.enabled().map { "${it.name}: ${it.description.take(160)}" }
         val gen = SkillGenerator(model, meter)
-        val seedName = seed?.get("SKILL.md")?.let { dev.fluwy.app.skills.SkillFrontmatter.parse(it).name }?.takeIf { n -> SkillGenerator.validate(seed, n).isEmpty() }
-        val plan: SkillPlan
+        val eval = SkillEvaluator(model, meter, agentSystem, others, concurrency)
+        val seedName = seed?.get("SKILL.md")?.let { SkillFrontmatter.parse(it).name }?.takeIf { n -> SkillGenerator.validate(seed, n).isEmpty() }
         var files: Map<String, String>
+        val name: String
+        var cases: List<TestCase>
+        var baseline: RoundScore? = null
         if (seed != null && seedName != null) {
-            plan = SkillPlan(seedName, "", emptyList(), emptyList(), "")
+            name = seedName
             files = seed
+            cases = SkillEvals.decode(seed[SkillEvals.PATH])
+            if (cases.none { it.shouldTrigger }) {
+                val fm = SkillFrontmatter.parse(seed.getValue("SKILL.md"))
+                cases = eval.cases(request, SkillPlan(name, fm.description, emptyList(), emptyList(), fm.body.take(3_000)))
+            }
         } else {
             onProgress(CreatorProgress.Planning)
-            plan = SkillPlanner(model, meter).plan(request, repo.skills.value.map { it.name })
+            val plan = SkillPlanner(model, meter).plan(request, repo.skills.value.map { it.name }, allowQuestions)
+            if (plan.questions.isNotEmpty()) return CreatorOutcome.NeedsInfo(plan.questions)
             onProgress(CreatorProgress.Planned(plan.name, plan.useCases))
-            files = gen.generate(request, plan)
+            name = plan.name
+            // Evals primeiro: os casos existem antes da skill.
+            cases = eval.cases(request, plan)
+            if (cases.none { it.shouldTrigger }) return CreatorOutcome.Failed("Não consegui criar casos de teste válidos.")
+            onProgress(CreatorProgress.CasesReady(cases.count { it.shouldTrigger }, cases.count { !it.shouldTrigger }))
+            baseline = eval.evaluate(0, null, cases) { _, _ -> }.also { onProgress(CreatorProgress.Baseline(it)) }
+            files = gen.generate(request, plan, cases)
         }
-        val invalid = SkillGenerator.validate(files, plan.name)
+        files = withEvals(files, name, cases)
+        val invalid = SkillGenerator.validate(files, name)
         if (invalid.isNotEmpty()) return CreatorOutcome.Failed("A skill gerada não passou na validação: " + invalid.joinToString("; "))
         SkillGenerator.writeDraft(draftDir, files)
         onProgress(CreatorProgress.Generated(1, files.keys.sorted()))
-
-        val eval = SkillEvaluator(model, meter, agentSystem, others)
-        val cases = eval.cases(request, files)
-        if (cases.count { it.shouldTrigger } == 0) return saveDraft(files, emptyList(), emptyList(), "Não consegui criar casos de teste válidos.")
-        onProgress(CreatorProgress.CasesReady(cases.count { it.shouldTrigger }, cases.count { !it.shouldTrigger }))
+        if (cases.none { it.shouldTrigger }) return saveDraft(files, emptyList(), emptyList(), "Não consegui criar casos de teste válidos.")
 
         val rounds = mutableListOf<RoundScore>()
         for (round in 1..maxRounds) {
-            val score = eval.evaluate(round, files, cases) { d, t -> onProgress(CreatorProgress.Evaluating(round, d, t)) }
+            val score = eval.evaluate(round, files, cases) { d, t -> onProgress(CreatorProgress.Evaluating(round, d, t)) }.copy(baseline = baseline)
             rounds += score
             onProgress(CreatorProgress.Scored(score))
             if (score.allPassed) {
-                val name = repo.installGenerated(files, enabled = true) ?: return CreatorOutcome.Failed("Não consegui gravar a skill na biblioteca.", rounds)
-                return CreatorOutcome.Installed(name, rounds)
+                val installed = repo.installGenerated(files, enabled = true) ?: return CreatorOutcome.Failed("Não consegui gravar a skill na biblioteca.", rounds)
+                return CreatorOutcome.Installed(installed, rounds)
             }
             if (round == maxRounds) break
             if (meter.exhausted) return saveDraft(files, rounds, score.results.filter { !it.pass }, "Orçamento de tokens esgotado.")
-            onProgress(CreatorProgress.Revising(round + 1))
-            files = gen.revise(request, plan.name, files, score.label, failureText(score))
+            files = withEvals(improve(gen, request, name, files, score, cases, round), name, cases)
             SkillGenerator.writeDraft(draftDir, files)
             onProgress(CreatorProgress.Generated(round + 1, files.keys.sorted()))
         }
         return saveDraft(files, rounds, rounds.last().results.filter { !it.pass }, "Limite de $maxRounds rodadas sem passar em todos os casos.")
     }
 
+    /** Só falhas de acionamento → otimiza a description; senão revisa o corpo a partir das falhas observadas. */
+    private suspend fun improve(gen: SkillGenerator, request: String, name: String, files: Map<String, String>, score: RoundScore, cases: List<TestCase>, round: Int): Map<String, String> {
+        val fails = score.results.filter { !it.pass }
+        val descOnly = fails.isNotEmpty() && fails.all { it.triggerFailure }
+        onProgress(CreatorProgress.Revising(round + 1, descOnly))
+        return if (descOnly) gen.optimizeDescription(name, files, failureText(score), cases)
+        else gen.revise(request, name, SkillEvals.skillOnly(files), score.label, failureText(score))
+    }
+
     private fun saveDraft(files: Map<String, String>, rounds: List<RoundScore>, failures: List<CaseResult>, reason: String): CreatorOutcome =
         CreatorOutcome.Draft(repo.installGenerated(files, enabled = false), rounds, failures, reason)
 
     companion object {
+        fun withEvals(files: Map<String, String>, name: String, cases: List<TestCase>): Map<String, String> =
+            if (cases.isEmpty()) files else SkillEvals.skillOnly(files) + (SkillEvals.PATH to SkillEvals.encode(name, cases))
+
         fun failureText(score: RoundScore): String = score.results.filter { !it.pass }.joinToString("\n\n") { r ->
-            (if (r.case.shouldTrigger) "[execução] " else "[não devia acionar] ") + r.case.prompt.take(400) +
+            (if (r.case.shouldTrigger) (if (r.triggerFailure) "[não acionou] " else "[execução] ") else "[não devia acionar] ") + r.case.prompt.take(400) +
                 (if (r.case.criteria.isEmpty()) "" else "\nCritérios: " + r.case.criteria.joinToString("; ")) + "\nMotivo: " + r.reason.take(300)
         }
     }

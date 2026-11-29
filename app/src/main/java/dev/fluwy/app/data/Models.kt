@@ -346,6 +346,8 @@ data class Session(
     val squadParentId: String? = null,
     /** Este chat já usou o exército de agentes neste projeto (pasta no sandbox): toda edição seguinte passa pelo time. */
     val squadProject: String? = null,
+    /** Chat de "Editar com IA" de uma skill: cada mensagem vira um pedido ao skill-creator em modo edição. */
+    val skillEditName: String? = null,
 )
 
 /** Memória de longo prazo (global ou de um Agent), recuperada por relevância — não toda de uma vez. */

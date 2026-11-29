@@ -25,7 +25,7 @@ fun SkillCreatorDialog(initial: String = "", onDismiss: () -> Unit, onCreate: (S
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Criar skill com IA") },
         text = {
             Column {
-                Text("O skill-creator planeja a skill, gera SKILL.md, conhecimento e scripts, testa com 10 casos em contexto separado e só instala se passar em todos.",
+                Text("O skill-creator segue o processo da Anthropic: entende o pedido (pergunta só o essencial), escreve os testes primeiro, gera a skill mínima, compara com e sem a skill em contexto separado e só instala se passar em todos.",
                     fontSize = 13.sp, color = Fluwy.c.ink2)
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(text, { text = it }, placeholder = { Text("O que a skill deve fazer e quando usar") }, minLines = 3, modifier = Modifier.fillMaxWidth())

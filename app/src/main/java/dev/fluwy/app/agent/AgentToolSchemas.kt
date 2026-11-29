@@ -420,9 +420,14 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
             put("color", str("Cor: nome (azul, verde, laranja, roxo, rosa, amarelo, ciano, vermelho, cinza) ou hex #RRGGBB"))
         }, emptyList()))
     add(tool("skill_create",
-        "Abre o skill-creator: planeja, gera, testa em contexto separado (10 casos + casos de não acionamento) e instala uma skill nova; o progresso aparece no chat. " +
+        "Abre o skill-creator (processo da Anthropic): captura a intenção (pergunta ao usuário só o essencial), escreve os evals primeiro, gera a skill mínima, compara com/sem skill em contexto separado e instala só se passar; o progresso aparece no chat. " +
             "Use quando o usuário pedir uma skill nova (\"@skill-creator …\") ou quando uma tarefa/seção precisar de uma skill que não existe, depois de confirmar com o usuário. Não use para skills que já estão na lista.",
         buildJsonObject { put("description", str("O que a skill deve fazer e quando usar, com detalhes do pedido do usuário")) }, listOf("description")))
+    add(tool("skill_edit", dev.fluwy.app.prompts.Prompts.render("skill_editor.tool"),
+        buildJsonObject {
+            put("name", str("Nome exato da skill instalada (ex.: escritor-de-newsletter)"))
+            put("request", str("O que mudar na skill, com os detalhes do pedido do usuário"))
+        }, listOf("name", "request")))
     if (builder) add(tool("connector_spec", "Devolve a especificação YAML completa do UI Connector SDK (campos, tipos, limites e guardrails), sem presets. Chame antes de escrever uma definição.", buildJsonObject {}))
     if (builder) add(tool("connector_validate", "Valida o parsing e a estrutura de uma definição YAML de UI Connector. Não executa o conector nem os guardrails estáticos do dry-run. Devolve OK ou erros acionáveis, com caminho e motivo.", buildJsonObject {
         put("yaml", str("Definição YAML completa do conector"))

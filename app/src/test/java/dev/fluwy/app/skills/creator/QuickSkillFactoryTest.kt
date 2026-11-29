@@ -17,8 +17,8 @@ class QuickSkillFactoryTest {
         override suspend fun complete(system: String?, user: String, maxTokens: Int, json: Boolean): CreatorReply {
             calls += user.take(30)
             val text = when {
-                "Planeje a skill" in user -> """{"name": "roteirista-de-vsl", "description": "Escreve roteiros de VSL. Use quando pedirem VSL.", "use_cases": ["vsl"], "triggers": ["vsl"]}"""
-                "Escreva a skill completa" in user || "recusados pela validação" in user -> CreatorJson.encodeFiles(mapOf(
+                "capturar a intenção" in user -> """{"name": "roteirista-de-vsl", "description": "Escreve roteiros de VSL. Use quando pedirem VSL.", "use_cases": ["vsl"], "triggers": ["vsl"]}"""
+                "Escreva a skill MÍNIMA" in user || "recusados pela validação" in user -> CreatorJson.encodeFiles(mapOf(
                     "SKILL.md" to "---\nname: ${if (badName) "Nome Ruim" else "roteirista-de-vsl"}\ndescription: Escreve roteiros de VSL. Use quando pedirem VSL.\n---\n\n# Passo a passo\n",
                     "conhecimento/estrutura.md" to "gancho, prova, oferta",
                     "scripts/tempo.py" to "print(1)",

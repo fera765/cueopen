@@ -311,6 +311,21 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
                         msg?.let { app.store.addItem(sessionId, ChatItem.Assistant(text = it, final = false)) }
                         return@Composer
                     }
+                    // Chat de "Editar com IA": cada mensagem é um pedido ao skill-creator em modo edição (sem o agente geral).
+                    session.skillEditName?.let { skillName ->
+                        val req = rawText.trim()
+                        if (req.isBlank()) return@Composer
+                        draft = ""
+                        app.store.addItem(sessionId, ChatItem.User(text = req))
+                        val msg = when {
+                            req.equals("continuar", true) && dev.fluwy.app.skills.creator.SkillCreatorRunner.isPaused(sessionId) ->
+                                if (dev.fluwy.app.skills.creator.SkillCreatorRunner.resume(sessionId)) null else "Não consegui retomar."
+                            !dev.fluwy.app.skills.creator.SkillEditRunner.start(sessionId, skillName, req) -> "Já há uma edição em andamento neste chat."
+                            else -> null
+                        }
+                        msg?.let { app.store.addItem(sessionId, ChatItem.Assistant(text = it, final = false)) }
+                        return@Composer
+                    }
                     // /skill Nome … vira a menção "@Nome …" que o agente já entende.
                     val text = dev.fluwy.app.agent.SlashCommands.resolveArgCommand(rawText, app.skills.enabled().map { it.name }) ?: rawText
                     val tt = text.trim()
