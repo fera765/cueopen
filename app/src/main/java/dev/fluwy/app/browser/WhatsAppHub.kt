@@ -50,6 +50,10 @@ object WhatsAppHub {
     private val pending = ArrayDeque<Pair<String, Pair<String, String>>>() // (wfId, (nodeId, payload)) aguardando o fluxo terminar
     @Volatile private var started = false
     @Volatile private var lastLoad = 0L
+    /** Último instante (epoch s) em que a fila foi lida com a página pronta; base do catch-up depois de uma queda. */
+    @Volatile private var lastAliveSec = 0L
+    @Volatile private var needCatchUp = false
+    private val dedupe = WaEventDedupe()
 
     private fun list(s: String?) = s.orEmpty().split('\n', ',', ';').map { it.trim() }.filter { it.isNotEmpty() }
 
@@ -134,6 +138,15 @@ object WhatsAppHub {
 
     private suspend fun tick(ctx: Context, c: Config) {
         retryPending()
+        // Quedas repetidas do renderer: WhatsApp estacionado (libera memória) e reidratado quando ela normaliza.
+        val now = System.currentTimeMillis()
+        val pause = MemoryAdmission.waPause
+        if (pause.paused && !pause.shouldResume(now, MemoryAdmission.memoryOk())) {
+            WebApiRunner.withPage { h, _ -> h.onMain { h.fleetStates(running = false, pinned = false).filter { it.live }.forEach { h.parkById(it.tabId) } } }
+            _status.value = "pausado para liberar memória · volta em ${pause.secondsLeft(now)} s (as mensagens não lidas serão recuperadas)"
+            needCatchUp = true
+            return
+        }
         val raw = WebApiRunner.withPage { h, helpers ->
             if (!h.currentUrl().contains("web.whatsapp.com")) "__NOPAGE__"
             else {
@@ -143,6 +156,7 @@ object WhatsAppHub {
             }
         }
         if (raw == "__NOPAGE__" || raw == "__NOTREADY__" || raw.startsWith("ERROR")) {
+            needCatchUp = true
             _status.value = if (raw == "__NOTREADY__") "aguardando o WhatsApp Web ficar pronto" else "abrindo o WhatsApp Web…"
             // Carrega a página (e o WA-JS) pela API de status, no máximo 1 vez por minuto.
             if (System.currentTimeMillis() - lastLoad > 60_000) {
@@ -152,9 +166,22 @@ object WhatsAppHub {
             }
             return
         }
+        needCatchUp = needCatchUp || (lastAliveSec > 0 && now / 1000 - lastAliveSec > 30)
         _status.value = "ativo · escutando mensagens"
         val arr = runCatching { json.parseToJsonElement(raw) as JsonArray }.getOrNull() ?: return
-        for (el in arr) dispatch(ctx, c, el as? JsonObject ?: continue)
+        for (el in arr) (el as? JsonObject)?.let { if (dedupe.firstTime(s(it, "id"))) dispatch(ctx, c, it) }
+        if (needCatchUp && lastAliveSec > 0) catchUp(ctx, c, lastAliveSec - 60)
+        needCatchUp = false
+        lastAliveSec = now / 1000
+    }
+
+    /** Depois de uma queda/pausa: mensagens não lidas recebidas desde [sinceSec], sem repetir as já entregues. */
+    private suspend fun catchUp(ctx: Context, c: Config, sinceSec: Long) {
+        val raw = runCatching { WebApiRunner.withPage { h, helpers -> h.runJs("(async()=>{$helpers;return await api.waCatchUp($sinceSec)})()", 30_000) } }.getOrNull() ?: return
+        val arr = runCatching { json.parseToJsonElement(raw) as JsonArray }.getOrNull() ?: return
+        var n = 0
+        for (el in arr) (el as? JsonObject)?.let { if (dedupe.firstTime(s(it, "id"))) { n++; dispatch(ctx, c, it) } }
+        if (n > 0) runCatching { dev.fluwy.app.diag.ErrorLog.log("whatsapp", "Webhook reidratado: $n mensagem(ns) recebida(s) durante a queda foram recuperadas e entregues.") }
     }
 
     private val NOISE = setOf("e2e_notification", "gp2", "notification_template", "notification", "ciphertext", "protocol", "revoked", "call_log", "broadcast_notification", "pinned_message", "debug")

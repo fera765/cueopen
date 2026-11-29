@@ -224,6 +224,10 @@ internal fun BrowserHost.createView(ctx: Context, tab: BrowserTab): WebView {
             val url = request.url.toString()
             if (dev.fluwy.app.web.LoadBoost.shouldBlock(url, request.isForMainFrame))
                 return android.webkit.WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
+            // Web API em site pesado (Google Maps…): sem imagens/vídeo/fontes — o scraper lê o DOM e a memória cai muito.
+            if (sessionId == WebApiRunner.KEY && MemoryAdmissionPolicy.isHeavy(tab.url.ifBlank { tab.diag.target }) &&
+                LightPagePolicy.shouldBlock(url, request.requestHeaders["Accept"], request.isForMainFrame))
+                return android.webkit.WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
             if (!url.startsWith("data:")) addNet(NetEntry(netSeq.incrementAndGet(), url, request.method ?: "GET",
                 guessType(url, request.requestHeaders["Accept"], request.isForMainFrame), request.isForMainFrame, System.currentTimeMillis(),
                 requestHeaders = request.requestHeaders.toMap(), tabId = tab.id))

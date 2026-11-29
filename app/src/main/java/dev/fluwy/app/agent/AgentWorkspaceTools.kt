@@ -213,7 +213,9 @@ internal suspend fun AgentRunner.workspaceTools(inv: ToolInvocation): String? = 
                         else {
                             editFails.remove(key); noteFileSeen(sessionId, target)
                             val mode = if (result.strategy == "exact") "literal" else "whitespace"
-                            "OK: ${target.relativeTo(workspace).path}: ${result.replacements} ocorrência(s) substituída(s) ($mode)."
+                            val diff = if (mode == "whitespace") runCatching { dev.fluwy.app.files.EditDiff.brief(beforeEdit.second.orEmpty(), target.readText()) }.getOrDefault("") else ""
+                            "OK: ${target.relativeTo(workspace).path}: ${result.replacements} ocorrência(s) substituída(s) ($mode)." +
+                                (if (diff.isBlank()) "" else "\nold_text diferia do arquivo só em espaços/quebras de linha; confira o resultado:\n$diff")
                         }
                         }
                     }

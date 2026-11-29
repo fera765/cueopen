@@ -239,6 +239,27 @@ api.waWatch = () => {
   window.__fluwyWaWatch = true;
   return 'ok';
 };
+/** Catch-up depois de uma queda: mensagens não lidas recebidas desde `since` (epoch s), no mesmo formato do waWatch. */
+api.waCatchUp = async (since) => {
+  const out = [];
+  try {
+    const chats = await WPP.chat.list({ onlyWithUnreadMessage: true });
+    for (const c of (chats || []).slice(0, 30)) {
+      const id = (c.id && (c.id._serialized || String(c.id))) || '';
+      const n = Math.min(c.unreadCount || 0, 20);
+      if (!id || n <= 0) continue;
+      let msgs = [];
+      try { msgs = await WPP.chat.getMessages(id, { count: n }); } catch (x) { continue; }
+      for (const m of msgs || []) {
+        if (!m || !m.t || m.t < since) continue;
+        const e = api.waMsg(m); e.chat = id; e.is_group = id.endsWith('@g.us'); e.chat_name = c.name || c.formattedTitle || '';
+        e.has_media = !!(m.isMedia || m.mediaData || /image|video|audio|ptt|document|sticker/.test(m.type || '')); e.catch_up = true;
+        out.push(e);
+      }
+    }
+  } catch (x) {}
+  return JSON.stringify(out);
+};
 api.waDrain = () => { const q = window.__fluwyInbox || []; window.__fluwyInbox = []; return JSON.stringify(q); };
 
 /**

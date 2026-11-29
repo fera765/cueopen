@@ -936,7 +936,7 @@ class BrowserHost(internal val appCtx: Context, internal val sessionId: String =
         // não passa pela CSP. 1) código como EXPRESSÃO; 2) se não for expressão (instruções soltas), roda como está e usa
         // o valor de conclusão do próprio WebView.
         val handle = "if(r&&typeof r.then==='function'){window['$key']=null;r.then(function(v){window['$key']={v:S(v)}},function(e){window['$key']={e:String(e&&e.stack||e)}});return '__PROMISE__'}return S(r)"
-        var start = eval("(function(){var S=$ser;try{var r=(\n$code\n);$handle}catch(e){return 'ERROR: exceção no script — '+String(e&&e.message||e)}})()", tab = tab)
+        var start = eval("(function(){var S=$ser;try{var r=(\n$code\n);$handle}catch(e){return 'ERROR: exceção no script — '+String(e&&e.message||e)+'\\n__STACK__'+String(e&&e.stack||'')}})()", tab = tab)
         if (start == "null") {
             // Erro de sintaxe como expressão = são instruções: roda uma única vez, cru (valor de conclusão do WebView).
             start = eval(code, tab = tab).let { if (it == "null") syntaxError(code, tab) ?: "__UNDEF__" else it }
@@ -951,6 +951,7 @@ class BrowserHost(internal val appCtx: Context, internal val sessionId: String =
             }
             got ?: "ERROR: timeout — a Promise não terminou em ${promiseTimeoutMs / 1000}s (algo no código ficou esperando para sempre; confira awaits, fetch sem resposta e streams que não fecham)."
         }
+        if (out.startsWith("ERROR:") && (JsErrorFormat.STACK_MARK in out || "<anonymous>:" in out)) return JsErrorFormat.format(out, code)
         return when (out) {
             "__NULL__" -> "null"
             "__UNDEF__", "null", "" -> "(sem valor: o código não devolveu nada. Termine com uma expressão, ex.: JSON.stringify(resultado), ou use return dentro de uma função)"

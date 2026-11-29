@@ -28,7 +28,7 @@ object BrowserFleetPolicy {
     data class Limits(val budget: Int, val idleMs: Long, val recycleAfterMs: Long, val recycleIdleMs: Long)
 
     val NORMAL = Limits(budget = 3, idleMs = 10 * MIN, recycleAfterMs = 2 * HOUR, recycleIdleMs = 2 * MIN)
-    val LOW_MEMORY = Limits(budget = 2, idleMs = 3 * MIN, recycleAfterMs = 45 * MIN, recycleIdleMs = 1 * MIN)
+    val LOW_MEMORY = Limits(budget = 1, idleMs = 3 * MIN, recycleAfterMs = 45 * MIN, recycleIdleMs = 1 * MIN)
 
     /** Abas a estacionar agora (o histórico é salvo; a aba volta ao ser usada). */
     fun toPark(tabs: List<Tab>, now: Long, limits: Limits): List<Tab> {
