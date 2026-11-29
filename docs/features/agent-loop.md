@@ -64,6 +64,14 @@ flowchart TD
 - `CompactionProgress`: 3 compactações sem liberar espaço encerram com erro.
 - Após `actionGate` pedir confirmação, demais chamadas da mesma resposta voltam `NÃO EXECUTADO`.
 
+## Memória de exploração e progresso real na web
+
+- `agent/ExplorationLog.kt` (+ `ExplorationExtract.kt`): por sessão, registra domínios, URLs normalizadas (com contagem), achados (`endpoint`, `rede`, `estado`, `js`, `teste`, `erro`, `bloqueio`, `conclusão`) e buscas com resultados-chave. Persistido em `.fluwy/exploration.json` no workspace da sessão: sobrevive à compactação e a reinícios.
+- Entra no system prompt como `<exploration_log>` (via `untrustedBlock`, teto ~1 800 caracteres, mais recentes primeiro).
+- Gancho `explorationAfter` (`agent/AgentExploration.kt`), chamado no pós-processamento de cada ferramenta em `runRoundTools`: `browser_navigate`, `web_fetch`, `web_search`, `webapi_probe`, `webapi_test`, `browser_js/read/network` (domínio da aba ativa). Revisita de URL/consulta/domínio já explorado recebe um aviso com o que já se sabe. Achados automáticos: endpoints do probe, PASSOU/FALHOU do `webapi_test` com o motivo, erros e bloqueios.
+- `exploration_note(target, text)`: o agente anota conclusões curtas.
+- `agent/ExplorationProgress.kt` estende a detecção de loops: `REVISIT` (mesmo domínio 4× seguidas sem achado novo) e `SITE_PING_PONG` (A,B,A,B,A,B sem achado). Escalonado: aviso → aviso final → parada com `WAITING_USER` pedindo direção. Achado novo reduz o nível em 1. URL nova conta como informação nova.
+
 ## Compactação
 
 Ver [memory-and-knowledge.md](memory-and-knowledge.md). Em resumo: limpeza de resultados antigos a 60% do `contextBudget`, poda sem LLM, resumo estruturado pelo modelo rápido, circuit breaker por trechos literais.
