@@ -19,7 +19,12 @@ internal object DefaultsSkillCreator {
             description = "Pedido enviado ao planejador quando o exército ou uma seção precisa de um especialista que ainda não existe.",
             default = """Crie uma skill de especialista para o papel "{{role}}". Ela será carregada por um agente geral que vai executar tarefas como esta:
 {{task}}
-A skill precisa ser completa e reutilizável: SKILL.md com passo a passo e formato de saída; conhecimento/ com referências do domínio quando forem longas; scripts/ quando houver cálculo, conversão ou verificação repetível. A description diz o que a skill faz e quando usar, com termos que o usuário diria.""",
+A skill precisa ser completa e reutilizável, com esta estrutura OBRIGATÓRIA:
+- SKILL.md: frontmatter só com name e description (o que faz e quando usar, com termos que o usuário diria) e o passo a passo, citando os arquivos abaixo pelo caminho.
+- conhecimento/: ao menos 1 referência .md do domínio (boas práticas, checklists, padrões).
+- assets/: ao menos 1 modelo de formato de saída (ex.: assets/modelo-saida.md) que o especialista preenche ao entregar.
+{{#scripts}}- scripts/: ao menos 1 script (.py, .sh ou .js) para a parte determinística da tarefa (cálculo, conversão, verificação, build ou deploy); roda só no sandbox.
+{{/scripts}}Proibido: 'allowed-tools' ou qualquer concessão de permissão no frontmatter; senhas, tokens ou chaves reais nos arquivos (use placeholders como <SUA_CHAVE>).""",
         ),
         PromptDef(
             id = "skill_creator.plan",

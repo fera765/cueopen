@@ -87,8 +87,7 @@ class SkillRepository(val root: File, private val stateFile: File) {
      * Instala uma skill gerada pelo skill-creator. Nome repetido ganha sufixo (-2, -3…) e o frontmatter é ajustado.
      * [enabled] = false guarda como rascunho desativado. Devolve o nome final, ou null se a pasta não pôde ser gravada.
      */
-    @Synchronized
-    fun installGenerated(files: Map<String, String>, enabled: Boolean): String? {
+    @Synchronized fun installGenerated(files: Map<String, String>, enabled: Boolean): String? {
         val md = files["SKILL.md"] ?: return null
         val base = SkillFrontmatter.parse(md).name.takeIf { SkillFrontmatter.isValidName(it) } ?: return null
         val name = uniqueName(base)

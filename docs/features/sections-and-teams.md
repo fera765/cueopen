@@ -120,7 +120,7 @@ Outras ferramentas: `team_status`, `team_message`, `team_peer_message` (entre me
   O avatar do agente geral não fica em Configurações > Agente: o usuário pede no chat e o agente chama `agent_set_avatar`.
 - **Foco da seção**: todo chat da seção recebe `section.focus` (instruções globais + objetivo/regras da seção; a seção vence no que é específico).
 - **Skills novas**: `new_skills_json` (ou nomes inexistentes em `skills_json`) passam por `ensureSpecialistSkills` → `QuickSkillFactory` (reaproveita ou cria a skill completa, até 4).
-- **Exército de especialistas** (`build_team`, `specialist_skills=true` padrão): um papel = uma skill (reaproveitada ou criada, até 6); cada especialista começa
+- **Exército de especialistas** (`build_team`, `specialist_skills=true` padrão): um papel = uma skill (reaproveitada ou criada; limite configurável `armyMaxNewSkills`, padrão 12); cada especialista começa
   com a skill pré-carregada (`army.specialist` + `skills.load`) no próprio contexto.
 
 ## Contextos (`ContextRouting`)
@@ -135,3 +135,37 @@ briefing com objetivo/formato/ferramentas/limites, resultados condensados) e [Ef
 (subagentes devolvem resumo de ~1–2 mil tokens; coordenador limpo; contexto just-in-time).
 
 Limitações: a entrevista é checada pelo histórico (qualquer `ask_question` recente conta); criar skills no modo rápido não roda avaliação nem executa os scripts gerados.
+
+## Exército de skills
+
+Cada especialista do exército (`build_team`) e cada membro de seção é **uma skill própria** com estrutura completa:
+
+```
+devops/
+  SKILL.md        frontmatter name/description + instruções
+  conhecimento/   ≥1 referência
+  assets/         ≥1 modelo de formato de saída (pasta de templates já usada pelo app)
+  scripts/        obrigatória quando a tarefa é determinística (deploy, cálculo, verificação…)
+```
+
+```mermaid
+flowchart TD
+    L[Coordenador / líder] -->|build_team ou create_section| Q{{Fila de skills\nconcorrência armyConcurrency=3}}
+    Q --> M{Skill instalada cobre o papel\ne tem estrutura completa?}
+    M -->|sim| R[Reutiliza]
+    M -->|não, cota armyMaxNewSkills| C[QuickSkillFactory: plano + geração]
+    C --> V{SpecialistSkillSpec:\nconhecimento/ assets/ scripts/\nsem allowed-tools, sem segredos}
+    V -->|incompleta| C
+    V -->|ok| I[Instala com nome único]
+    R --> W
+    I --> W[Especialista em contexto próprio\nsó a sua skill em available_skills]
+    W -->|fila de agentes, armyConcurrency| P[Progresso X/N no card do coordenador]
+```
+
+- `SpecialistSkillSpec` valida a estrutura e a segurança; incompleta volta ao modelo (até 2 vezes) e, se continuar, não é instalada.
+- Reutilização: só se `SkillMatcher` achar a skill para o papel **e** ela tiver a estrutura completa; senão cria.
+- `SpecialistScope`: o especialista (`Session.specialistSkill` ou membro `skill:<nome>`) só vê a própria skill no `<available_skills>` (worker sem skill: bloco omitido) e `skill_load` recusa outras.
+- Concorrência: `Settings.armyConcurrency` (padrão 3, 1..8) limita criação de skills e agentes simultâneos; `max_parallel` do `build_team` pode pedir outro valor dentro do teto. Nenhuma tarefa é descartada: todas entram na fila.
+- Chat do especialista: cartão fixo "Skill carregada: <nome>" (avatar, descrição, arquivos; toca para abrir a skill) e subtítulo "Especialista · skill <nome>" (`ui/SpecialistSkillCard.kt`).
+- Segurança: skills geradas não podem ter `allowed-tools`, segredos são recusados, scripts rodam só no sandbox (`/root/skills/<nome>/scripts`), nomes únicos (`installGenerated` sincronizado).
+- Limitações: `multi_agents` continua com workers genéricos de código (sem skill); os limites ainda não têm controle na tela de Configurações (padrões no `Settings`).

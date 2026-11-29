@@ -126,6 +126,7 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
             !(it is ChatItem.Assistant && (it.id in voiced || (session.voiceReplies && it.final && generating.any { g -> g > i })))
         })
     }
+    val specialist = remember(session.specialistSkill, session.agentId) { dev.fluwy.app.agent.SpecialistScope.skillOf(session) }
     val lastItem = session.items.lastOrNull()
     // Evita hashCode() no objeto inteiro (que pode conter milhares de caracteres) em cada atualização.
     val lastItemKey = when (lastItem) {
@@ -159,7 +160,8 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (agent != null) { AnimatedAgentFace(Color(agent.color), agent.face, 24.dp, state = when { running -> dev.fluwy.app.ui.mascot.MascotState.THINKING; session.status == SessionStatus.SLEEPING -> dev.fluwy.app.ui.mascot.MascotState.SLEEPING; else -> dev.fluwy.app.ui.mascot.MascotState.IDLE }); Spacer(Modifier.width(8.dp)) }
-                    Text(session.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                    Column { Text(session.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                        specialist?.let { Text("Especialista · skill $it", style = MaterialTheme.typography.labelSmall, color = c.ink3, maxLines = 1) } }
                 }
             },
             actions = {
@@ -201,6 +203,7 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
     }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).imePadding()) {
           run {
+          specialist?.let { sk -> SpecialistSkillCard(sk) { nav.navigate("skill/$sk") } }
           Box(Modifier.weight(1f).fillMaxWidth()) {
             val openFile: (String) -> Unit = { p ->
                 val f = app.sandbox.hostFile(p.trim().removePrefix("file://"), sessionId)
