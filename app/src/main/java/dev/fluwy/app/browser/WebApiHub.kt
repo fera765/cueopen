@@ -74,13 +74,24 @@ object WebApiHub {
         })))
     }.toString()
 
+    /**
+     * Roda no modo certo: "http" (requisição direta, sem WebView) ou "browser" (WebView + code).
+     * [secrets] resolve `{{secret:x}}` da sessão que chamou (sem sessão, a chamada http com segredo é recusada).
+     */
+    suspend fun execute(ctx: Context, a: WebApi, args: JsonObject, workspace: java.io.File? = null, onChunk: ((String) -> Unit)? = null,
+                        secrets: (String) -> String = { it }, dryRun: Boolean = false): String =
+        if (WebApiModeAdvisor.effectiveMode(a) == "http") WebApiHttpRunner.run(a, args, secrets,
+            cookies = { u -> runCatching { android.webkit.CookieManager.getInstance().getCookie(u) }.getOrNull() },
+            client = { FluwyApp.instance.proxyHttpClient(dev.fluwy.app.proxy.ProxyScope.BROWSER, it) }, dryRun = dryRun)
+        else WebApiRunner.run(ctx, a, args, workspace = workspace, onChunk = onChunk)
+
     /** Executa e registra estatísticas. */
-    suspend fun call(ctx: Context, a: WebApi, args0: JsonObject, workspace: java.io.File? = null, onChunk: ((String) -> Unit)? = null): String {
+    suspend fun call(ctx: Context, a: WebApi, args0: JsonObject, workspace: java.io.File? = null, secrets: (String) -> String = { it }, onChunk: ((String) -> Unit)? = null): String {
         val missing = a.params.filter { it.required && (args0[it.name] as? JsonPrimitive)?.content.isNullOrBlank() }.map { it.name }
         if (missing.isNotEmpty()) return """{"api":"${a.slug}","ok":false,"error":"faltam argumentos: ${missing.joinToString()}"}"""
         // Regras do usuário para o WhatsApp (bloqueados / só permitidos / sem grupos): sempre do app, nunca do modelo.
         val args = if (a.slug.startsWith("whatsapp_")) JsonObject(args0 - "__wa_policy" + ("__wa_policy" to WhatsAppHub.policyJson(ctx))) else args0
-        val out = dryOk(a.slug, WebApiRunner.run(ctx, a, args, workspace = workspace, onChunk = onChunk))
+        val out = dryOk(a.slug, execute(ctx, a, args, workspace, onChunk, secrets, dryRun = args["__dry_run"]?.let { (it as? JsonPrimitive)?.content == "true" } == true))
         val ok = out.contains("\"ok\":true")
         val store = FluwyApp.instance.store
         val err = if (ok) "" else Regex("\"error\":\"([^\"]*)").find(out)?.groupValues?.get(1).orEmpty()

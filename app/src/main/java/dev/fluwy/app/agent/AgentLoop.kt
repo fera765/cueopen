@@ -375,6 +375,12 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
             store.editSession(sessionId) { it.copy(status = SessionStatus.WAITING_USER) }
             return
         }
+        round.explorationStop?.let { msg ->
+            runCatching { dev.fluwy.app.diag.ErrorLog.log("agent", "Exploração sem progresso real após avisos; turno encerrado.", sessionId, "exploration") }
+            store.addItemUnique(sessionId, ChatItem.Error(text = msg))
+            store.editSession(sessionId) { it.copy(status = SessionStatus.WAITING_USER) }
+            return
+        }
         if (repeatedFileFailure != null) {
             runCatching { dev.fluwy.app.diag.ErrorLog.log("agent", "Falhas determinísticas de arquivo repetidas; loop interrompido.", sessionId, "file") }
             store.addItemUnique(sessionId, ChatItem.Error(text = "Interrompi novas tentativas de arquivo após falhas repetidas sem progresso. Liste um diretório válido ou forneça o arquivo ausente e envie continuar."))
@@ -864,6 +870,8 @@ internal class RoundState {
     var repeatedToolFailure: String? = null
     /** Texto do erro que se repetiu (vai para a mensagem "Parei:" e para o log). */
     var repeatedToolError: String = ""
+    /** Exploração web sem progresso real depois dos avisos: para e pede direção ao usuário. */
+    var explorationStop: String? = null
     val staleSnapshotRecoveryCache = HashMap<String?, String>()
     /** Depois que uma ação pediu confirmação, nada mais desta resposta é executado. */
     var awaitingApproval = false
@@ -1032,6 +1040,12 @@ internal suspend fun AgentRunner.runRoundTools(
         val durableToolOutput = ToolOutcomeAdvisor.decorate(
             call.name, AccessibilityToolHistory.durableResult(call.name, ctxOut), result.output)
             .let { o -> dev.fluwy.app.browser.BrowserDownloads.drain(sessionId)?.let { "$o\n\n$it" } ?: o }
+            .let { o ->
+                // Memória de exploração: registra o achado, avisa revisita e detecta ping-pong entre sites.
+                val h = explorationAfter(sessionId, call.name, call.argsJson, rawResult.output)
+                if (h.stop != null) explorationStop = h.stop
+                o + h.suffix
+            }
             .let { o ->
                 // OpenBot 0.71: a mesma chamada falhando igual várias vezes = troque de abordagem; na 5ª, para o turno.
                 when (repeatGuard.record(call.name, normArgs(call.argsJson), rawResult.output)) {

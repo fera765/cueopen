@@ -177,7 +177,7 @@ internal suspend fun AgentRunner.webApiCallWithFiles(sessionId: String, api: dev
     }
     // Stream (api.emit): os pedaços chegam enquanto a API roda; vão junto no resultado.
     val chunks = java.util.Collections.synchronizedList(mutableListOf<String>())
-    val r0 = dev.fluwy.app.browser.WebApiHub.call(ctx, api, args, workspace = workspace(sessionId)) { if (chunks.size < 400) chunks += it }
+    val r0 = dev.fluwy.app.browser.WebApiHub.call(ctx, api, args, workspace = workspace(sessionId), secrets = { SecretVault.resolve(sessionId, it) }) { if (chunks.size < 400) chunks += it }
     val r = if (chunks.isEmpty()) r0 else runCatching {
         JsonObject(Json.parseToJsonElement(r0).jsonObject + ("stream" to kotlinx.serialization.json.JsonArray(chunks.map { c -> runCatching { Json.parseToJsonElement(c) }.getOrElse { JsonPrimitive(c) } }))).toString()
     }.getOrDefault(r0)
@@ -253,6 +253,8 @@ internal fun AgentRunner.materializeBinary(sessionId: String, slug: String, r: S
 internal suspend fun AgentRunner.webApiTool(sessionId: String, name: String, a1: JsonObject): ToolResult {
     // Sem code nem code_file: o modelo costuma escrever o .js com file_write e esquecer de citá-lo (o log mostrou
     // 10 testes seguidos assim). Com um único .js recente na área de trabalho, usa ele; senão, diz quais existem.
+    // Modo http: requisição declarativa, sem code nem WebView.
+    if (name in setOf("webapi_test", "webapi_save") && isHttpMode(a1)) return webApiHttpTool(sessionId, name, a1)
     var autoNote = ""
     val a0 = if (name in setOf("webapi_test", "webapi_save") && a1["code"]?.jsonPrimitive?.contentOrNull.isNullOrBlank() &&
         a1["code_file"]?.jsonPrimitive?.contentOrNull.isNullOrBlank()) {
@@ -296,10 +298,13 @@ internal suspend fun AgentRunner.webApiToolResolved(sessionId: String, name: Str
             val url = s("url").trim()
             if (!Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(url)) return ToolResult("ERRO: url precisa começar com https://")
             val r = dev.fluwy.app.browser.WebApiRunner.probe(url, s("pattern"), a["desktop"]?.jsonPrimitive?.booleanOrNull ?: false)
-            return ToolResult("Descoberta em $url (use as URLs de dados com api.replay a partir da própria página; estados embutidos se leem direto no código):\n" + r.take(14_000))
+            val advice = dev.fluwy.app.browser.WebApiModeAdvisor.annotateProbe(r)
+            return ToolResult("Descoberta em $url (use as URLs de dados com api.replay a partir da própria página; estados embutidos se leem direto no código):\n" + r.take(14_000) +
+                (if (advice.isEmpty()) "" else "\n\n" + dev.fluwy.app.prompts.Prompts.render("webapi.probe_modes", mapOf("lines" to advice.joinToString("\n")))))
         }
         "webapi_test" -> {
             val args = webApiArgs(a["args"]) ?: return ToolResult("ERRO: args precisa ser um objeto JSON.")
+            if (s("url_template").isBlank()) return ToolResult("ERRO: informe url_template (modo browser) ou mode=\"http\" com a especificação http.")
             // Teste às cegas em série (o log mostrou 15 seguidos, até em example.com): limite e orientação.
             // Limite contra teste às cegas: 12 testes SEGUIDOS sem passar. Zera quando um teste passa, ao salvar e a cada
             // nova mensagem do usuário (antes era um total por conversa: conversas longas que criam várias APIs ficavam
@@ -326,6 +331,7 @@ internal suspend fun AgentRunner.webApiToolResolved(sessionId: String, name: Str
         "webapi_save" -> {
             val slug = s("slug").trim()
             if (!dev.fluwy.app.browser.WebApiHub.validSlug(slug)) return ToolResult("ERRO: slug inválido (minúsculas, números e _, 3–40, começando por letra).")
+            if (s("url_template").isBlank()) return ToolResult("ERRO: informe url_template (modo browser) ou mode=\"http\" com a especificação http.")
             if (webApiPassed[sessionId] != (s("url_template") + "\u0000" + s("code")).hashCode()) return ToolResult("RECUSADO: rode webapi_test com este mesmo url_template e code até PASSAR antes de salvar.")
             val params = runCatching { kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.decodeFromString<List<dev.fluwy.app.data.WebApiParam>>(s("params").ifBlank { "[]" }) }
                 .getOrElse { return ToolResult("ERRO: params não é uma lista JSON válida: ${it.message?.take(160)}") }

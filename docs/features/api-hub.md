@@ -14,7 +14,8 @@ O API Hub transforma sites em "APIs" chamáveis pelo agente, por fluxos e por ou
 | `browser/WaLocalServer.kt` | Servidor HTTP mínimo em `127.0.0.1:8787` (até 8797) para webhook do WhatsApp e Web APIs. |
 | `browser/WhatsAppHub.kt` | Config (bloqueados/permitidos/sem grupos), escutador WA-JS, disparo de fluxos. |
 | `agent/AgentWebApiTools.kt` | Ferramentas `webapi_list/call/test/save/probe` e bloco de APIs relevantes no prompt. |
-| `data/Models.kt` | `WebApi` (slug, urlTemplate, code, params, waitFor, desktop, inject, sensitive, estatísticas). |
+| `data/Models.kt` | `WebApi` (slug, urlTemplate, code, params, waitFor, desktop, inject, sensitive, mode, http, estatísticas). |
+| `browser/WebApiHttp*.kt`, `WebApiModeAdvisor.kt`, `agent/AgentWebApiHttp.kt` | Modo http (sem WebView): segurança, template/mapeamento, motor OkHttp, decisão de modo, ferramentas. |
 
 ## Modelo de dados
 
@@ -44,6 +45,23 @@ sequenceDiagram
 - Sem chat, a área de trabalho é `sandbox.workspaceFor("api-hub")`.
 - Bibliotecas `inject` (https) são baixadas e guardadas por 24 h.
 - `__dry_run`: a API valida e para antes de agir; vira sucesso simulado.
+
+## Modo http (sem browser)
+
+`WebApi.mode` = `"browser"` (padrão; APIs e pacotes antigos) ou `"http"` com `WebApi.http: WebApiHttpSpec` (method, url com `{{param}}`, headers, query, body + `body_type` json/form/text, `results_path` e `fields` em JSONPath simples — `$`, `.a`, `['a']`, `[n]`, `[*]`, `.*` —, `use_cookies`, `timeout_s`). `WebApiHub.execute` escolhe o motor (`WebApiModeAdvisor.effectiveMode`): http só com especificação.
+
+**Decisão:** cliente HTTP nativo do app (OkHttp 4.12, já dependência), não curl/wget no sandbox: roda no processo do app, herda o proxy do browser (`proxyHttpClient(BROWSER)`), permite DNS próprio (anti-SSRF), limites de tamanho/tempo e acesso ao `CookieManager` do WebView sem expor nada ao terminal. Não há motor JS sem WebView no app; por isso o mapeamento é **declarativo** (JSONPath + fields) — seguro, testável na JVM e sem executar código do modelo. Transformação que precisa de JS/DOM = modo browser.
+
+`browser/WebApiHttpRunner.kt` + `WebApiHttpGuard.kt` + `WebApiHttpTemplate.kt`:
+- Só `https`; exceção `http://127.0.0.1:8787–8797` (servidor local do app). Sem usuário/senha na URL; host fixo no template (não pode vir de argumento).
+- SSRF: bloqueia localhost, `.local/.internal/.lan`, IPs privados, loopback, link-local (169.254), CGNAT, ULA e IPv4 mapeado — no texto da URL e no DNS (`SafeDns`, cada IP resolvido; barra DNS rebinding). Redirecionamentos manuais (máx. 5), cada salto revalidado; ao trocar de host os cabeçalhos próprios caem.
+- Cabeçalhos proibidos: Host, Cookie, Content-Length, Transfer-Encoding, Connection, Accept-Encoding, Proxy-*, Sec-*, X-Forwarded-For…; sem CR/LF.
+- Resposta ≤ 2 MB; gzip transparente do OkHttp (br não é anunciado); timeouts connect 15 s / leitura `timeout_s` (3–90).
+- Cookies: com `use_cookies`, `CookieManager.getCookie(url)` de cada salto — só os cookies daquele domínio.
+- Template: `{{param}}` codificado por contexto (URL-encode na URL/form, escape JSON no body — impede injeção de campos); `{{secret:x}}` resolvido pelo cofre da sessão só na execução (sem sessão → recusado).
+- PUT/PATCH/DELETE ou `sensitive=true` → API sensível (`confirmed=true`) e o `webapi_test` só monta e valida (não envia).
+
+Ferramentas: `webapi_probe` anota cada endpoint com `mode=http|browser` (`WebApiModeAdvisor`: JSON 2xx https sem parâmetros assinados/CSRF → http). `webapi_test`/`webapi_save` aceitam `mode="http"` + `http={…}` (salvar exige teste que passou com a mesma especificação). `webapi_call`, fluxos, servidor local e o teste de instalação passam por `execute`. Pacote `.fluwyapi.json` leva `mode` e `http` (ausente = browser).
 
 ## Resiliência a falta de memória
 
@@ -93,4 +111,5 @@ Token errado → 403. Eventos só em memória (últimos 200). Token gerado como 
 - O catch-up só recupera mensagens ainda **não lidas**: se o usuário ler no celular durante a pausa, elas não disparam o webhook.
 - O WhatsApp ainda divide o renderer com as outras abas (veja a decisão sobre processo separado em browser.md).
 - Erro/sucesso detectado por busca textual (`"ok":true`) no JSON.
+- Modo http: com proxy HTTP configurado o DNS é resolvido pelo proxy, então só vale a checagem de IP literal/nomes locais; sem transformação JS (use browser).
 - O servidor HTTP é minimalista (parsing manual, thread por conexão).

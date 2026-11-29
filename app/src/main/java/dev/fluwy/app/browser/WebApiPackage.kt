@@ -24,12 +24,15 @@ object WebApiPackage {
         val name: String,
         val description: String = "",
         val url_template: String,
-        val code: String,
+        val code: String = "",
         val params: List<WebApiParam> = emptyList(),
         val wait_for: String = "",
         val desktop: Boolean = false,
         val inject: List<String> = emptyList(),
         val sensitive: Boolean = false,
+        /** "browser" (padrão, pacotes antigos) ou "http". */
+        val mode: String = "browser",
+        val http: dev.fluwy.app.data.WebApiHttpSpec? = null,
         /** Argumentos usados para validar a API ao instalar. */
         val test_args: JsonObject = JsonObject(emptyMap()),
     )
@@ -41,6 +44,7 @@ object WebApiPackage {
     fun export(a: WebApi): String = json.encodeToString(Pkg.serializer(), Pkg(
         slug = a.slug, name = a.name, description = a.description, url_template = a.urlTemplate, code = a.code,
         params = a.params, wait_for = a.waitFor, desktop = a.desktop, inject = a.inject, sensitive = a.sensitive,
+        mode = WebApiModeAdvisor.effectiveMode(a), http = a.http.takeIf { WebApiModeAdvisor.effectiveMode(a) == "http" },
         test_args = defaultArgs(a.params),
     ))
 
@@ -63,7 +67,14 @@ object WebApiPackage {
         if (!WebApiHub.validSlug(pkg.slug)) r += "slug inválido: use minúsculas, números e _ (3 a 40, começando por letra)."
         if (pkg.name.isBlank()) r += "name vazio."
         if (!Regex("^\\s*https://", RegexOption.IGNORE_CASE).containsMatchIn(pkg.url_template)) r += "url_template precisa começar com https://."
-        if (pkg.code.isBlank()) r += "code vazio."
+        val http = pkg.mode == "http"
+        if (pkg.mode !in setOf("browser", "http")) r += "mode inválido: ${pkg.mode} (browser ou http)."
+        if (http) {
+            if (pkg.http == null) r += "mode=http sem a especificação http."
+            else WebApiHttpGuard.checkSpec(pkg.http).forEach { r += "http: $it" }
+            if (pkg.http != null && !pkg.http.url.trim().startsWith("https://", true)) r += "http.url precisa começar com https://."
+        }
+        if (!http && pkg.code.isBlank()) r += "code vazio."
         if (pkg.code.length > 200_000) r += "code grande demais (máx. 200 KB)."
         pkg.inject.filterNot { it.startsWith("https://") }.takeIf { it.isNotEmpty() }?.let { r += "inject só aceita URLs https: ${it.joinToString()}" }
         val names = pkg.params.map { it.name }
@@ -73,7 +84,8 @@ object WebApiPackage {
         if (r.isNotEmpty()) return Parsed.Invalid(r)
         return Parsed.Ok(WebApi(slug = pkg.slug, name = pkg.name, description = pkg.description, urlTemplate = pkg.url_template.trim(),
             code = pkg.code, params = pkg.params, waitFor = pkg.wait_for, desktop = pkg.desktop, inject = pkg.inject,
-            sensitive = pkg.sensitive, source = "upload"), pkg.test_args)
+            sensitive = pkg.sensitive || (http && pkg.http?.method?.uppercase() in WebApiHttpGuard.MUTATING),
+            mode = if (http) "http" else "browser", http = pkg.http.takeIf { http }, source = "upload"), pkg.test_args)
     }
 
     /** Parâmetros obrigatórios sem valor nos argumentos de teste. */

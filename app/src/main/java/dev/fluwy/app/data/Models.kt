@@ -700,6 +700,9 @@ data class WebApi(
     val inject: List<String> = emptyList(),
     /** Ação com efeito fora do app (ex.: enviar mensagem): o agente só chama quando o usuário pediu explicitamente. */
     val sensitive: Boolean = false,
+    /** "browser" (padrão: WebView + code) ou "http" (requisição direta declarada em [http], sem WebView). */
+    val mode: String = "browser",
+    val http: WebApiHttpSpec? = null,
     val enabled: Boolean = true,
     val builtin: Boolean = false,
     val source: String = "manual",

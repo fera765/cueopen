@@ -109,7 +109,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
                 put("desktop", bool("true = abre como computador"))
             }, listOf("url")))
         add(tool("webapi_test",
-            "Testa uma Web API do hub num WebView separado (mesma sessão/cookies e proxy do browser): monta a URL pelo template, carrega, espera wait_for e roda o código. Devolve o JSON exato que a LLM vai receber.",
+            "Testa uma Web API do hub num WebView separado (mesma sessão/cookies e proxy do browser): monta a URL pelo template, carrega, espera wait_for e roda o código. Devolve o JSON exato que a LLM vai receber. " + dev.fluwy.app.prompts.Prompts.render("webapi.schema_test_http", mapOf("lb" to "{{")),
             buildJsonObject {
                 put("url_template", str("Template literal JS com args, ex.: https://site.com/busca?q=\${enc(args.query)}&p=\${Number(args.page||1)}"))
                 put("code", str("OBRIGATÓRIO informar code OU code_file. Corpo de uma função async (args, api) que lê a página e faz return { results: [...], count, has_more, next_page }"))
@@ -118,7 +118,11 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
                 put("wait_for", str("Seletor CSS que indica página pronta (opcional)"))
                 put("desktop", bool("true = abre o site como computador (WhatsApp Web e outros que redirecionam no celular)"))
                 put("inject", str("URLs https de bibliotecas JS a injetar antes do código, separadas por vírgula (ex.: WA-JS no WhatsApp Web)"))
-            }, listOf("url_template", "args")))
+                put("mode", str(dev.fluwy.app.prompts.Prompts.render("webapi.schema_mode")))
+                put("http", str(dev.fluwy.app.prompts.Prompts.render("webapi.schema_http", mapOf("lb" to "{{"))))
+                put("sensitive", bool("Modo http: true = ação que altera algo fora do app (testa sem enviar; chamadas exigem confirmed=true)"))
+                put("params", str("Modo http: os mesmos params do salvamento (padrões preenchem {{param}} ausentes)"))
+            }, listOf("args")))
         add(tool("webapi_save",
             "Salva a Web API no hub (só depois de um webapi_test que PASSOU com o mesmo código e template). Vira uma ferramenta que qualquer agente chama com webapi_call.",
             buildJsonObject {
@@ -127,7 +131,9 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
                 put("description", str("O que devolve, em 1 frase (a LLM decide por ela quando usar)"))
                 put("url_template", str("O mesmo do teste")); put("code", str("O mesmo do teste")); put("code_file", str("Ou o mesmo arquivo usado no teste")); put("wait_for", str("O mesmo do teste (opcional)")); put("desktop", bool("O mesmo do teste")); put("inject", str("O mesmo do teste"))
                 put("params", str("JSON: [{\"name\":\"query\",\"type\":\"string\",\"description\":\"…\",\"required\":true,\"default\":\"\"}]"))
-            }, listOf("slug", "name", "description", "url_template", "params")))
+                put("mode", str(dev.fluwy.app.prompts.Prompts.render("webapi.schema_mode"))); put("http", str("Modo http: a MESMA especificação do teste que passou"))
+                put("sensitive", bool("Modo http: true = ação externa (exige confirmed=true)"))
+            }, listOf("slug", "name", "description", "params")))
     }
     if (scriptBuilder) {
         add(tool("userscript_inspect",
@@ -398,6 +404,9 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
     add(tool("notes_write", "Escreve no NOTES.md da tarefa: a sua memória de trabalho, que volta ao seu contexto a cada passo. Registre achados, estado e próximos passos.", buildJsonObject {
         put("content", str("Texto da anotação")); put("append", bool("true = acrescenta; false = substitui tudo"))
     }, listOf("content")))
+    add(tool("exploration_note", dev.fluwy.app.prompts.Prompts.render("explore.tool_note"), buildJsonObject {
+        put("target", str("URL ou domínio a que a conclusão se refere (ex.: https://site.com/busca ou site.com)")); put("text", str("Conclusão curta (1–2 frases): o que funciona, o que não funciona e por quê"))
+    }, listOf("target", "text")))
     if (allowMultiAgent) add(tool("memory_save", "Guarda um fato duradouro sobre o usuário ou um projeto para conversas futuras (preferências, decisões, contas, contexto). Um fato por chamada, até ${ContextManager.MEMORY_MAX_CHARS} caracteres. Fatos parecidos já salvos são fundidos automaticamente; não salve segredos nem detalhes da tarefa pontual.", buildJsonObject {
         put("fact", str("O fato, em uma frase autossuficiente. Pode citar notas relacionadas como [[Título]]")); put("scope", str("global (vale para todos os agentes) ou agent (só este)")); put("tags", strArray("Palavras-chave"))
         put("title", str("Título curto da nota (2 a 5 palavras), ex.: Tom · design")); put("kind", str("Categoria: ${MemoryGraph.KINDS.joinToString("/")}")); put("links", strArray("Notas relacionadas já existentes: título ou id (de memory_search)"))
