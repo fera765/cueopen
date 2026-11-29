@@ -22,10 +22,15 @@ class BrowserFleetPolicyTest {
         assertTrue(BrowserFleetPolicy.toPark(tabs, now, BrowserFleetPolicy.NORMAL).isEmpty())
     }
 
-    @Test fun recyclesPagesOpenForHoursIncludingPinned() {
+    @Test fun recyclesOldPagesButNeverWhatsApp() {
         val wa = tab("__webapi_wa__", idleMin = 5, liveMin = 210, pinned = true)
-        val fresh = tab("chat", idleMin = 5, liveMin = 30)
-        assertEquals(listOf(wa), BrowserFleetPolicy.toPark(listOf(wa, fresh), now, BrowserFleetPolicy.NORMAL))
+        val old = tab("chat", idleMin = 5, liveMin = 210)
+        assertEquals(listOf(old), BrowserFleetPolicy.toPark(listOf(wa, old), now, BrowserFleetPolicy.NORMAL))
+    }
+
+    @Test fun whatsAppSurvivesBudgetOverflow() {
+        val tabs = listOf(tab("__webapi_wa__", idleMin = 1, pinned = true), tab("a", idleMin = 2), tab("b", idleMin = 3), tab("c", idleMin = 4))
+        assertTrue(BrowserFleetPolicy.toPark(tabs, now, BrowserFleetPolicy.LOW_MEMORY).none { it.pinned })
     }
 
     @Test fun pinnedIsNotParkedJustForIdling() =

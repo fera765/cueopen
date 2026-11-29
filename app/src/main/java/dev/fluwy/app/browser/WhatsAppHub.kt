@@ -138,15 +138,7 @@ object WhatsAppHub {
 
     private suspend fun tick(ctx: Context, c: Config) {
         retryPending()
-        // Quedas repetidas do renderer: WhatsApp estacionado (libera memória) e reidratado quando ela normaliza.
         val now = System.currentTimeMillis()
-        val pause = MemoryAdmission.waPause
-        if (pause.paused && !pause.shouldResume(now, MemoryAdmission.memoryOk())) {
-            WebApiRunner.withPage { h, _ -> h.onMain { h.fleetStates(running = false, pinned = false).filter { it.live }.forEach { h.parkById(it.tabId) } } }
-            _status.value = "pausado para liberar memória · volta em ${pause.secondsLeft(now)} s (as mensagens não lidas serão recuperadas)"
-            needCatchUp = true
-            return
-        }
         val raw = WebApiRunner.withPage { h, helpers ->
             if (!h.currentUrl().contains("web.whatsapp.com")) "__NOPAGE__"
             else {

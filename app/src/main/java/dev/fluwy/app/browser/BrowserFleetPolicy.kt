@@ -28,18 +28,18 @@ object BrowserFleetPolicy {
     data class Limits(val budget: Int, val idleMs: Long, val recycleAfterMs: Long, val recycleIdleMs: Long)
 
     val NORMAL = Limits(budget = 3, idleMs = 10 * MIN, recycleAfterMs = 2 * HOUR, recycleIdleMs = 2 * MIN)
-    val LOW_MEMORY = Limits(budget = 1, idleMs = 3 * MIN, recycleAfterMs = 45 * MIN, recycleIdleMs = 1 * MIN)
+    val LOW_MEMORY = Limits(budget = 2, idleMs = 3 * MIN, recycleAfterMs = 45 * MIN, recycleIdleMs = 1 * MIN)
 
     /** Abas a estacionar agora (o histórico é salvo; a aba volta ao ser usada). */
     fun toPark(tabs: List<Tab>, now: Long, limits: Limits): List<Tab> {
         val candidates = tabs.filter { it.live && !it.visible && !it.busy && !it.inUse }
         val park = LinkedHashSet<Tab>()
         candidates.filter { !it.pinned && now - it.lastUsed > limits.idleMs }.forEach { park += it }
-        candidates.filter { now - it.liveSince > limits.recycleAfterMs && now - it.lastUsed > limits.recycleIdleMs }.forEach { park += it }
+        candidates.filter { !it.pinned && now - it.liveSince > limits.recycleAfterMs && now - it.lastUsed > limits.recycleIdleMs }.forEach { park += it }
         val stillLive = tabs.count { it.live } - park.size
         if (stillLive > limits.budget) {
-            candidates.filter { it !in park }
-                .sortedWith(compareBy<Tab> { it.pinned }.thenBy { it.lastUsed })
+            candidates.filter { it !in park && !it.pinned }
+                .sortedBy { it.lastUsed }
                 .take(stillLive - limits.budget)
                 .forEach { park += it }
         }

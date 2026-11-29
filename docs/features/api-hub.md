@@ -47,29 +47,10 @@ sequenceDiagram
 
 ## Resiliência a falta de memória
 
-```mermaid
-sequenceDiagram
-  participant C as Chamador
-  participant R as WebApiRunner
-  participant A as MemoryAdmission
-  participant WV as WebView
-  C->>R: run(api)
-  R->>A: navegação (site pesado?)
-  alt sem vez/memória
-    A-->>R: ERROR memória insuficiente — tente de novo em X s
-    R-->>C: {ok:false, retry_after_s:X}
-  else admitido
-    R->>WV: carrega (sem imagens/vídeo em site pesado)
-    WV--xR: renderer morreu
-    R->>R: WebApiRetryPolicy: leitura? repete 1× (retried:true)
-    R-->>C: envelope
-  end
-```
-
-- Repetição automática só para APIs de leitura (não `sensitive` e sem verbo de escrita no slug, como `send`, `delete`, `reply`). Envio nunca é repetido sozinho.
-- Falta de memória vira `{"ok":false,"retry_after_s":X,"error":"ERROR: memória insuficiente — tente de novo em X s …"}`, em vez de um timeout confuso.
-- **WhatsApp**: com 3 quedas do renderer em 15 min, `WhatsAppPausePolicy` estaciona o WhatsApp Web (2 → 4 → 8 → 10 min) e o status mostra "pausado para liberar memória · volta em X s". Ele volta quando o prazo passa e a memória normaliza (`MemoryAdmission.memoryOk`). Ao voltar, ou depois de qualquer intervalo de mais de 30 s sem a página pronta, `api.waCatchUp(desde)` traz as mensagens **não lidas** recebidas no período (até 30 conversas × 20 mensagens). `WaEventDedupe` (2000 ids) impede a entrega dupla ao vivo e no catch-up. Eventos recuperados chegam com `catch_up: true`.
-- Detalhes e fontes: [browser.md](browser.md#memória-sites-pesados-admissão-e-whatsapp-arquitetura).
+- Qualquer API roda a qualquer momento, em paralelo com outras e com os chats; não há fila nem bloqueio por memória.
+- Se o renderer cair no meio de uma chamada, APIs de leitura (não `sensitive` e sem verbo de escrita no slug) repetem 1 vez (`retried:true`).
+- **WhatsApp**: a página nunca é estacionada pela frota; após uma queda é recriada na hora e as mensagens não lidas do período são recuperadas sem duplicar no webhook.
+- Detalhes: [browser.md](browser.md).
 
 ## Criação pela IA
 
