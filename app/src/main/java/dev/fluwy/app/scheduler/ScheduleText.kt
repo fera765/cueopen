@@ -35,4 +35,16 @@ object ScheduleText {
 
     private val fmt = DateTimeFormatter.ofPattern("EEE dd/MM HH:mm", java.util.Locale("pt", "BR"))
     fun at(ms: Long, zone: ZoneId): String = fmt.format(Instant.ofEpochMilli(ms).atZone(zone))
+
+    /** Contagem regressiva legível: "45 s", "12 min", "2 h 5 min", "1 d 22 h". */
+    fun countdown(ms: Long): String {
+        val totalSec = (ms / 1000).coerceAtLeast(0)
+        val min = totalSec / 60; val h = min / 60; val d = h / 24
+        return when {
+            totalSec < 60 -> "$totalSec s"
+            min < 60 -> "$min min"
+            h < 24 -> if (min % 60 == 0L) "$h h" else "$h h ${min % 60} min"
+            else -> if (h % 24 == 0L) "$d d" else "$d d ${h % 24} h"
+        }
+    }
 }

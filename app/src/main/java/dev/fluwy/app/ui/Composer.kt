@@ -395,7 +395,7 @@ fun Composer(
                             Icon(Icons.Rounded.Schedule, null, Modifier.size(15.dp), tint = c.bg)
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                if (remaining == 0L) "iniciando ciclo…" else "Próximo ciclo em " + String.format("%02d:%02d", mm, ss),
+                                if (remaining == 0L) "iniciando ciclo…" else "Próximo ciclo em " + dev.fluwy.app.scheduler.ScheduleText.countdown(remaining),
                                 color = c.bg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold
                             )
                         }
