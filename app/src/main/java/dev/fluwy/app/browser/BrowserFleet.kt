@@ -29,6 +29,7 @@ object BrowserFleet {
     }
 
     fun onMemoryPressure(app: FluwyApp, level: Int) {
+        MemoryAdmission.onTrim(level)
         tick(app, "pressão de memória nível $level")
         app.openBrowsers().values.forEach { runCatching { it.onMemoryPressure(level) } }
     }
@@ -44,6 +45,7 @@ object BrowserFleet {
             dev.fluwy.app.diag.ErrorLog.log("browser", "Quedas repetidas do renderer: modo de pouca memória ligado por 30 min (menos abas vivas, reciclagem mais cedo).")
             main.postDelayed({ lowMemoryLogged = false }, 30 * 60_000L)
         }
+        if (newEvent) runCatching { MemoryAdmission.onRendererDeathEvent(now) }
         if (newEvent) main.postDelayed({ runCatching { tick(app, "após queda do renderer") } }, 500)
         return if (neededNow) synchronized(stagger) { stagger.delayFor(now) } else null
     }
@@ -52,7 +54,7 @@ object BrowserFleet {
         runCatching { app.agent.isRunning(hostId) }.getOrDefault(false)
 
     /** O WhatsApp Web do API Hub precisa ficar vivo para ouvir mensagens (webhook). */
-    fun isPinned(hostId: String): Boolean = hostId == WebApiRunner.WA_KEY
+    fun isPinned(hostId: String): Boolean = hostId == WebApiRunner.WA_KEY && !MemoryAdmission.waPause.paused
 
     internal fun post(delayMs: Long, block: () -> Unit) { main.postDelayed({ runCatching(block) }, delayMs) }
 }

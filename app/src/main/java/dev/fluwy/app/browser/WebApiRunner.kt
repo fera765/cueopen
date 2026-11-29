@@ -49,8 +49,23 @@ object WebApiRunner {
             val h = host(key)
             // Ocupado durante toda a chamada: a frota de WebViews não estaciona a aba no meio de um teste/chamada longa.
             h.busyCalls.incrementAndGet()
-            try { runLocked(ctx, a, args, timeoutMs0, fsTok, h) } finally { WebApiFs.end(fsTok); h.busyCalls.decrementAndGet(); h.touchActive() }
+            try {
+                val first = runLocked(ctx, a, args, timeoutMs0, fsTok, h)
+                // O renderer morreu no meio (queda por memória): leitura repete 1× depois da aba recriada.
+                val res = if (!WebApiRetryPolicy.shouldRetry(first, 0, a.slug, a.sensitive)) first else {
+                    runCatching { dev.fluwy.app.diag.ErrorLog.log("webapi", "${a.slug}: o motor do browser caiu durante a chamada; repetindo 1 vez com a aba recriada.") }
+                    kotlinx.coroutines.delay(2_500)
+                    runLocked(ctx, a, args, timeoutMs0, fsTok, host(key)).let { r -> if (r.contains("\"ok\":true")) r.replaceFirst("{", "{\"retried\":true,") else r }
+                }
+                withRetryAfter(res)
+            } finally { WebApiFs.end(fsTok); h.busyCalls.decrementAndGet(); h.touchActive(); MemoryAdmission.touch(key) }
         }
+    }
+
+    /** Falta de memória: acrescenta retry_after_s para quem chama (fluxo, HTTP local, agente) saber quando tentar. */
+    private fun withRetryAfter(res: String): String {
+        val sec = WebApiRetryPolicy.retryAfterSec(res) ?: return res
+        return if (res.startsWith("{") && !res.contains("\"retry_after_s\"")) res.replaceFirst("{", "{\"retry_after_s\":$sec,") else res
     }
 
     /** Sem chat (fluxo/endereço local): área de trabalho fixa do Hub, que também tem terminal e arquivos no app. */

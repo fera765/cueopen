@@ -45,6 +45,32 @@ sequenceDiagram
 - Bibliotecas `inject` (https) são baixadas e guardadas por 24 h.
 - `__dry_run`: a API valida e para antes de agir; vira sucesso simulado.
 
+## Resiliência a falta de memória
+
+```mermaid
+sequenceDiagram
+  participant C as Chamador
+  participant R as WebApiRunner
+  participant A as MemoryAdmission
+  participant WV as WebView
+  C->>R: run(api)
+  R->>A: navegação (site pesado?)
+  alt sem vez/memória
+    A-->>R: ERROR memória insuficiente — tente de novo em X s
+    R-->>C: {ok:false, retry_after_s:X}
+  else admitido
+    R->>WV: carrega (sem imagens/vídeo em site pesado)
+    WV--xR: renderer morreu
+    R->>R: WebApiRetryPolicy: leitura? repete 1× (retried:true)
+    R-->>C: envelope
+  end
+```
+
+- Repetição automática só para APIs de leitura (não `sensitive` e sem verbo de escrita no slug, como `send`, `delete`, `reply`). Envio nunca é repetido sozinho.
+- Falta de memória vira `{"ok":false,"retry_after_s":X,"error":"ERROR: memória insuficiente — tente de novo em X s …"}`, em vez de um timeout confuso.
+- **WhatsApp**: com 3 quedas do renderer em 15 min, `WhatsAppPausePolicy` estaciona o WhatsApp Web (2 → 4 → 8 → 10 min) e o status mostra "pausado para liberar memória · volta em X s". Ele volta quando o prazo passa e a memória normaliza (`MemoryAdmission.memoryOk`). Ao voltar, ou depois de qualquer intervalo de mais de 30 s sem a página pronta, `api.waCatchUp(desde)` traz as mensagens **não lidas** recebidas no período (até 30 conversas × 20 mensagens). `WaEventDedupe` (2000 ids) impede a entrega dupla ao vivo e no catch-up. Eventos recuperados chegam com `catch_up: true`.
+- Detalhes e fontes: [browser.md](browser.md#memória-sites-pesados-admissão-e-whatsapp-arquitetura).
+
 ## Criação pela IA
 
 Modo `webApiBuilder`: `webapi_probe` (lista fetch/XHR e estados JSON embutidos como `__NEXT_DATA__`) → `webapi_test` → `webapi_save` (só após teste que passou com o mesmo código e template).
@@ -83,5 +109,7 @@ Token errado → 403. Eventos só em memória (últimos 200). Token gerado como 
 ## Limitações conhecidas
 
 - O webhook depende do processo do app vivo (serviço em foreground) e do WhatsApp Web carregado.
+- O catch-up só recupera mensagens ainda **não lidas**: se o usuário ler no celular durante a pausa, elas não disparam o webhook.
+- O WhatsApp ainda divide o renderer com as outras abas (veja a decisão sobre processo separado em browser.md).
 - Erro/sucesso detectado por busca textual (`"ok":true`) no JSON.
 - O servidor HTTP é minimalista (parsing manual, thread por conexão).

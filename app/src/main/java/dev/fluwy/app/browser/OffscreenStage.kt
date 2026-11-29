@@ -119,8 +119,8 @@ internal object OffscreenStage {
             teardownVirtual()
             val app = ctx.applicationContext
             val dm = app.resources.displayMetrics
-            val w = dm.widthPixels.coerceIn(360, 1440)
-            val h = dm.heightPixels.coerceIn(640, 3200)
+            val w = dm.widthPixels.coerceIn(360, 1080)
+            val h = dm.heightPixels.coerceIn(640, 2160)
             val reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
             // Os quadros só precisam ser consumidos (senão o compositor trava); ninguém os exibe.
             reader.setOnImageAvailableListener({ r -> runCatching { r.acquireLatestImage()?.close() } }, Handler(Looper.getMainLooper()))

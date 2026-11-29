@@ -95,6 +95,8 @@ internal suspend fun BrowserHost.navigateInTab(url: String, tabId: String?): Str
         url.contains(".") && !url.contains(" ") -> "https://$url"
         else -> "https://www.google.com/search?q=" + java.net.URLEncoder.encode(url, "UTF-8")
     }
+    // Site pesado: um por vez no app e só com memória livre (MemoryAdmission); senão erro claro em vez de queda do renderer.
+    MemoryAdmission.admit(this, normalized)?.let { return it }
     val targetTab = onMain {
         val tab = tabId?.let { tabs[it] } ?: activeTab()
         if (tab != null) {
