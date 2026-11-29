@@ -54,7 +54,7 @@ object SkillCreatorRunner {
     fun isRunning(sessionId: String) = sessionId in running
 
     /** Começa o fluxo em segundo plano. Devolve false se já houver um em andamento neste chat. */
-    fun start(sessionId: String, request: String, onInstalled: (String) -> Unit = {}, seed: Map<String, String>? = null): Boolean {
+    fun start(sessionId: String, request: String, seed: Map<String, String>? = null, onInstalled: (String) -> Unit = {}): Boolean {
         if (!running.add(sessionId)) return false
         paused.remove(sessionId)
         pendingRequest[sessionId] = request
