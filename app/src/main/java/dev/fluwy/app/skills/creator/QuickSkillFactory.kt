@@ -19,22 +19,39 @@ class QuickSkillFactory(private val model: CreatorModel, private val repo: Skill
     private val meter = TokenMeter(tokenBudget)
     val tokensUsed get() = meter.used
 
-    /** [role] = papel/nome desejado (ex.: "roteirista"); [task] = o que o especialista vai fazer. */
-    suspend fun ensure(role: String, task: String, allowCreate: Boolean = true): Result {
-        val installed = repo.enabled().map { SkillMatcher.Candidate(it.name, it.description) }
+    /**
+     * [role] = papel/nome desejado (ex.: "devops"); [task] = o que o especialista vai fazer. Só reutiliza uma skill
+     * instalada que cubra o papel E tenha a estrutura completa ([SpecialistSkillSpec]); senão cria. [reserve] é chamado
+     * só quando vai criar (cota de skills novas compartilhada entre chamadas paralelas).
+     */
+    suspend fun ensure(role: String, task: String, allowCreate: Boolean = true, reserve: () -> Boolean = { true }): Result {
+        val scripts = SpecialistSkillSpec.needsScripts(role, task)
+        val installed = repo.enabled().filter { it.valid && SpecialistSkillSpec.missing(it.files(), scripts).isEmpty() }
+            .map { SkillMatcher.Candidate(it.name, it.description) }
         SkillMatcher.best(role, task, installed)?.let { return Result.Reused(it) }
-        if (!allowCreate) return Result.Failed("nenhuma skill instalada cobre \"$role\" e o limite de skills novas foi atingido")
+        if (!allowCreate || !reserve()) return Result.Failed("nenhuma skill instalada cobre \"$role\" e o limite de skills novas foi atingido")
         if (meter.exhausted) return Result.Failed("orçamento de tokens do modo rápido esgotado")
-        val request = dev.fluwy.app.prompts.Prompts.render("skill_creator.quick_request", mapOf("role" to role.take(80), "task" to task.take(1_500)))
+        val request = dev.fluwy.app.prompts.Prompts.render("skill_creator.quick_request", mapOf("role" to role.take(80), "task" to task.take(1_500)),
+            mapOf("scripts" to scripts))
         return runCatching {
             val plan = SkillPlanner(model, meter).plan(request, repo.skills.value.map { it.name })
-            val files = SkillGenerator(model, meter).generate(request, plan)
-            val errs = SkillGenerator.validate(files, plan.name)
-            if (errs.isNotEmpty()) return Result.Failed("validação: " + errs.take(3).joinToString("; "))
+            val gen = SkillGenerator(model, meter)
+            var files = gen.generate(request, plan)
+            var errs = SkillGenerator.validate(files, plan.name) + SpecialistSkillSpec.check(files, scripts)
+            var tries = 0
+            // Incompleta (sem conhecimento/, assets/ ou scripts/) ou insegura: volta ao modelo para refazer.
+            while (errs.isNotEmpty() && tries < MAX_REDOS && !meter.exhausted) {
+                tries++
+                files = gen.revise(request, plan.name, files, "estrutura incompleta", errs.joinToString("\n") { "- $it" }, strict = false)
+                errs = SkillGenerator.validate(files, plan.name) + SpecialistSkillSpec.check(files, scripts)
+            }
+            if (errs.isNotEmpty()) return Result.Failed("skill incompleta: " + errs.take(3).joinToString("; "))
             val name = repo.installGenerated(files, enabled = true) ?: return Result.Failed("não consegui gravar a skill")
             Result.Created(name, files.keys.sorted())
         }.getOrElse { Result.Failed(it.message ?: it.javaClass.simpleName) }
     }
+
+    companion object { const val MAX_REDOS = 2 }
 }
 
 /** Escolhe uma skill instalada que cubra um papel: nome igual/contido ou palavras do papel na descrição. Puro. */

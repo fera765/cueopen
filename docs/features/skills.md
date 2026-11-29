@@ -23,7 +23,9 @@ sob demanda (divulgação progressiva).
 | `ui/code/LineGutter.kt` | Números por linha lógica: na linha quebrada o número fica só na 1ª linha visual (mapeamento offset → linha visual vem do `TextLayoutResult`). |
 | `skills/SkillPromptBlock.kt` | Bloco `<available_skills>` (name, description, location) no prompt, escapado e limitado. |
 | `agent/SkillActivity.kt` | Pílulas de skill: carregada, conhecimento/arquivo lido, script executado (com o nome da skill). |
-| `skills/creator/QuickSkillFactory.kt` | Modo rápido (exército/seções): reaproveita skill que sirva (`SkillMatcher`) ou planeja+gera+valida+instala sem rodadas de avaliação. |
+| `skills/creator/QuickSkillFactory.kt` | Modo rápido (exército/seções): reaproveita skill que sirva e esteja completa (`SkillMatcher`) ou planeja+gera+valida+instala sem rodadas de avaliação. |
+| `skills/creator/SpecialistSkillSpec.kt` | Estrutura obrigatória do especialista (SKILL.md + conhecimento/ + assets/ + scripts/ se determinística) e bloqueio de `allowed-tools`/segredos. |
+| `agent/SpecialistScope.kt` | Isolamento: especialista vê/carrega só a própria skill. |
 | `skills/creator/*` | skill-creator: `SkillPlanner`, `SkillGenerator`, `SkillEvaluator`, `SkillEvals`, `SkillCreatorLoop`, `SkillEditLoop`, `LineDiff` (sem Android), `SkillEditRunner` (chat de edição), `CreatorJson` (JSON tolerante), `CreatorModel` (porta; `OpenRouterCreatorModel` no app), `SkillCreatorRunner` (cartão no chat). |
 | `prompts/DefaultsSkillCreator.kt` | Prompts `skill_creator.*` (plan, generate, fix_invalid, revise, cases, run, trigger, judge, started, busy). |
 | `ui/SkillCreatorDialog.kt` | Diálogo "Criar com IA" (tela Skills e "Adicionar skill" da seção). |
@@ -113,6 +115,10 @@ O prompt do agente geral traz `<available_skills>` com `<skill><name/><descripti
 começar tarefa coberta por uma skill; só as relevantes (normalmente uma); não carregar para conversa simples nem recarregar;
 seguir as instruções carregadas; ler `conhecimento/` sob demanda; rodar `scripts/` pelo shell em vez de reescrevê-los; skill não
 concede permissões. As 56 descrições nativas seguem "o que faz" + "Use quando …" com vários termos do usuário (teste).
+
+## Especialistas do exército
+
+Ver [sections-and-teams.md](sections-and-teams.md#exército-de-skills): cada especialista é uma skill completa, roda em contexto próprio só com ela e o chat mostra o cartão "Skill carregada".
 
 ## Pílulas no chat
 | Ação | Pílula | Tocar |

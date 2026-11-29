@@ -132,7 +132,7 @@ internal suspend fun AgentRunner.createSection(
     val wanted = SectionSkills.parse(skillsJson)
     // Skills que não existem (pedidas pelo nome ou em new_skills_json) viram skills completas no modo rápido do skill-creator.
     val toCreate = (wanted.filter { library.find(it) == null }.map { it to description } + SectionSkills.parseNew(newSkillsJson)).distinctBy { it.first }
-    val created = ensureSpecialistSkills(sessionId, toCreate, maxNew = 4)
+    val created = ensureSpecialistSkills(sessionId, toCreate)
     val skills = (wanted.mapNotNull { library.find(it)?.takeIf { sk -> sk.enabled && sk.valid }?.name } + created.values.filterNotNull()).distinct().take(12)
     val missing = created.filterValues { it == null }.keys.toList().take(6)
     if (skills.isEmpty()) return ToolResult(dev.fluwy.app.prompts.Prompts.render("section.no_skills",

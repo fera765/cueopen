@@ -105,7 +105,7 @@ internal suspend fun AgentRunner.runBuildTeam(sessionId: String, argsJson: Strin
     // Cada chamada reenvia o prompt de sistema (~10 mil tokens): 30 mil davam só 2–3 passos e o agente "concluía" no meio.
     // Agentes não podem morrer no meio por teto: mínimo 800 mil por agente (o líder às vezes pedia 200 mil em ajustes).
     val budgetArg = o.optInt("budget_tokens", 1_500_000).coerceAtLeast(800_000)
-    val parallelArg = o.optInt("max_parallel", BuildSquad.PARALLEL)
+    val parallelArg = o.optInt("max_parallel", store.settings.armyConcurrency)
     val contract = o.optString("contract").trim().take(3_000)
     val arr = runCatching { org.json.JSONArray(tasksJson.trim()) }.getOrElse { return "ERRO: tasks_json deve ser um array JSON de objetos {id, role, task, target, depends_on}." }
     val tasks = (0 until arr.length()).mapNotNull { n ->
@@ -130,12 +130,12 @@ internal suspend fun AgentRunner.runBuildTeam(sessionId: String, argsJson: Strin
         if (tasks.any { cyc(it.id) }) return "ERRO: depends_on tem ciclo."
     }
     val budget = budgetArg.coerceIn(150_000, 2_000_000).toLong()
-    val parallel = parallelArg.coerceIn(1, 8)
+    val parallel = SpecialistScope.concurrency(store.settings.armyConcurrency, parallelArg)
     val personas = BuildSquad.assign(tasks.map { it.role to it.task })
     // Exército de especialistas: cada papel roda com uma skill (reaproveitada ou criada no modo rápido do skill-creator).
     val roleOf = tasks.mapIndexed { n, t -> t.id to t.role.ifBlank { personas[n].role } }.toMap()
     val roleSkill: Map<String, String?> = if (o.optBoolean("specialist_skills", true))
-        ensureSpecialistSkills(sessionId, tasks.groupBy { roleOf[it.id]!! }.map { (role, ts) -> role to ts.joinToString("\n") { it.task.take(300) } }, maxNew = 6)
+        ensureSpecialistSkills(sessionId, tasks.groupBy { roleOf[it.id]!! }.map { (role, ts) -> role to ts.joinToString("\n") { it.task.take(300) } })
     else emptyMap()
     val parent = store.session(sessionId)
     val parentRequest = parent?.llm?.lastOrNull { it.role == "user" && it.content?.startsWith("[Sistema]") != true }?.content.orEmpty()
@@ -210,7 +210,7 @@ internal suspend fun AgentRunner.runBuildTeam(sessionId: String, argsJson: Strin
             "Substitua o conteúdo pela seção pronta mantendo `export default function`, e o elemento raiz com id=\"$myId\" (alvo dos links). Não edite o App." } ?: "")
         val skill = roleSkill[roleOf[t.id]]
         val preamble = skill?.let { specialistPreamble(it) }.orEmpty()
-        val child = Session(title = "[Worker ${n + 1}] ${p.name} · " + (skill?.let { "$it · " } ?: "") + label, agentId = parent?.agentId, squadParentId = sessionId,
+        val child = Session(title = "[Worker ${n + 1}] ${p.name} · " + (skill?.let { "$it · " } ?: "") + label, agentId = parent?.agentId, squadParentId = sessionId, specialistSkill = skill?.takeIf { preamble.isNotEmpty() },
             status = SessionStatus.RUNNING,
             llm = listOf(LlmMessage("user", (if (preamble.isNotEmpty()) preamble + "\n\n---\n\n" else "") + PromptContextPolicy.squadTask(p.name, p.role, goal, taskText, t.target.ifBlank { myId?.let { "#$it" }.orEmpty() },
                 teamLine, parentRequest, previewUrl, squadProjectDir[sessionId], wantTailwind, squadPlanText))))
@@ -289,6 +289,9 @@ internal suspend fun AgentRunner.runBuildTeam(sessionId: String, argsJson: Strin
             BuildSquad.editWorker(squadId, n) { it.copy(status = if (ok) BuildSquad.St.DONE else BuildSquad.St.FAILED,
                 doing = if (ok) "pronto" else it.doing.takeIf { d -> d.startsWith("parou") || d.startsWith("componente") } ?: "falhou") }
             BuildSquad.edit(squadId) { it.copy(log = (it.log + "${w.persona.name}|${w.label}|${if (ok) "ok" else "erro"}").takeLast(60)) }
+            // Progresso agregado no chat do coordenador: "X/N concluídos".
+            BuildSquad.get(squadId)?.let { sq -> store.replaceItem(sessionId, card.copy(result = ArmyProgress.label(sq.workers.count { it.status == BuildSquad.St.DONE },
+                sq.workers.count { it.status == BuildSquad.St.FAILED }, sq.workers.size))) }
             // Mural do time (ideia do canal compartilhado do OpenBot): o que cada um entregou fica em .fluwy/TIME.md, e quem
             // começa depois (dependentes, Doc, próximas edições do chat) lê só o resumo em vez de reabrir todos os arquivos.
             runCatching {

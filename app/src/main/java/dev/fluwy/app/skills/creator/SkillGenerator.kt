@@ -18,13 +18,14 @@ class SkillGenerator(private val model: CreatorModel, private val meter: TokenMe
         return fixUntilValid(CreatorJson.files(r.text), plan.name)
     }
 
-    suspend fun revise(request: String, name: String, files: Map<String, String>, score: String, failures: String): Map<String, String> {
+    suspend fun revise(request: String, name: String, files: Map<String, String>, score: String, failures: String, strict: Boolean = true): Map<String, String> {
         val r = model.complete(null, Prompts.render("skill_creator.revise", mapOf("request" to request, "name" to name, "score" to score,
             "failures" to failures, "files" to CreatorJson.encodeFiles(files))), 12_000, json = true)
         meter.add(r.tokens)
         val next = CreatorJson.files(r.text)
         // Revisão ilegível: mantém a versão anterior (a rodada seguinte avalia de novo).
-        return if (next.isEmpty()) files else fixUntilValid(next, name).takeIf { validate(it, name).isEmpty() } ?: files
+        // strict = false (modo rápido): devolve a revisão mesmo com erros, para o chamador revalidar a estrutura.
+        return if (next.isEmpty()) files else fixUntilValid(next, name).let { if (!strict || validate(it, name).isEmpty()) it else files }
     }
 
     /** Otimização da description para acionamento: só muda o frontmatter (o corpo já passa na execução). */

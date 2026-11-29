@@ -111,7 +111,9 @@ internal fun AgentRunner.systemPrompt(
     // Skills (divulgação progressiva): só name + description das ativas; as mais ligadas ao pedido primeiro, com teto.
     val qWords = ToolContextPlanner.norm(query).split(Regex("[^a-z0-9]+")).filter { it.length >= 4 }.toSet()
     val pinned = agent?.skillIds.orEmpty().toSet()
+    // Especialista do exército/seção: só a própria skill (ou nenhuma) — ver SpecialistScope.
     val skills: List<dev.fluwy.app.skills.SkillPackage> = runCatching { dev.fluwy.app.FluwyApp.instance.skills.enabled() }.getOrDefault(emptyList())
+        .let { all -> SpecialistScope.visible(session, all) { it.name } }
         .sortedWith(compareByDescending<dev.fluwy.app.skills.SkillPackage> { sk -> ToolContextPlanner.norm(sk.name.replace('-', ' ') + " " + sk.description).split(Regex("[^a-z0-9]+")).count { it in qWords } }
             .thenByDescending { it.name in pinned })
         .take(contextPlan?.skillsShown ?: Int.MAX_VALUE)

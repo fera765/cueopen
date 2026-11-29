@@ -334,6 +334,9 @@ internal suspend fun AgentRunner.runTool(
         }
         "skill_load" -> {
             val repo = dev.fluwy.app.FluwyApp.instance.skills
+            store.session(sessionId)?.takeIf { !SpecialistScope.canLoad(it, s("name")) }?.let { me ->
+                return ToolResult(dev.fluwy.app.prompts.Prompts.render("army.only_own_skill", mapOf("skill" to (SpecialistScope.skillOf(me) ?: "nenhuma"))))
+            }
             val sk = repo.find(s("name"))?.takeIf { it.enabled && it.valid }
             val out = if (sk != null) dev.fluwy.app.prompts.Prompts.render("skills.load", dev.fluwy.app.skills.SkillLoader.vars(sk))
                 else dev.fluwy.app.prompts.Prompts.render("skills.not_found", mapOf("name" to s("name"), "available" to repo.enabled().joinToString { it.name }.ifBlank { "nenhuma" }))

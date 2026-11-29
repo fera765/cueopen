@@ -347,7 +347,8 @@ data class Session(
     /** Este chat já usou o exército de agentes neste projeto (pasta no sandbox): toda edição seguinte passa pelo time. */
     val squadProject: String? = null,
     /** Chat de "Editar com IA" de uma skill: cada mensagem vira um pedido ao skill-creator em modo edição. */
-    val skillEditName: String? = null,
+    val skillEditName: String? = null,    /** Especialista do exército: a ÚNICA skill carregada neste contexto (null = chat comum). */
+    val specialistSkill: String? = null,
 )
 
 /** Memória de longo prazo (global ou de um Agent), recuperada por relevância — não toda de uma vez. */
@@ -594,6 +595,9 @@ data class Settings(
     val fastModel: String = "deepseek/deepseek-v4-flash",
     /** Modelo usado automaticamente quando o modelo do agente ou o rápido batem limite de requisições (429). Vazio = desligado. */
     val fallbackModel: String = "",
+    /** Exército de skills: especialistas/criações de skill simultâneos (padrão seguro para celular) e skills novas por exército. */
+    val armyConcurrency: Int = 3,
+    val armyMaxNewSkills: Int = 12,
     // ---- Canais de envio de arquivos (credenciais ficam só no aparelho e nunca vão para o modelo)
     val telegramBotToken: String = "",
     val telegramChatId: String = "",
