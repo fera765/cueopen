@@ -24,7 +24,7 @@ sob demanda (divulgação progressiva).
 | `skills/SkillPromptBlock.kt` | Bloco `<available_skills>` (name, description, location) no prompt, escapado e limitado. |
 | `agent/SkillActivity.kt` | Pílulas de skill: carregada, conhecimento/arquivo lido, script executado (com o nome da skill). |
 | `skills/creator/QuickSkillFactory.kt` | Modo rápido (exército/seções): reaproveita skill que sirva (`SkillMatcher`) ou planeja+gera+valida+instala sem rodadas de avaliação. |
-| `skills/creator/*` | skill-creator: `SkillPlanner`, `SkillGenerator`, `SkillEvaluator`, `SkillCreatorLoop` (sem Android), `CreatorJson` (JSON tolerante), `CreatorModel` (porta; `OpenRouterCreatorModel` no app), `SkillCreatorRunner` (cartão no chat). |
+| `skills/creator/*` | skill-creator: `SkillPlanner`, `SkillGenerator`, `SkillEvaluator`, `SkillEvals`, `SkillCreatorLoop`, `SkillEditLoop`, `LineDiff` (sem Android), `SkillEditRunner` (chat de edição), `CreatorJson` (JSON tolerante), `CreatorModel` (porta; `OpenRouterCreatorModel` no app), `SkillCreatorRunner` (cartão no chat). |
 | `prompts/DefaultsSkillCreator.kt` | Prompts `skill_creator.*` (plan, generate, fix_invalid, revise, cases, run, trigger, judge, started, busy). |
 | `ui/SkillCreatorDialog.kt` | Diálogo "Criar com IA" (tela Skills e "Adicionar skill" da seção). |
 | `ui/code/IncrementalHighlight.kt` | Realce com debounce fora da UI e reaproveitamento dos trechos fora da região editada. |
@@ -55,26 +55,57 @@ Entradas: `@skill-creator <descrição>` ou `/skill-creator <descrição>` no ch
 `create_section` pede skills que não existem), botão "Criar com IA" na tela Skills e no diálogo "Adicionar skill" da seção (a skill
 criada entra no time ao ser instalada). Usa o modelo principal do provedor configurado.
 
+Segue o processo recomendado pela Anthropic (skill-creator oficial + "Skill authoring best practices"), em versão rápida:
+
 ```mermaid
 flowchart TD
-    A[Pedido] --> P[Planejar: casos de uso, gatilhos,<br/>SKILL.md x conhecimento x scripts]
-    P --> G[Gerar arquivos + validar<br/>SkillFrontmatter, caminhos, &lt;500 linhas]
+    A[Pedido] --> P[Capturar a intenção: casos de uso, gatilhos,<br/>SKILL.md x conhecimento x scripts]
+    P -->|falta o essencial| Q[ask_question: até 3 perguntas] -->|respostas ou 'você decide'| P
+    P --> C[Evals PRIMEIRO: 10 devem acionar + 3 não devem<br/>prompt, expected_output, expectations]
+    C --> B[Linha de base SEM a skill<br/>mesmos casos, contexto separado]
+    B --> G[Skill MÍNIMA que resolve os evals<br/>validar frontmatter, caminhos, &lt;500 linhas]
     G -->|inválido| F[fix_invalid, até 2x] --> G
-    G --> D[(Rascunho em /root/workspace/skill-rascunhos)]
-    D --> C[Casos: 10 positivos + 3 de não acionar]
-    C --> E{Rodada N: para cada caso, chamadas isoladas}
+    G --> E{Rodada N: casos em paralelo, máx. 4 chamadas}
     E --> T[Acionamento: só name + description]
-    T --> X[Execução: system do agente geral + skill_load simulado]
-    X --> J[Avaliador: JSON pass/motivo]
+    T --> X[Execução: system do agente + skill_load simulado]
+    X --> J[Avaliador: rubrica objetiva, JSON pass/motivo]
     J --> S{Tudo passou?}
-    S -->|sim| I[installGenerated ativa<br/>link fluwy://skill/nome]
-    S -->|não, N &lt; 5 e orçamento ok| R[Revisar a partir das falhas] --> E
-    S -->|limite/orçamento| RD[Rascunho desativado + falhas no chat]
+    S -->|sim, para cedo| I[installGenerated ativa + evals/evals.json]
+    S -->|só acionamento falhou| D[Otimizar a description] --> E
+    S -->|execução falhou| R[Revisar o corpo pelas falhas observadas] --> E
+    S -->|limite 5 rodadas / 600 mil tokens| RD[Rascunho desativado + falhas no chat]
 ```
 
-- Cada caso roda sem o histórico do chat; os arquivos complementares entram no system como "o que file_read devolveria".
-- Caso negativo passa se o modelo NÃO acionaria a skill; positivo precisa acionar e passar no avaliador.
-- Limites: 5 rodadas, 600 mil tokens; placar por rodada no passo `skill_create` do chat. Nome repetido ganha sufixo `-2`.
+- Perguntas: `skill_creator.plan` com a flag `ask` pode devolver `questions`; o runner mostra um card `ask_question` e, ao responder
+  (ou fechar), retoma com `skill_creator.with_answers`. Seções autônomas não perguntam.
+- Contexto separado: cada caso roda sem o histórico do chat; os arquivos complementares entram como "o que file_read devolveria".
+  Placar mostra a comparação "linha de base X/10 → Y/10".
+- Rápido: `SkillEvaluator` usa `Semaphore` (4); um caso que passou é reaproveitado enquanto a parte que ele testa não muda
+  (acionamento → name+description; execução → corpo + arquivos, sem evals/). Assim, otimizar só a description não reexecuta os casos.
+- Evals salvos em `evals/evals.json` dentro da skill (formato do skill-creator da Anthropic + `should_trigger`).
+- Pausa/continuar mantida: o rascunho (com evals) é a semente de `/skill-creator continuar`.
+
+## Editar com IA (skill-editor)
+Botão "Editar com IA" (ícone de estrela) na lista de skills, ao lado de "Editar código", e na barra do gerenciador de arquivos.
+Abre um chat `Session.skillEditName = <nome>` com só a mensagem de boas-vindas (`skill_editor.welcome`); nada vai ao modelo até o
+usuário pedir. Cada mensagem vira `SkillEditRunner.start` → `SkillEditLoop`. Também pela ferramenta do agente `skill_edit(name, request)`
+("edite a skill X…").
+
+```mermaid
+flowchart TD
+    U[Pedido de mudança] --> L[Carregar a skill instalada]
+    L --> EV[Evals salvos evals/evals.json<br/>+ casos novos do pedido]
+    EV --> BL[Linha de base = versão instalada]
+    BL --> ED[Mudanças mínimas e focadas<br/>arquivos alterados + deleted + summary]
+    ED --> V[Revalidar] --> R{Evals em contexto separado}
+    R -->|passou| W[replaceFiles: substitui + salva evals<br/>diff e resumo no chat]
+    R -->|só acionamento| OD[Otimizar description] --> R
+    R -->|falhou, até 3 rodadas| ED
+    R -->|limite/orçamento| K[Mantém a anterior + explica + diff tentado]
+```
+
+- `SkillRepository.replaceFiles` grava com cópia de segurança (restaura se falhar) e preserva ocultos (marcador de nativa).
+- Diff: `LineDiff` (lista de arquivos +/− e trecho `diff` do SKILL.md).
 
 ## Acionamento (nível 1 da divulgação progressiva)
 O prompt do agente geral traz `<available_skills>` com `<skill><name/><description/><location/></skill>` de cada skill ativa
@@ -100,6 +131,12 @@ concede permissões. As 56 descrições nativas seguem "o que faz" + "Use quando
 - Scripts executados em vez de regenerar código (determinismo, sem gastar contexto) e auditoria de skills de terceiros (descrições
   tratadas como metadados, sem conceder permissões): mesmo artigo.
 - Skills criadas pelo próprio agente (skill-creator; modo rápido no exército): palestra acima.
+- Processo do skill-creator (capturar intenção, entrevistar, evals com/sem skill, avaliador, iterar, otimizar a description,
+  `evals/evals.json`): skill oficial [skill-creator](https://github.com/anthropics/skills/tree/main/skills/skill-creator) do repositório anthropics/skills.
+- Concisão, graus de liberdade, divulgação progressiva (referências a um nível), nomes e descrições em 3ª pessoa (o que faz + quando usar),
+  evals antes da documentação, testar com os modelos de uso e iterar com "Claude A / Claude B" (um escreve, outro usa em contexto limpo):
+  [Skill authoring best practices](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices)
+  ([cópia em docs.claude.com](https://docs.claude.com/en/docs/agents-and-tools/agent-skills/best-practices)).
 
 ## Pausar o skill-creator
 Enquanto o skill-creator roda num chat (`SkillCreatorRunner.active`), o botão Enviar do composer vira Pausar. Pausar cancela a coroutine,
@@ -111,12 +148,16 @@ pula planejar/gerar quando o rascunho é válido). Pausas ficam em memória: fec
 `SkillPromptBlockTest` (formato do bloco, escape, limite, qualidade das 56 descrições), `LineGutterTest`, `SkillActivityTest`, `QuickSkillFactoryTest`,
 `SkillFrontmatterTest`, `SkillZipImporterTest`, `SkillRepositoryTest`, `BuiltinSkillsAssetsTest` (valida as 56 nativas),
 `SkillEditorCreateTest` (criação pelo editor e gerenciador de arquivos), `SyntaxHighlighterTest`, `IncrementalHighlightTest`,
-`SkillCreatorLoopTest` (modelo fake: passa na 2ª rodada, rascunho no limite, nome repetido, não acionamento, orçamento, JSON tolerante).
+`SkillCreatorLoopTest` (modelo fake: evals antes da skill, linha de base, parada antecipada, concorrência limitada, otimização da
+description com reaproveitamento, perguntas, rascunho no limite, nome repetido, orçamento, JSON tolerante), `SkillEditLoopTest`
+(substitui se passar com evals salvos e diff; mantém a anterior se falhar).
 
 ## Limitações
 - Skills desativadas continuam visíveis em `/root/skills` (o `skill_load` recusa).
 - Skill-creator: a avaliação não executa scripts/ (as chamadas isoladas não têm ferramentas); o fluxo vive na memória do processo
-  (fechar o app interrompe) e o custo é alto (~3 chamadas por caso por rodada).
+  (fechar o app interrompe) e o custo é alto (~3 chamadas por caso na 1ª rodada, menos nas seguintes pelo reaproveitamento).
+- Avaliação usa o mesmo modelo do app para executar e julgar (o oficial sugere comparar modelos); sem execução real de scripts.
+- Skill-editor: pausar e "continuar" refaz o pedido de edição do início; editar uma nativa pode ser sobrescrito numa atualização das nativas.
 - O catálogo de bots (`agentbots.json`) foi removido; `tools/skills/build_skills.py` precisa do JSON do histórico do git para
   regenerar as nativas.
 - Editor: com quebra ligada os números vêm do layout do campo (um quadro de atraso ao digitar); realce desligado acima de 1 milhão de caracteres (acima de 20 mil, com debounce); arquivos acima de 1 MB ou binários não abrem no editor.

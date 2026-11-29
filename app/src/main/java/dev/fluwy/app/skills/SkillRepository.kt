@@ -109,6 +109,37 @@ class SkillRepository(val root: File, private val stateFile: File) {
         return name
     }
 
+    /** Arquivos de texto editáveis da skill (caminho relativo → conteúdo); ignora ocultos e arquivos acima de [maxBytes]. */
+    fun readFiles(name: String, maxBytes: Long = 200_000): Map<String, String>? {
+        val sk = find(name) ?: return null
+        return sk.dir.walkTopDown().filter { f -> f.isFile && f.length() <= maxBytes && f.relativeTo(sk.dir).invariantSeparatorsPath.split('/').none { it.startsWith(".") } }
+            .associate { it.relativeTo(sk.dir).invariantSeparatorsPath to it.readText() }
+    }
+
+    /**
+     * Substitui arquivos de uma skill instalada (skill-editor): grava [files] e apaga [removed]; o resto (ocultos como
+     * o marcador de nativa, arquivos grandes) fica como está. Cópia de segurança: se algo
+     * falhar no meio, a versão anterior volta inteira.
+     */
+    @Synchronized
+    fun replaceFiles(name: String, files: Map<String, String>, removed: Set<String> = emptySet()): Boolean {
+        val sk = find(name) ?: return false
+        val bak = File(root, ".bak-${System.nanoTime()}")
+        return try {
+            sk.dir.copyRecursively(bak, overwrite = true)
+            removed.forEach { p -> File(sk.dir, p).takeIf { it.canonicalPath.startsWith(sk.dir.canonicalPath + File.separator) }?.delete() }
+            files.forEach { (p, c) ->
+                val f = File(sk.dir, p)
+                require(f.canonicalPath.startsWith(sk.dir.canonicalPath + File.separator)) { "caminho fora da skill: $p" }
+                f.parentFile?.mkdirs(); f.writeText(c)
+            }
+            true
+        } catch (t: Throwable) {
+            sk.dir.deleteRecursively(); bak.copyRecursively(sk.dir, overwrite = true)
+            false
+        } finally { bak.deleteRecursively(); refresh() }
+    }
+
     fun uniqueName(base: String): String {
         fun taken(n: String) = find(n) != null || File(root, n).exists()
         if (!taken(base)) return base

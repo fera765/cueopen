@@ -49,6 +49,7 @@ object ToolActivityLabels {
         "browser_wait_for" -> "Aguardando a página" to Activity.Kind.BROWSER
         "skill_load" -> "Carregando skill" to Activity.Kind.THINKING
         "skill_create" -> "Criando skill" to Activity.Kind.THINKING
+        "skill_edit" -> "Editando skill" to Activity.Kind.THINKING
         "file_search" -> "Procurando nos arquivos" to Activity.Kind.EDITOR
         "page_create" -> "Criando página" to Activity.Kind.EDITOR
         "page_update" -> "Atualizando página" to Activity.Kind.EDITOR

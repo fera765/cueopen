@@ -9,8 +9,11 @@ import java.io.File
  * Arquivos inválidos voltam uma vez ao modelo com os erros ([MAX_FIXES]).
  */
 class SkillGenerator(private val model: CreatorModel, private val meter: TokenMeter) {
-    suspend fun generate(request: String, plan: SkillPlan): Map<String, String> {
-        val r = model.complete(null, Prompts.render("skill_creator.generate", mapOf("request" to request, "plan" to plan.raw, "name" to plan.name)), 12_000, json = true)
+    /** Skill MÍNIMA que resolve os [cases] já escritos (evals primeiro). Sem casos (modo rápido), só pelo plano. */
+    suspend fun generate(request: String, plan: SkillPlan, cases: List<TestCase> = emptyList()): Map<String, String> {
+        val evals = cases.joinToString("\n") { (if (it.shouldTrigger) "[deve acionar] " else "[NÃO deve acionar] ") + it.prompt.take(300) +
+            (if (it.criteria.isEmpty()) "" else " — critérios: " + it.criteria.joinToString("; ")) }.ifBlank { "(sem casos)" }
+        val r = model.complete(null, Prompts.render("skill_creator.generate", mapOf("request" to request, "plan" to plan.raw, "name" to plan.name, "evals" to evals)), 12_000, json = true)
         meter.add(r.tokens)
         return fixUntilValid(CreatorJson.files(r.text), plan.name)
     }
@@ -22,6 +25,33 @@ class SkillGenerator(private val model: CreatorModel, private val meter: TokenMe
         val next = CreatorJson.files(r.text)
         // Revisão ilegível: mantém a versão anterior (a rodada seguinte avalia de novo).
         return if (next.isEmpty()) files else fixUntilValid(next, name).takeIf { validate(it, name).isEmpty() } ?: files
+    }
+
+    /** Otimização da description para acionamento: só muda o frontmatter (o corpo já passa na execução). */
+    suspend fun optimizeDescription(name: String, files: Map<String, String>, failures: String, cases: List<TestCase>): Map<String, String> {
+        val md = files["SKILL.md"] ?: return files
+        val fm = SkillFrontmatter.parse(md)
+        val r = model.complete(null, Prompts.render("skill_creator.description", mapOf("name" to name, "description" to fm.description, "failures" to failures,
+            "should" to cases.filter { it.shouldTrigger }.joinToString("\n") { "- " + it.prompt.take(200) },
+            "should_not" to cases.filter { !it.shouldTrigger }.joinToString("\n") { "- " + it.prompt.take(200) })), 1_500, json = true)
+        meter.add(r.tokens)
+        val desc = CreatorJson.str(CreatorJson.obj(r.text), "description").replace(Regex("\\s+"), " ").trim().take(SkillFrontmatter.DESCRIPTION_MAX)
+        if (desc.isBlank()) return files
+        val next = files + ("SKILL.md" to replaceDescription(md, desc))
+        return next.takeIf { validate(it, name).isEmpty() } ?: files
+    }
+
+    /** Modo edição: mudanças mínimas pedidas pelo usuário. Devolve os arquivos completos (alterados + mantidos) e o resumo. */
+    suspend fun edit(request: String, name: String, files: Map<String, String>, failures: String = ""): Pair<Map<String, String>, String> {
+        val r = model.complete(null, Prompts.render("skill_creator.edit", mapOf("request" to request, "name" to name,
+            "files" to CreatorJson.encodeFiles(SkillEvals.skillOnly(files)), "failures" to failures), mapOf("retry" to failures.isNotBlank())), 12_000, json = true)
+        meter.add(r.tokens)
+        val o = CreatorJson.obj(r.text)
+        val changed = CreatorJson.files(r.text).filterKeys { !it.startsWith("evals/") }
+        val deleted = CreatorJson.list(o, "deleted").filter { it != "SKILL.md" && !it.startsWith("evals/") }.toSet()
+        if (changed.isEmpty() && deleted.isEmpty()) return files to ""
+        val merged = (files - deleted) + changed
+        return fixUntilValid(merged, name) to CreatorJson.str(o, "summary").take(1_000)
     }
 
     private suspend fun fixUntilValid(start: Map<String, String>, name: String): Map<String, String> {
@@ -41,7 +71,14 @@ class SkillGenerator(private val model: CreatorModel, private val meter: TokenMe
         const val MAX_SKILL_MD_LINES = 500
         const val MAX_FILE_CHARS = 200_000
         const val MAX_FILES = 40
-        private val ALLOWED_DIRS = setOf("conhecimento", "scripts", "assets")
+        private val ALLOWED_DIRS = setOf("conhecimento", "scripts", "assets", "evals")
+
+        /** Troca a linha description do frontmatter (aspas duplas, escapadas). */
+        fun replaceDescription(md: String, desc: String): String {
+            val q = "description: \"" + desc.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+            val re = Regex("(?m)^description:[ \\t]*.*(?:\\n[ \\t]+\\S.*)*$")
+            return if (re.containsMatchIn(md)) md.replaceFirst(re, Regex.escapeReplacement(q)) else md
+        }
 
         /** Erros em pt-BR; vazio = pode gravar. */
         fun validate(files: Map<String, String>, name: String): List<String> {
@@ -53,7 +90,7 @@ class SkillGenerator(private val model: CreatorModel, private val meter: TokenMe
             if (md.lines().size > MAX_SKILL_MD_LINES) errs += "SKILL.md tem ${md.lines().size} linhas; mova detalhes para conhecimento/ (máx. $MAX_SKILL_MD_LINES)."
             if (files.size > MAX_FILES) errs += "Arquivos demais (${files.size}; máx. $MAX_FILES)."
             files.forEach { (path, content) ->
-                if (!safePath(path)) errs += "Caminho não permitido: $path (use SKILL.md, conhecimento/, scripts/ ou assets/)."
+                if (!safePath(path)) errs += "Caminho não permitido: $path (use SKILL.md, conhecimento/, scripts/, assets/ ou evals/)."
                 if (content.length > MAX_FILE_CHARS) errs += "Arquivo grande demais: $path."
             }
             return errs

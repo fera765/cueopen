@@ -710,6 +710,7 @@ class AgentRunner(
         val cur = store.session(sessionId)?.items?.firstOrNull { it.id == item.id } as? ChatItem.Question ?: return
         if (cur.state != "pending") return
         store.replaceItem(sessionId, cur.copy(answers = answers, state = "answered"))
+        if (dev.fluwy.app.skills.creator.SkillCreatorRunner.onAnswered(sessionId, AskTools.answersMessage(cur.questions, answers))) return
         send(sessionId, AskTools.answersMessage(cur.questions, answers), showUserMessage = false)
     }
 
@@ -717,6 +718,7 @@ class AgentRunner(
         val cur = store.session(sessionId)?.items?.firstOrNull { it.id == item.id } as? ChatItem.Question ?: return
         if (cur.state != "pending") return
         store.replaceItem(sessionId, cur.copy(state = "dismissed"))
+        if (dev.fluwy.app.skills.creator.SkillCreatorRunner.onAnswered(sessionId, null)) return
         send(sessionId, AskTools.DISMISSED_MESSAGE, showUserMessage = false)
     }
 
