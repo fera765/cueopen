@@ -304,6 +304,7 @@ internal fun AgentRunner.systemPrompt(
                     visits.forEach { appendLine(it) }
                     appendLine(dev.fluwy.app.prompts.Prompts.render("agent_system.59", mapOf<String, Any?>("lb" to "{{")))
                 }
+                ExplorationLog.promptBlock(sessionId).takeIf { it.isNotBlank() }?.let { appendLine(); appendLine(it) }
                 if (agent?.useBrowser != false) store.state.value.browserLogins.filter { l -> l.status == "active" && (l.allowedAgentIds.isEmpty() || agent?.id in l.allowedAgentIds) }
                     .takeIf { it.isNotEmpty() }?.let { ls -> appendLine(dev.fluwy.app.prompts.Prompts.render("agent_system.60", mapOf<String, Any?>("lb" to "{{")) +
                         ls.joinToString { it.domain } + dev.fluwy.app.prompts.Prompts.render("agent_system.61", mapOf<String, Any?>("lb" to "{{"))) }

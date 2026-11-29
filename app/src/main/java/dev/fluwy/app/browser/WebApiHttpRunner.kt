@@ -1,0 +1,99 @@
+package dev.fluwy.app.browser
+
+import dev.fluwy.app.data.WebApi
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.util.concurrent.TimeUnit
+
+/**
+ * Motor do modo "http": requisição direta com o OkHttp do app (sem WebView). Mesmo proxy do browser, DNS seguro
+ * ([SafeDns]), redirecionamentos conferidos um a um (máx. 5; cabeçalhos próprios caem ao trocar de host), resposta
+ * limitada a [MAX_BYTES], gzip transparente do OkHttp (não anunciamos br) e cookies do browser só para o domínio
+ * da própria URL (CookieManager devolve apenas os cookies daquela URL).
+ */
+object WebApiHttpRunner {
+    const val MAX_BYTES = 2L * 1024 * 1024
+    const val MAX_REDIRECTS = 5
+    private const val UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
+    private val base by lazy { OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).dns(SafeDns()).connectTimeout(15, TimeUnit.SECONDS).build() }
+
+    private fun fail(slug: String, msg: String, status: Int? = null) = buildJsonObject {
+        put("api", slug); put("ok", false); put("mode", "http"); status?.let { put("status", it) }; put("error", msg)
+    }.toString()
+
+    /**
+     * @param secrets resolve `{{secret:x}}` (cofre da sessão); sem sessão os marcadores ficam e a chamada é recusada.
+     * @param cookies cookies do browser para uma URL (ou null); [client] aplica o proxy do app.
+     * @param dryRun valida e monta a requisição sem enviar (teste de ação que altera estado).
+     */
+    suspend fun run(
+        a: WebApi, args: JsonObject, secrets: (String) -> String = { it },
+        cookies: (String) -> String? = { null }, client: (OkHttpClient) -> OkHttpClient = { it }, dryRun: Boolean = false,
+    ): String = withContext(Dispatchers.IO) {
+        val spec = a.http ?: return@withContext fail(a.slug, "API sem especificação http")
+        WebApiHttpGuard.checkSpec(spec).takeIf { it.isNotEmpty() }?.let { return@withContext fail(a.slug, "especificação inválida: " + it.joinToString("; ")) }
+        val built = runCatching { WebApiHttpTemplate.build(spec, args, a.params) }.getOrElse { return@withContext fail(a.slug, it.message ?: "template inválido") }
+        WebApiHttpGuard.checkUrl(built.url)?.let { return@withContext fail(a.slug, it) }
+        if (dryRun) return@withContext buildJsonObject {
+            put("api", a.slug); put("ok", true); put("mode", "http"); put("dry_run", true)
+            put("results", JsonArray(listOf(buildJsonObject { put("method", built.method); put("url", built.url); put("headers", JsonObject(built.headers.mapValues { JsonPrimitive(it.value) })); built.body?.let { put("body", it.take(2000)) }; put("note", "teste seguro: requisição montada e validada; nada foi enviado") })))
+        }.toString()
+        val url0 = secrets(built.url); val headers0 = built.headers.mapValues { secrets(it.value) }; val body0 = built.body?.let(secrets)
+        if (listOf(url0, body0.orEmpty()).plus(headers0.values).any { it.contains("{{secret:") }) return@withContext fail(a.slug, "segredo do cofre indisponível nesta chamada (peça com ask_secure)")
+        val http = runCatching { client(base).newBuilder().readTimeout(spec.timeoutS.toLong(), TimeUnit.SECONDS).callTimeout(spec.timeoutS + 15L, TimeUnit.SECONDS).build() }
+            .getOrElse { return@withContext fail(a.slug, "proxy: ${it.message}") }
+        val started = System.currentTimeMillis()
+        var url = url0; var method = built.method; var body = body0; var custom = headers0
+        val firstHost = url.toHttpUrlOrNull()?.host
+        repeat(MAX_REDIRECTS + 1) {
+            WebApiHttpGuard.checkUrl(url)?.let { return@withContext fail(a.slug, "redirecionamento bloqueado: $it") }
+            val hu = url.toHttpUrlOrNull() ?: return@withContext fail(a.slug, "URL inválida: ${url.take(120)}")
+            val rb = Request.Builder().url(hu).header("User-Agent", UA).header("Accept", "application/json, text/plain, */*")
+            // ao sair do host original, cabeçalhos próprios (podem levar segredos) não seguem
+            if (hu.host == firstHost) custom.forEach { (k, v) -> rb.header(k, v) }
+            if (spec.useCookies) cookies(hu.toString())?.takeIf { it.isNotBlank() }?.let { rb.header("Cookie", it) }
+            val reqBody = body?.toRequestBody((built.contentType ?: "text/plain").toMediaTypeOrNull())
+            rb.method(method, if (method in setOf("GET", "HEAD")) null else (reqBody ?: ByteArray(0).toRequestBody(null)))
+            val resp = runCatching { http.newCall(rb.build()).execute() }.getOrElse { return@withContext fail(a.slug, "rede: ${it.javaClass.simpleName}: ${it.message?.take(160)}") }
+            resp.use { r ->
+                if (r.code in setOf(301, 302, 303, 307, 308)) {
+                    val loc = r.header("Location") ?: return@withContext fail(a.slug, "redirecionamento sem Location", r.code)
+                    url = hu.resolve(loc)?.toString() ?: return@withContext fail(a.slug, "Location inválido", r.code)
+                    if (r.code == 303 || (r.code in 301..302 && method == "POST")) { method = "GET"; body = null }
+                    if (url.toHttpUrlOrNull()?.host != firstHost) custom = emptyMap()
+                    return@repeat
+                }
+                val src = r.body?.source() ?: return@withContext fail(a.slug, "resposta vazia", r.code)
+                src.request(MAX_BYTES + 1)
+                if (src.buffer.size > MAX_BYTES) return@withContext fail(a.slug, "resposta maior que ${MAX_BYTES / 1024 / 1024} MB", r.code)
+                val charset = r.body?.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
+                val text = src.buffer.readString(charset)
+                if (!r.isSuccessful) return@withContext fail(a.slug, "HTTP ${r.code}: ${text.replace(Regex("\\s+"), " ").take(300)}", r.code)
+                val root = runCatching { Json.parseToJsonElement(text) }.getOrNull()
+                val results = when {
+                    root != null -> runCatching { WebApiHttpTemplate.map(root, spec.resultsPath, spec.fields) }.getOrElse { return@withContext fail(a.slug, "mapeamento: ${it.message}", r.code) }
+                    spec.resultsPath != "$" || spec.fields.isNotEmpty() -> return@withContext fail(a.slug, "resposta não é JSON (${r.header("Content-Type") ?: "?"}); mapeamento impossível", r.code)
+                    else -> listOf(buildJsonObject { put("text", text.take(20_000)) })
+                }
+                return@withContext buildJsonObject {
+                    put("api", a.slug); put("ok", true); put("mode", "http"); put("args", args); put("status", r.code)
+                    put("url", hu.newBuilder().query(null).build().toString())
+                    put("took_ms", System.currentTimeMillis() - started)
+                    put("results", JsonArray(results)); put("count", results.size)
+                }.toString()
+            }
+        }
+        fail(a.slug, "redirecionamentos demais (> $MAX_REDIRECTS)")
+    }
+}

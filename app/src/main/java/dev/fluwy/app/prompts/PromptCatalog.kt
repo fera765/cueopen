@@ -9,7 +9,7 @@ data class PromptDef(val id: String, val group: String, val title: String, val d
 /** Catálogo de todos os prompts do app, na ordem em que aparecem em Configurações > Prompts. */
 object PromptCatalog {
     val all: List<PromptDef> by lazy {
-        listOf(DefaultsAgente.all, DefaultsMemoriaEContexto.all, DefaultsConectores.all, DefaultsFluxos.all, DefaultsVoz.all, DefaultsBrowser.all, DefaultsSkills.all, DefaultsSecoes.all).flatten()
+        listOf(DefaultsAgente.all, DefaultsExploracao.all, DefaultsMemoriaEContexto.all, DefaultsConectores.all, DefaultsFluxos.all, DefaultsVoz.all, DefaultsBrowser.all, DefaultsSkills.all, DefaultsSecoes.all).flatten()
     }
     private val index by lazy { all.associateBy { it.id } }
 

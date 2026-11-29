@@ -82,7 +82,7 @@ class AgentRunner(
     internal val terminals: dev.fluwy.app.sandbox.TerminalManager,
     internal val ctx: android.content.Context,
 ) {
-    init { ExecutionLedger.dirResolver = { id -> sandbox.workspaceFor(id) } }
+    init { ExecutionLedger.dirResolver = { id -> sandbox.workspaceFor(id) }; ExplorationLog.dirResolver = { id -> sandbox.workspaceFor(id) } }
     internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     /** Registro explícito do ciclo de vida de cada chamada de ferramenta. */
     val executions = ToolExecutionManager()

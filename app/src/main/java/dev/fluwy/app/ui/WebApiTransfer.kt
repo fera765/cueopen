@@ -108,7 +108,7 @@ private fun InstallDialog(text: String, onClose: () -> Unit) {
             busy = true; result = ""
             scope.launch {
                 val targs = if (api.sensitive) JsonObject(o + mapOf("__dry_run" to JsonPrimitive("true"), "confirmed" to JsonPrimitive("true"))) else o
-                val out = runCatching { withContext(Dispatchers.IO) { dev.fluwy.app.browser.WebApiHub.dryOk(api.slug, WebApiRunner.run(ctx, api, targs)) } }
+                val out = runCatching { withContext(Dispatchers.IO) { dev.fluwy.app.browser.WebApiHub.dryOk(api.slug, dev.fluwy.app.browser.WebApiHub.execute(ctx, api, targs, dryRun = targs["__dry_run"]?.toString()?.contains("true") == true)) } }
                     .getOrElse { "erro: ${it.message}" }
                 if (WebApiPackage.passed(out)) {
                     app.store.upsertWebApi(api)

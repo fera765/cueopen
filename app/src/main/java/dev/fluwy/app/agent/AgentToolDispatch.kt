@@ -561,6 +561,7 @@ internal suspend fun AgentRunner.executeTool(
                 }
             }
         }
+        "exploration_note" -> ExplorationLog.note(sessionId, s("target"), s("text"))
         "notes_write" -> {
             val f = ctxMgr.notesFile(sessionId)
             if (a["append"]?.jsonPrimitive?.booleanOrNull != false && f.exists()) f.appendText("\n" + s("content")) else f.writeText(s("content"))
