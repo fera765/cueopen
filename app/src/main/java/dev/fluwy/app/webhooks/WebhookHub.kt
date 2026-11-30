@@ -100,6 +100,14 @@ object WebhookHub {
         all(app).forEach { WebhookPollWorker.cancel(app, it.slug) }  // agendamentos antigos de 15 min
         (app as? dev.fluwy.app.FluwyApp)?.let { WebhookPollLoop.sync(it) }
         WebhookTunnel.restore(app)
+        // Servidor local global (todas as rotas: /hook/<slug>/<token>, /whatsapp, /webapi): health check a cada 30 s.
+        scope.launch {
+            while (true) {
+                runCatching { WebhookServerHealth.ensure(app) }.onFailure { ErrorLog.log("webhooks", it, "health check do servidor local") }
+                kotlinx.coroutines.delay(30_000)
+            }
+        }
+        runCatching { if (wantsWhatsApp(app)) WhatsAppHub.start(app) }
         scope.launch {
             while (true) {
                 runCatching { deliverDue(app) }.onFailure { ErrorLog.log("webhooks", it, "entrega") }
@@ -115,20 +123,21 @@ object WebhookHub {
     /** Entrada única de eventos (push, poll, WhatsApp, teste). */
     fun ingest(ctx: Context, slug: String, payload0: JsonObject, source: String, rateLimited: Boolean = true): IngestResult {
         val h = find(ctx, slug) ?: return IngestResult(false, "webhook não existe")
-        if (!h.enabled) return IngestResult(false, "webhook pausado")
+        if (!h.enabled) { WebhookAudit.log("evento ignorado slug=$slug origem=$source: webhook pausado"); return IngestResult(false, "webhook pausado") }
         // Nunca guardar/entregar tokens que tenham vindo no payload (ex.: URL do webhook do WhatsApp).
         val payload = JsonObject(payload0 - "webhook" - "__token")
         val raw = payload.toString()
         if (raw.toByteArray().size > HubWebhook.MAX_PAYLOAD_BYTES) return IngestResult(false, "payload grande demais")
         val now = System.currentTimeMillis()
         if (rateLimited && source != "push" && !limiter.allow("in|$slug", h.ratePerMinute, now)) {
-            ErrorLog.log("webhooks", "rate limit: evento descartado em $slug ($source)"); return IngestResult(false, "limite de eventos por minuto")
+            ErrorLog.log("webhooks", "rate limit: evento descartado em $slug ($source)"); WebhookAudit.log("evento descartado slug=$slug: limite por minuto"); return IngestResult(false, "limite de eventos por minuto")
         }
         val warnings = WebhookSchema.validate(schemaOf(h), payload).take(10)
         val id = WebhookRouter.eventId(payload)
         val ev = WebhookEvent(id = id, slug = slug, receivedAt = now, payload = raw, warnings = warnings, source = source)
         val targets = WebhookRouter.targets(slug, payload, flowNodes(ctx), queue(ctx).state().chatTriggers)
-        if (!queue(ctx).enqueue(ev, targets)) return IngestResult(true, "duplicado (já recebido)", id)
+        WebhookAudit.routing(slug, source, id, payload, flowNodes(ctx), queue(ctx).state().chatTriggers, targets)
+        if (!queue(ctx).enqueue(ev, targets)) { WebhookAudit.log("evento duplicado slug=$slug id=${WebhookAudit.short(id)} (já recebido)"); return IngestResult(true, "duplicado (já recebido)", id) }
         android.util.Log.i("FluwyWebhook", "evento slug=$slug origem=$source id=${id.take(40)} destinos=${targets.size} avisos=${warnings.size}")
         if (warnings.isNotEmpty()) persist(ctx, (find(ctx, slug) ?: h).copy(lastError = "fora do formato: " + warnings.first()))
         changed(); wake.trySend(Unit)
@@ -174,6 +183,22 @@ object WebhookHub {
     }
 
     fun kick() { wake.trySend(Unit) }
+
+    /** O escutador do WhatsApp precisa rodar mesmo com o "webhook do WhatsApp" desligado se algo consome o item whatsapp. */
+    fun wantsWhatsApp(ctx: Context): Boolean {
+        val h = queue(ctx).hook(HubWebhook.WHATSAPP_SLUG) ?: return false
+        if (!h.enabled) return false
+        return queue(ctx).state().chatTriggers.any { it.enabled && it.slug == HubWebhook.WHATSAPP_SLUG } ||
+            WorkflowStore.flows.value.any { w -> w.enabled && w.nodes.any { it.type == NODE_TYPE && it.config["webhook"].orEmpty().trim() == HubWebhook.WHATSAPP_SLUG } }
+    }
+
+    /** Busca tolerante (agente): slug, id ou nome, sem diferenciar maiúsculas. */
+    fun resolve(ctx: Context, key: String): HubWebhook? {
+        val k = key.trim(); if (k.isEmpty()) return null
+        val all = all(ctx)
+        return all.firstOrNull { it.slug.equals(k, true) } ?: all.firstOrNull { it.id.equals(k, true) } ?: all.firstOrNull { it.name.equals(k, true) }
+            ?: all.firstOrNull { WebhookFilterLogic.norm(it.name) == WebhookFilterLogic.norm(k) } ?: all.singleOrNull { WebhookFilterLogic.norm(it.name).contains(WebhookFilterLogic.norm(k)) }
+    }
 
     /** Resumo para o modelo (sem token): slug, origem, estado, formato de saída e expressões. */
     fun describeForModel(ctx: Context, h: HubWebhook): String {

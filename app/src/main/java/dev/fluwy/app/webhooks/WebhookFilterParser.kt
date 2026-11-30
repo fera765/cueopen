@@ -36,6 +36,8 @@ object WebhookFilterParser {
     /** Locuções com " e " protegidas antes de separar cláusulas por " e ". */
     private val PHRASES = listOf(" nao e nenhum de " to " nao_eh_nenhum_de ", " e um de " to " eh_um_de ", " e uma de " to " eh_um_de ",
         " e diferente de " to " eh_diferente_de ", " e igual a " to " eh_igual_a ", " nao e " to " nao_eh ")
+    private val PHONE = Regex("\\+?\\d[\\d\\s().-]{6,}\\d")
+    private val PHONE_CANDS = listOf("chat", "from", "phone", "telefone", "number", "numero", "wa_id", "jid", "author", "sender")
     private val SUFFIX_OPS = listOf(" nao existe " to "not_exists", " esta vazio " to "not_exists", " vazio " to "not_exists", " existe " to "exists", " preenchido " to "exists")
 
     private fun pick(fields: List<String>, cands: List<String>): String? {
@@ -91,6 +93,12 @@ object WebhookFilterParser {
             val clause = " " + clause0.trim() + " "
             if (clause.isBlank()) continue
             explicit(clause, fields)?.let { rules += it; continue }
+            // Telefone ("do número +55 (11) 99999-8888", "contato 11 98888-7777") → op phone no campo de id/remetente.
+            PHONE.find(clause)?.let { m ->
+                val d = m.value.filter { it.isDigit() }
+                val f = pick(fields, PHONE_CANDS)
+                if (d.length in 8..15 && f != null) { rules += FilterRule(f, "phone", d); continue }
+            }
             val from = Regex("\\b(?:de|do|da|from|enviad[oa]s? por)\\s+(.+)").find(clause)
             val subj = Regex("\\b(?:assunto|titulo)\\s+(.+)").find(clause)
             val about = Regex("\\b(?:sobre|com|mencionando|contendo|falando de)\\s+(.+)").find(clause)

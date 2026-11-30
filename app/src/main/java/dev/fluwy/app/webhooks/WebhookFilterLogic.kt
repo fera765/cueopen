@@ -16,7 +16,9 @@ import java.text.Normalizer
  */
 object WebhookFilterLogic {
     val OPS = setOf("eq", "neq", "contains", "not_contains", "starts_with", "ends_with", "gt", "gte", "lt", "lte",
-        "exists", "not_exists", "in", "not_in", "regex", "before", "after")
+        "exists", "not_exists", "in", "not_in", "regex", "before", "after", "phone")
+    /** Campos onde um número de telefone/JID pode estar (op phone procura neles se o campo indicado não casar). */
+    private val PHONE_FIELDS = listOf("chat", "from", "author", "sender", "phone", "telefone", "number", "numero", "jid", "wa_id")
     private val NO_VALUE = setOf("exists", "not_exists")
     private val IDX = Regex("\\[(\\d+)\\]")
 
@@ -49,7 +51,7 @@ object WebhookFilterLogic {
         return when (r.op) {
             "eq" -> if (an != null && bn != null) an == bn else a == b
             "neq" -> if (an != null && bn != null) an != bn else a != b
-            "contains" -> present && alts(b).any { a.contains(it) }
+            "contains" -> present && alts(b).any { a.contains(it) || PhoneMatch.same(raw, it) }
             "not_contains" -> alts(b).none { a.contains(it) }
             "starts_with" -> present && alts(b).any { a.startsWith(it) }
             "ends_with" -> present && alts(b).any { a.endsWith(it) }
@@ -59,6 +61,7 @@ object WebhookFilterLogic {
             "gte" -> an != null && bn != null && an >= bn
             "lt" -> an != null && bn != null && an < bn
             "lte" -> an != null && bn != null && an <= bn
+            "phone" -> PhoneMatch.same(raw, r.value) || PHONE_FIELDS.any { k -> k != r.field && PhoneMatch.same(text((payload as? JsonObject)?.get(k)), r.value) }
             "regex" -> present && SafeRegex.find(r.value, raw)
             "before", "after" -> {
                 val t = WebhookDates.parse(raw, now) ?: return false
@@ -67,6 +70,16 @@ object WebhookFilterLogic {
             }
             else -> false
         }
+    }
+
+    /** Por que o payload NÃO casa (auditoria): primeira regra que falhou ou o texto ausente; null = casa. */
+    fun explain(f: WebhookFilter, payload: JsonElement, now: Long = System.currentTimeMillis()): String? {
+        if (matches(f, payload, now)) return null
+        val rules = f.rules.filter { it.op in OPS && it.field.isNotBlank() }
+        val failed = rules.filterNot { ruleMatches(it, payload, now) }
+        if (failed.isNotEmpty() && (f.mode != "any" || failed.size == rules.size))
+            return failed.joinToString("; ") { r -> "${r.field} ${OP_LABEL[r.op] ?: r.op} \"${r.value}\" (valor: \"${text(at(payload, r.field)).take(60)}\")" }
+        return "texto não contém \"${f.text}\""
     }
 
     fun matches(f: WebhookFilter, payload: JsonElement, now: Long = System.currentTimeMillis()): Boolean {
@@ -113,7 +126,7 @@ object WebhookFilterLogic {
 
     val OP_LABEL = mapOf("eq" to "é igual a", "neq" to "é diferente de", "contains" to "contém", "not_contains" to "não contém", "starts_with" to "começa com",
         "ends_with" to "termina com", "gt" to ">", "gte" to "≥", "lt" to "<", "lte" to "≤", "exists" to "existe", "not_exists" to "não existe",
-        "in" to "é um de", "not_in" to "não é nenhum de", "regex" to "casa com a regex", "before" to "antes de", "after" to "depois de")
+        "in" to "é um de", "not_in" to "não é nenhum de", "regex" to "casa com a regex", "phone" to "é o telefone", "before" to "antes de", "after" to "depois de")
 
     /** Resumo legível para confirmar com o usuário. */
     fun summary(f: WebhookFilter): String {

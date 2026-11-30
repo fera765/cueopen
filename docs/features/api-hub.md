@@ -171,6 +171,14 @@ Um só avaliador (`WebhookFilterLogic`) para gatilhos de chat e o nó de fluxo. 
 - Texto → filtro (`WebhookFilterParser`): sinônimos pt-BR (acima de, mais de, pelo menos, no máximo, até, inclui, tem, sem, termina com, é um de, diferente de, não é, antes/depois de, desde, existe, está vazio…), "ou" → modo any, campos por sinônimo (assunto, remetente, texto, data, valor). Sempre validado contra o schema (`check`: campo, operador, valor, tipo numérico, data, regex) com **prévia** (`preview`: casa com o exemplo? quantos dos 30 eventos recentes casam).
 - Nó "Webhook do API Hub": `filter_json` (estruturado) ou `filter` (texto convertido pelo parser). Editor na UI (`WebhookFilterEditor`: campo/operador/valor, E/OU, converter texto, prévia) e via agente (config `filter_json`); validado em `WfQuality.structural`.
 
+### Servidor global, WhatsApp e auditoria
+
+- **Servidor único** (`WaLocalServer`, 127.0.0.1:8787…): todas as rotas (`/hook/<slug>/<token>`, `/whatsapp/<token>`, `/webapi/<token>`); sobe ao abrir o app e `WebhookServerHealth` verifica a cada 30 s (socket fechado ou sem aceitar conexão → reinicia).
+- **WhatsApp → webhook**: o escutador (`WhatsAppHub`) também liga quando há gatilho de chat ou fluxo ativo usando o item `whatsapp` (`WebhookHub.wantsWhatsApp`), mesmo com o "webhook do WhatsApp" desligado. Toda mensagem aceita (escutador ou catch-up) vira evento do item `whatsapp`.
+- **Telefone**: op `phone` (e fallback em `contains`) compara os 8 últimos dígitos ignorando +, espaços, parênteses, hífens e `@c.us`/`@s.whatsapp.net` (tolera DDI/DDD ausentes e o 9º dígito); procura também em `from/author/sender/phone…`. "mensagem do número +55 (11) 9…" vira `chat phone <dígitos>`. Chats `@lid` não têm número no id.
+- **Auditoria** (`WebhookAudit` → ActivityLog/diagnóstico, sem payload nem tokens): mensagem do WhatsApp recebida/ignorada e por quê, evento recebido, para cada gatilho de chat/fluxo "CASOU" ou "não casou — <regra> (valor: …)", duplicado, adiado (agrupamento/teto), sessão acordada.
+- Agente: `chat_webhook_trigger`/`webhook_test`/`webhook_delete` aceitam slug, id ou nome (sem diferenciar maiúsculas); o erro lista os slugs válidos.
+
 ### Rate limit
 
 `WebhookRateLimiter` persistido em `files/webhooks/rate.txt` (janela deslizante de 1 min; sobrevive a reinício).

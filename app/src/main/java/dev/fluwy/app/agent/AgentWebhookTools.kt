@@ -119,7 +119,7 @@ internal suspend fun AgentRunner.webhookTool(sessionId: String, name: String, a:
                 "\nFormato de saída:\n" + WebhookSchema.describe(schema) + "\nPróximo passo: webhook_test slug=$slug."
         }
         "webhook_test" -> {
-            val h = WebhookHub.find(ctx, s("slug")) ?: return "ERRO: webhook não existe (veja webhook_list)."
+            val h = WebhookHub.resolve(ctx, s("slug")) ?: return "ERRO: webhook não existe. Slugs válidos: " + WebhookHub.all(ctx).joinToString { it.slug }
             if (b("check") && h.origin == HubWebhook.ORIGIN_POLL) return "Verificação real: " + WebhookPollWorker.poll(app, h.slug)
             val ex = WebhookHub.sampleOf(h)
             val errs = WebhookSchema.validate(WebhookHub.schemaOf(h), ex)
@@ -128,7 +128,7 @@ internal suspend fun AgentRunner.webhookTool(sessionId: String, name: String, a:
                 (if (errs.isEmpty()) " Exemplo válido contra o formato de saída." else " Exemplo fora do formato:\n" + errs.joinToString("\n") { "• $it" })
         }
         "webhook_delete" -> {
-            val h = WebhookHub.find(ctx, s("slug")) ?: return "ERRO: webhook não existe."
+            val h = WebhookHub.resolve(ctx, s("slug")) ?: return "ERRO: webhook não existe. Slugs válidos: " + WebhookHub.all(ctx).joinToString { it.slug }
             if (h.origin == HubWebhook.ORIGIN_WHATSAPP) return "ERRO: o webhook do WhatsApp é nativo e não pode ser removido (pode ser pausado na tela)."
             WebhookHub.remove(ctx, h.slug); return "Webhook ${h.slug} removido."
         }
@@ -156,7 +156,9 @@ private fun AgentRunner.chatWebhookTrigger(sessionId: String, a: JsonObject, s: 
             q.removeChatTrigger(t.id); return "Gatilho ${t.id} removido."
         }
         "preview", "create" -> {
-            val h = WebhookHub.find(ctx, s("slug")) ?: return "ERRO: webhook não existe. Liste com webhook_list e pergunte ao usuário qual usar (ou crie um com webhook_save)."
+            val key = s("slug").ifBlank { s("webhook") }
+            val h = WebhookHub.resolve(ctx, key) ?: return "ERRO: webhook \"$key\" não existe. Use em slug um destes (slug · nome): " +
+                WebhookHub.all(ctx).joinToString("; ") { "${it.slug} · ${it.name}" }.ifBlank { "nenhum — crie com webhook_save" } + "."
             val typed = WebhookSchema.fields(WebhookHub.schemaOf(h))
             val fields = typed.map { it.first }
             val given = (a["filter"] as? JsonObject)?.let(::parseFilter)
@@ -174,6 +176,8 @@ private fun AgentRunner.chatWebhookTrigger(sessionId: String, a: JsonObject, s: 
             val t = ChatWebhookTrigger(sessionId = sessionId, slug = h.slug, condition = s("condition").take(300), filter = f,
                 instruction = s("instruction").take(800), debounceSeconds = (i("debounce_s") ?: 60).coerceIn(0, 3600), maxPerHour = (i("max_por_hora") ?: 12).coerceIn(1, 120))
             q.upsertChatTrigger(t)
+            dev.fluwy.app.webhooks.WebhookAudit.log("gatilho de chat criado id=${t.id} slug=${t.slug} sess=${sessionId.take(8)} quando: ${WebhookFilterLogic.summary(f)}")
+            if (h.slug == HubWebhook.WHATSAPP_SLUG) runCatching { dev.fluwy.app.browser.WhatsAppHub.start(ctx) }
             return "OK: gatilho ${t.id} ativo nesta conversa.\n$summary\nO usuário vê e pausa/remove em Agenda › Gatilhos ou pedindo aqui."
         }
     }
