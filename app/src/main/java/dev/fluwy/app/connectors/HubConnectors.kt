@@ -107,7 +107,7 @@ object HubConnectors {
         val a = (actions[acao] ?: actions.values.firstOrNull { (it as? JsonObject)?.s("displayName").equals(acao, true) }) as? JsonObject
             ?: return "ERRO: a ação \"$acao\" não existe em $piece. Veja os nomes com conector_acoes {conector:\"$piece\"}."
         val name = a.s("name").ifBlank { acao }
-        val props = (a["props"] as? JsonObject).orEmpty()
+        val props = (a["props"] as? JsonObject) ?: JsonObject(emptyMap())
         val schema = ConnectorSchema.fromProps(props).also { ConnectorSchema.put(piece, name, it) }
         val conn = runCatching { connections(store).filter { it.pieceName == piece } }.getOrDefault(emptyList()).singleOrNull()
         var resolved = 0
@@ -137,7 +137,7 @@ object HubConnectors {
     suspend fun schemaOf(piece: String, acao: String): JsonObject? = ConnectorSchema.cached(piece, acao) ?: runCatching {
         val actions = (HubApi.piece(piece)["actions"] as? JsonObject).orEmpty()
         val a = actions[acao] as? JsonObject ?: return@runCatching null
-        ConnectorSchema.fromProps((a["props"] as? JsonObject).orEmpty()).also { ConnectorSchema.put(piece, acao, it) }
+        ConnectorSchema.fromProps((a["props"] as? JsonObject) ?: JsonObject(emptyMap())).also { ConnectorSchema.put(piece, acao, it) }
     }.getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it; null }
 
     /** Opções de um campo dinâmico ("rótulo=valor"), com a conta quando houver. */
