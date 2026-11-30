@@ -74,7 +74,12 @@ flowchart TD
 
 ## Compactação
 
-Ver [memory-and-knowledge.md](memory-and-knowledge.md). Em resumo: limpeza de resultados antigos a 60% do `contextBudget`, poda sem LLM, resumo estruturado pelo modelo rápido, circuit breaker por trechos literais.
+Ver [memory-and-knowledge.md](memory-and-knowledge.md). Estilo `/compact` do Claude Code:
+- **Orçamento efetivo** (`ContextManager.effectiveBudget`): menor entre `contextBudget` e ~82% da janela do modelo ativo menos a reserva de resposta (`budgetFor`). A partir de 60% limpa resultados antigos de ferramentas (placeholder + ponteiro `file_read path=.fluwy/out/...`); no orçamento, resume.
+- **Corte** (`CompactionSummary.safeCut`): mantém os 2 últimos turnos do usuário inteiros (se couberem) e nunca separa `tool_call`/`tool`.
+- **Resumo obrigatório em 8 seções** (`context.2`): pedidos do usuário verbatim, objetivo e critério de pronto, plano/status, decisões, descobertas técnicas, arquivos, erros, próximo passo exato. `CompactionSummary.isValid` exige ≥6 seções, conteúdo real e o pedido original; 2 tentativas; senão `CompactionSummary.fallback` monta o resumo do histórico (mensagens do usuário, últimas chamadas/resultados, plano, exploration log, NOTES). Nunca só identificadores.
+- Depois: lembrete `context.post_compact_reminder` (continuar do próximo passo, não perguntar o que está no resumo), `compact_N.md`, NOTES.md automático (`context.auto_notes`) se o agente não escreveu, e um passo "Contexto compactado" no chat com o resumo expansível. `/compact` usa o mesmo caminho (`force=true`).
+- Causa do incidente 346e6007: `llm.quick` devolveu texto vazio e o código aceitava `"" + identificadores` como resumo válido; além disso o corte deixava só as últimas mensagens (sem o pedido original).
 
 ## Dispatch e famílias
 

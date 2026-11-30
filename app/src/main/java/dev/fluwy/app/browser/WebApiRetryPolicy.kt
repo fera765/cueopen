@@ -5,15 +5,18 @@ package dev.fluwy.app.browser
  * recursos cortar para páginas pesadas ficarem leves.
  */
 object WebApiRetryPolicy {
-    enum class Failure { RENDERER_DIED, LOW_MEMORY, OTHER, NONE }
+    enum class Failure { RENDERER_DIED, LOW_MEMORY, WARMUP, OTHER, NONE }
 
     fun classify(result: String): Failure = when {
         result.contains("\"ok\":true") -> Failure.NONE
         result.contains("memória insuficiente") -> Failure.LOW_MEMORY
         RENDERER.any { result.contains(it, ignoreCase = true) } -> Failure.RENDERER_DIED
+        !result.contains("tempo esgotado") && !result.contains("\"blocked\":true") && WARMUP.containsMatchIn(result) -> Failure.WARMUP
         else -> Failure.OTHER
     }
 
+    /** Página fria na 1ª chamada: bootstrap/handshake do site ainda não aconteceu (ex.: "nenhum /x capturado em 45s"). */
+    private val WARMUP = Regex("bootstrap|capturad[oa]|not ready|não ficou pronto|timeout|timed out", RegexOption.IGNORE_CASE)
     private val RENDERER = listOf("motor do browser", "aba recriada", "renderer", "a aba do browser não existe mais")
     private val WRITE = Regex("(^|_)(send|post|reply|delete|remove|create|edit|update|forward|react|block|mark|pay|buy|upload|publish)(_|$)", RegexOption.IGNORE_CASE)
 
@@ -22,7 +25,7 @@ object WebApiRetryPolicy {
 
     /** Uma única repetição automática, apenas quando o renderer morreu durante a chamada. */
     fun shouldRetry(result: String, attempt: Int, slug: String, sensitive: Boolean): Boolean =
-        attempt == 0 && classify(result) == Failure.RENDERER_DIED && idempotent(slug, sensitive)
+        attempt == 0 && classify(result).let { it == Failure.RENDERER_DIED || it == Failure.WARMUP } && idempotent(slug, sensitive)
 
     /** Segundos sugeridos em "tente de novo em X s" (lidos da mensagem; 30 s por padrão). */
     fun retryAfterSec(result: String): Int? =

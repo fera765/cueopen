@@ -75,7 +75,9 @@ object WebApiRunner {
                 val first = runLocked(ctx, a, args, timeoutMs0, fsTok, h)
                 // O renderer morreu no meio (queda por memória): leitura repete 1× depois da aba recriada.
                 val res = if (!WebApiRetryPolicy.shouldRetry(first, 0, a.slug, a.sensitive)) first else {
-                    runCatching { dev.fluwy.app.diag.ErrorLog.log("webapi", "${a.slug}: o motor do browser caiu durante a chamada; repetindo 1 vez com a aba recriada.") }
+                    val warm = WebApiRetryPolicy.classify(first) == WebApiRetryPolicy.Failure.WARMUP
+                    runCatching { dev.fluwy.app.diag.ErrorLog.log("webapi", if (warm) "${a.slug}: página ainda aquecendo na 1ª chamada; aguardando ficar pronta e repetindo 1 vez." else "${a.slug}: o motor do browser caiu durante a chamada; repetindo 1 vez com a aba recriada.") }
+                    if (warm) { var n = 0; while (n++ < 20 && host(key).runJsQuiet("document.readyState") .trim('"') != "complete") kotlinx.coroutines.delay(250) }
                     kotlinx.coroutines.delay(2_500)
                     runLocked(ctx, a, args, timeoutMs0, fsTok, host(key)).let { r -> if (r.contains("\"ok\":true")) r.replaceFirst("{", "{\"retried\":true,") else r }
                 }

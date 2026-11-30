@@ -6,10 +6,32 @@ import java.io.File
 object FileSearch {
     const val MAX_FILE_BYTES = 5L * 1024 * 1024
 
+    /** Padrão parece regex (alternância, classes, âncoras, curingas)? */
+    fun looksLikeRegex(p: String): Boolean = Regex("""\\[dwsbDWS|.()\[\]]|\.\*|\.\+|\||^\^|\$$|\[[^\]]+\]""").containsMatchIn(p)
+
+    /** grep BRE → regex real: `\|` vira alternância, `\(`/`\)` viram grupo. */
+    fun normalizeRegex(p: String): String = p.replace("\\|", "|").replace("\\(", "(").replace("\\)", ")")
+
+    /** Tentativas em ordem: o que o agente pediu primeiro, depois a outra leitura (literal ↔ regex). */
+    fun candidates(pattern: String, regex: Boolean): List<Pair<String, Regex>> {
+        val lit = "literal" to Regex(Regex.escape(pattern), RegexOption.IGNORE_CASE)
+        val rx = listOf(pattern, normalizeRegex(pattern)).distinct().mapNotNull { p ->
+            runCatching { "regex" to Regex(p, setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE)) }.getOrNull()
+        }.filterNot { it.second.matches("") }  // "| Nome |" como regex casaria com tudo
+        return if (regex) rx + lit else listOf(lit) + (if (looksLikeRegex(pattern)) rx else emptyList())
+    }
+
     fun search(root: File, start: File, pattern: String, regex: Boolean, max: Int = 50): String {
         if (pattern.isBlank()) return "ERRO: informe pattern."
-        val rx = runCatching { if (regex) Regex(pattern, RegexOption.IGNORE_CASE) else Regex(Regex.escape(pattern), RegexOption.IGNORE_CASE) }
-            .getOrElse { return "ERRO: regex inválida (${it.message?.take(80)}). Tente regex=false." }
+        for ((mode, rx) in candidates(pattern, regex)) {
+            val out = run(root, start, rx, max) ?: continue
+            val note = if ((mode == "regex") != regex) "\n[busca feita como $mode: o padrão foi interpretado ${if (mode == "regex") "como regex" else "literalmente"}.]" else ""
+            return out + note
+        }
+        return "Nenhuma ocorrência de \"$pattern\" (tentado literal e regex). Não repita a mesma busca: confira o caminho com file_list ou leia o arquivo por partes com file_read(offset)."
+    }
+
+    private fun run(root: File, start: File, rx: Regex, max: Int): String? {
         val files = if (start.isFile) sequenceOf(start) else start.walkTopDown()
             .onEnter { d -> d == start || !(d.name.startsWith(".") && d.name != ".fluwy") && d.name != "node_modules" }
             .filter { it.isFile && it.length() in 1..MAX_FILE_BYTES && !(it.path.contains("/.fluwy/") && !it.path.contains("/.fluwy/out/")) }
@@ -29,7 +51,7 @@ object FileSearch {
             }
             if (any) filesWithHits++
         }
-        if (hits.isEmpty()) return "Nenhuma ocorrência de \"$pattern\"."
+        if (hits.isEmpty()) return null
         return hits.joinToString("\n") + if (total > hits.size) "\n[… $total ocorrências em $filesWithHits arquivo(s); mostrando $max. Refine o padrão ou o caminho.]"
             else "\n[$total ocorrência(s) em $filesWithHits arquivo(s). Leia o trecho com file_read(path, offset=linha-20, limit=60).]"
     }
