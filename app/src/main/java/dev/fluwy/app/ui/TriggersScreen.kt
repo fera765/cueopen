@@ -57,6 +57,7 @@ internal fun TriggersSection(nav: NavController) {
             SectionLabel("Gatilhos"); Spacer(Modifier.weight(1f))
             TextButton({ creating = true }) { Text("+ Novo gatilho", color = c.accent) }
         }
+        ChatWebhookTriggersSection(nav)
         if (list.isEmpty()) Text("Nenhum gatilho. Peça a um agente, por exemplo: \"quando chegar e-mail de cliente, resuma e prepare a resposta\".", fontSize = 12.sp, color = c.ink3)
         list.forEach { t ->
             var menu by remember(t.id) { mutableStateOf(false) }

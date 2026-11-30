@@ -81,8 +81,8 @@ fun WorkflowsScreen(nav: NavController) {
                 val active = mine.filter { WorkflowEngine.isActive(it.status) }.maxByOrNull { it.startedAt }
                 val sched = w.nodes.firstOrNull { it.type == "trigger_schedule" }
                 // Gatilho por evento: escuta em tempo real (sem horário) — fica ativo/desligado, nunca "manual".
-                val event = w.nodes.firstOrNull { it.type == "trigger_whatsapp" || it.type == "trigger_webhook" }
-                val eventLabel = if (event?.type == "trigger_whatsapp") "Mensagem no WhatsApp" else "Webhook"
+                val event = w.nodes.firstOrNull { it.type == "trigger_whatsapp" || it.type == "trigger_webhook" || it.type == "trigger_hub_webhook" }
+                val eventLabel = when (event?.type) { "trigger_whatsapp" -> "Mensagem no WhatsApp"; "trigger_hub_webhook" -> "Webhook do API Hub"; else -> "Webhook" }
                 val accent = statusColor(active?.status, c) ?: c.accent
                 FluwyCard(onClick = { nav.navigate("workflow/${w.id}") }) {
                     Column {

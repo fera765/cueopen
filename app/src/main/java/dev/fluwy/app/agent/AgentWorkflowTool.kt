@@ -174,7 +174,7 @@ internal suspend fun AgentRunner.workflowTool(argsJson: String): String = runCat
             val saved = st.upsert(w)
             val v = validation(saved)
             // Gatilho por evento (Mensagem no WhatsApp / webhook): o fluxo já nasce ATIVO, escutando — não fica "manual".
-            val event = saved.nodes.any { it.type == "trigger_whatsapp" || it.type == "trigger_webhook" }
+            val event = saved.nodes.any { it.type == "trigger_whatsapp" || it.type == "trigger_webhook" || it.type == "trigger_hub_webhook" }
             if (v.isEmpty() && event) { val on = st.upsert(saved.copy(enabled = true)); dev.fluwy.app.workflow.WorkflowScheduler.sync(ctx, on) }
             "OK: rascunho salvo — " + describe(saved) + "\n" + (if (v.isEmpty() && event) "Validação: ok. ATIVO: dispara sozinho a cada evento (não precisa publicar nem executar manualmente). Rode action=test id=${saved.id} para conferir o caminho."
                 else if (v.isEmpty()) "Validação: ok. Próximo passo: action=test id=${saved.id}."

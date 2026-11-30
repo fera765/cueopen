@@ -437,6 +437,7 @@ private fun WebApiHubTab(nav: NavController) {
     var trying by remember { mutableStateOf<dev.fluwy.app.data.WebApi?>(null) }
     var waOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val transfer = rememberWebApiTransfer()
+    val hooks = rememberHubWebhooks()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Text("APIs prontas sobre sites: os agentes chamam com webapi_call e recebem JSON (com paginação). Rodam num navegador separado, com os mesmos logins e o mesmo proxy do Browser.",
@@ -447,6 +448,9 @@ private fun WebApiHubTab(nav: NavController) {
                 OutlinedButton({ transfer.upload() }) { Icon(Icons.Rounded.Upload, null); Spacer(Modifier.width(6.dp)); Text("Upload") }
             }
         }
+        item(key = "__hooks_header__") { WebhookHubHeader(nav) }
+        items(hooks, key = { "hook_" + it.slug }) { h -> WebhookCard(h, nav) }
+        item(key = "__apis_header__") { SectionLabel("Web APIs") }
         val wa = apis.filter { it.slug.startsWith("whatsapp_") }
         if (wa.isNotEmpty()) item(key = "__wa__") { WhatsAppSection(wa.size, waOpen) { waOpen = !waOpen } }
         // APIs do WhatsApp como itens da lista (abrir/fechar é instantâneo: nada pesado dentro do cabeçalho).

@@ -150,6 +150,11 @@ object WfCatalog {
                 WfField("secret", "Segredo (1ª linha do comentário)", WfField.Kind.TEXT, "Mínimo 12 caracteres; chamadas sem ele são ignoradas", required = true),
                 WfField("sample", "Exemplo de payload (usado no teste)", WfField.Kind.MULTILINE, "{\"evento\": \"teste\"}", default = "{\"evento\": \"teste\"}"),
             )),
+        WfNodeType("trigger_hub_webhook", "Webhook do API Hub", CAT_TRIGGER, "Roda a cada evento de um webhook do API Hub (push local, verificação periódica de Web API/conector ou WhatsApp). A saída segue o formato de saída do webhook: use {{ \$json.campo }}. Veja os webhooks e seus campos em API Hub › Webhooks.", 0xFF7C5CFF, "webhook", trigger = true,
+            fields = listOf(
+                WfField("webhook", "Webhook (slug do API Hub)", WfField.Kind.TEXT, "Ex.: novos_emails_gmail, whatsapp", required = true),
+                WfField("filter", "Só se contiver (opcional)", WfField.Kind.TEXT, "Palavras separadas por vírgula; todas precisam aparecer no evento"),
+            )),
         WfNodeType("trigger_whatsapp", "Mensagem no WhatsApp", CAT_TRIGGER, "Roda na hora em que chega uma mensagem no seu WhatsApp (webhook do API Hub › WhatsApp). Dados: {{trigger.payload.text}}, {{trigger.payload.chat}}, {{trigger.payload.chat_name}}, {{trigger.payload.sender_name}}, {{trigger.payload.type}}, {{trigger.payload.id}}.", 0xFF25D366, "webhook", trigger = true,
             fields = listOf(
                 WfField("chat", "Conversa ou grupo (vazio = todas)", WfField.Kind.TEXT, "Nome do grupo/contato, número ou id (ex.: Família, 5511999999999)"),

@@ -15,9 +15,10 @@ object EditTargetGuard {
     const val SKILL = "skill"
     const val WORKFLOW = "workflow"
     const val CONNECTOR = "connector"
+    const val WEBHOOK = "webhook"
 
     /** Rótulo em pt-BR do tipo (usado nas mensagens ao modelo/usuário). */
-    fun label(kind: String) = when (kind) { WEBAPI -> "Web API"; SKILL -> "skill"; WORKFLOW -> "fluxo"; CONNECTOR -> "conector"; else -> kind }
+    fun label(kind: String) = when (kind) { WEBAPI -> "Web API"; SKILL -> "skill"; WORKFLOW -> "fluxo"; CONNECTOR -> "conector"; WEBHOOK -> "webhook"; else -> kind }
 
     sealed class Decision {
         object Allow : Decision()
@@ -54,6 +55,12 @@ object EditTargetGuard {
                     "delete" -> refuse(id.ifBlank { t }, "apagar")
                     else -> if (id.isEmpty() || id == t) Decision.Allow else refuse(id, "alterar")
                 }
+            }
+            // Webhook: só o próprio item pode ser salvo/alterado (sem renomear nem apagar outros).
+            WEBHOOK -> when (tool) {
+                "webhook_save" -> args["slug"].orEmpty().trim().let { if (it.isEmpty() || it == t) Decision.Allow else refuse(it, if (exists(it)) "alterar" else "criar") }
+                "webhook_delete" -> refuse(args["slug"].orEmpty().ifBlank { t }, "apagar")
+                else -> Decision.Allow
             }
             CONNECTOR -> when (tool) {
                 "connector_propose" -> refuse("novo", "criar")

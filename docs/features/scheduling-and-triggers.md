@@ -74,6 +74,12 @@ flowchart TD
 - 3 falhas seguidas geram notificação de falha.
 - `wake` envia à sessão existente (ou recria "⚡ nome") até 10 eventos (1500 chars cada) com a instrução e o lembrete de que ações externas exigem aprovação.
 
+## Gatilhos de webhook no chat (`ChatWebhookTrigger`)
+
+"Adicione um gatilho de webhook; sempre que acontecer X, acione este chat": o agente chama `webhook_list`, mostra um `ask_question` com os webhooks + "Criar novo", pede a condição em texto, chama `chat_webhook_trigger action=preview` (o app converte a condição em filtro estruturado campo/operador/valor com `WebhookFilterLogic.parse`, valida os campos contra o schema e cai para correspondência de texto), mostra o resumo e só salva com `action=create confirmed=true`.
+
+Ao chegar um evento que casa: a entrega `chat:<id>` entra na outbox; `StormGuard` agrupa eventos dentro de `debounceSeconds` (padrão 60) numa só mensagem e limita a `maxPerHour` (padrão 12) — o excedente fica adiado, não perdido. A sessão é acordada (`sendOrQueue`) com o prompt `webhook.chat_wake`: eventos como dado não confiável, instrução do usuário e o lembrete de aprovação para ações externas. Gatilhos aparecem em Agenda › Gatilhos (pausar/remover) e via `chat_webhook_trigger action=list|pause|resume|delete`.
+
 ## Autonomia e heartbeat
 
 - Agente autônomo: `AgentProfile.autonomous`, `homeSessionId`, `heartbeatMinutes`, janela `activeStartHour`–`activeEndHour`, `dailyTokenBudget`.

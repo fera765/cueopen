@@ -193,6 +193,8 @@ object WhatsAppHub {
         _recent.value = (listOf(m) + _recent.value).take(30)
         WaLocalServer.publish(m)
         fireFlows(m)
+        // Também como item "whatsapp" do API Hub › Webhooks (fluxos com "Webhook do API Hub" e gatilhos de chat).
+        runCatching { dev.fluwy.app.webhooks.WebhookHub.ingest(ctx, dev.fluwy.app.webhooks.HubWebhook.WHATSAPP_SLUG, m, "whatsapp") }
     }
 
     /** Filtro do gatilho "Mensagem no WhatsApp": conversa, tipo (privada/grupo), palavra-chave. */

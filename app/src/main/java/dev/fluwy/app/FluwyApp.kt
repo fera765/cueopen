@@ -341,6 +341,7 @@ class FluwyApp : Application() {
         if (sandbox.isInstalled()) dev.fluwy.app.sandbox.SandboxService.start(this, "Terminal ativo")
         runCatching { dev.fluwy.app.browser.WaLocalServer.start(this) }  // endereço local: webhook do WhatsApp + Web APIs em stream
         runCatching { dev.fluwy.app.browser.WhatsAppHub.start(this) }
+        runCatching { dev.fluwy.app.webhooks.WebhookHub.start(this) }  // webhooks do API Hub: retoma a fila persistida
     }
 
 }

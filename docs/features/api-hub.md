@@ -122,6 +122,29 @@ Token errado → 403. Eventos só em memória (últimos 200). Token gerado como 
 - APIs `sensitive` sem `confirmed=true` retornam `RECUSADO`.
 - Regras de contatos do WhatsApp não podem ser sobrescritas pelo modelo (`__wa_policy` é substituído).
 
+## Webhooks do Hub (`webhooks/`)
+
+Item do Hub do tipo **webhook**: fonte de eventos com **formato de saída** obrigatório (`event_schema`: JSON Schema ou exemplo; o schema é inferido do exemplo). Entidade `HubWebhook` (irmã de `WebApi`), persistida em `files/webhooks/webhooks.json` por `WebhookQueue` (gravação atômica).
+
+Origens:
+- **push** — `POST http://127.0.0.1:<porta>/hook/<slug>/<token>` (corpo JSON; `GET` devolve schema e exemplo). Só 127.0.0.1: serviços na internet **não** alcançam o celular (precisaria de túnel, fora do escopo).
+- **poll** — `WebhookPollWorker` (WorkManager, ≥ 15 min) roda uma Web API de leitura do Hub ou uma ação de leitura de conector (ex.: Gmail) e gera 1 evento por item **novo** (`TriggerLogic.diff`; a 1ª verificação só registra a linha de base).
+- **whatsapp** — o webhook existente vira o item `whatsapp` (o `WhatsAppHub.dispatch` continua igual e também chama `WebhookHub.ingest`).
+
+```mermaid
+flowchart LR
+  P[POST /hook/slug/token] -->|token tempo constante, HMAC opcional, 256 KB, rate limit| I(WebhookHub.ingest)
+  W[WebhookPollWorker] -->|itens novos| I
+  WA[WhatsAppHub.dispatch] --> I
+  I -->|valida schema, id = id do payload ou hash| Q[(WebhookQueue: eventos, ids vistos, outbox)]
+  Q -->|at-least-once, backoff 5s→30min, dead-letter após 6| F[Fluxos: trigger_hub_webhook]
+  Q -->|StormGuard: agrupa + teto/hora| C[Chats: gatilho de webhook → sendOrQueue]
+```
+
+Garantias: evento + entregas gravados numa escrita antes de entregar (sobrevive a reinício; `WebhookHub.start` retoma a outbox); idempotência por id do evento (últimos 2000 ids); últimos 50 eventos por webhook; campos extras tolerados, fora do formato vira aviso (`warnings`) e estado "erro". Token (`wh_` + 192 bits) e segredo HMAC nunca vão ao modelo, às ferramentas ou aos logs (`redacted()`, `WebhookSecurity.redact`); slug inexistente e token errado dão a mesma resposta 403. Payload no prompt do chat entra por `PromptContextPolicy.untrustedBlock`.
+
+UI (API Hub › Webhooks): estado, endereço com copiar, token oculto/mostrar/regenerar, segredo HMAC, formato de saída + exemplo copiáveis, últimos eventos, Testar, Editar com IA (`EditTargetGuard.WEBHOOK`), Pausar/Ativar, Remover, e "Criar webhook com IA" (prompt `webhook.create_ai`). Ferramentas do agente: `webhook_list`, `webhook_save`, `webhook_test`, `webhook_delete`, `chat_webhook_trigger`.
+
 ## Como estender
 
 - Nova API nativa: adicione a `assets/webapi/builtins.json` (helpers comuns em `assets/webapi/helpers.js`).
@@ -134,4 +157,5 @@ Token errado → 403. Eventos só em memória (últimos 200). Token gerado como 
 - O WhatsApp ainda divide o renderer com as outras abas (veja a decisão sobre processo separado em browser.md).
 - Erro/sucesso detectado por busca textual (`"ok":true`) no JSON.
 - Modo http: com proxy HTTP configurado o DNS é resolvido pelo proxy, então só vale a checagem de IP literal/nomes locais; sem transformação JS (use browser).
+- Webhooks push só recebem de apps do próprio aparelho; poll tem intervalo mínimo de 15 min (WorkManager).
 - O servidor HTTP é minimalista (parsing manual, thread por conexão).
