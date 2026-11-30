@@ -38,23 +38,19 @@ object ToolArgsValidator {
             return Result(argsJson, "ERRO: os argumentos de $tool não são um JSON válido (provavelmente a resposta foi cortada). " +
                 "Envie um objeto JSON com: ${describe(props, required)}. Para conteúdo grande, divida em partes menores.")
         }
-        // Nomes quase certos viram o nome do esquema.
-        val fixes = ArrayList<String>()
-        val fixed = LinkedHashMap<String, JsonElement>()
-        parsed.forEach { (k, v) ->
-            val target = if (k in props) k else props.keys.firstOrNull { norm(it) == norm(k) }
-            if (target != null && target != k && target !in parsed) { fixes += "$k→$target"; fixed[target] = v } else fixed[k] = v
-        }
+        // Nomes quase certos viram o nome do esquema; tipos são convertidos com segurança ("5"→5, "sim"→true).
+        val c = JsonArgsCoercer.coerce(props, required, parsed, strict = false)
+        val fixed = c.args
         val missing = required.filter { r -> fixed[r].let { it == null || it is JsonNull || (it is JsonPrimitive && it.isString && it.content.isBlank()) } }
         if (missing.isNotEmpty()) {
             val got = if (fixed.isEmpty()) "nenhum argumento" else fixed.keys.joinToString()
             val unknown = fixed.keys.filter { it !in props }
             return Result(argsJson, "ERRO: $tool não foi executada — faltou ${missing.joinToString { "`$it`" }} (obrigatório). " +
                 "Você enviou: $got." + (if (unknown.isNotEmpty()) " Campos que $tool não conhece: ${unknown.joinToString()}." else "") +
-                " Campos aceitos: ${describe(props, required)}. Corrija os argumentos antes de chamar de novo.")
+                " Campos aceitos: ${describe(props, required)}. Exemplo correto: ${ToolSchemaDoc.example(params)}. Corrija os argumentos antes de chamar de novo.")
         }
-        val out = if (fixes.isEmpty()) argsJson else JsonObject(fixed).toString()
-        return Result(out, null, fixes)
+        val out = if (c.fixes.isEmpty()) argsJson else fixed.toString()
+        return Result(out, null, c.fixes)
     }
 
     private fun norm(k: String) = k.lowercase().replace("_", "").replace("-", "")

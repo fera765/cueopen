@@ -203,7 +203,7 @@ internal suspend fun AgentRunner.runTool(
         }
         "trigger_create", "trigger_list", "trigger_delete" -> return ToolResult(triggerTool(sessionId, call.name, a))
         in WebhookToolSchemas.NAMES -> {
-            if (call.name == "chat_webhook_trigger") chatWebhookAskCard(sessionId, a)?.let { return it }
+            if (call.name == "chat_webhook_trigger") return chatWebhookTriggerTool(sessionId, a)
             return ToolResult(webhookTool(sessionId, call.name, a))
         }
         "cron_add" -> {

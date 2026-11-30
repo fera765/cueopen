@@ -21,18 +21,38 @@ object SourceOrder {
             .filter { it.second >= 1 }.sortedByDescending { it.second }.take(max).map { it.first }
     }
 
-    /** Estado do turno: APIs relevantes (não sensíveis), as já tentadas e se o aviso já saiu. */
-    data class Turn(val key: Int, val relevant: List<String>, val tried: Set<String> = emptySet(), val nudged: Boolean = false)
+    /** Estado do turno: APIs relevantes (não sensíveis), as já tentadas e se o aviso já saiu. [image] = pedido de imagem. */
+    data class Turn(val key: Int, val relevant: List<String>, val tried: Set<String> = emptySet(), val nudged: Boolean = false, val image: Boolean = false)
 
     /** Novo pedido do usuário (chave diferente) zera o turno; mesmo pedido preserva tentativas e o aviso. */
-    fun nextTurn(prev: Turn?, key: Int, relevant: List<String>): Turn =
-        if (prev != null && prev.key == key) prev.copy(relevant = relevant) else Turn(key, relevant)
+    fun nextTurn(prev: Turn?, key: Int, relevant: List<String>, image: Boolean = false): Turn =
+        if (prev != null && prev.key == key) prev.copy(relevant = relevant, image = image) else Turn(key, relevant, image = image)
+
+    /** Ferramentas de "desenhar por código": com pedido de imagem, avisam se há gerador do Hub não tentado. */
+    val CODE_TOOLS = setOf("file_write", "shell", "page_create")
+
+    private const val L = "(?<!\\p{L})"; private const val R = "(?!\\p{L})"
+    private val IMAGE_WORDS = Regex(L + "(imagem|imagens|ilustra\\p{L}*|desenh\\p{L}*|logo|logotipo|logomarca|thumbnail|thumb|miniatura|banner|capa|[ií]cone|figurinha|sticker|wallpaper|papel de parede|arte|image|images|illustration|drawing|picture|draw)" + R)
+    private val FORMAT_WORDS = Regex(L + "(svg|canvas|html|css|c[óo]digo|code|ascii|mermaid|plantuml|graphviz|matplotlib|python|gr[áa]fico)" + R)
+    private val READ_WORDS = Regex(L + "((desta|dessa|nesta|nessa|na|da) (imagem|foto)|leia|ler|analis\\p{L}*|descrev\\p{L}*|ocr|extrai\\p{L}*)" + R)
+
+    /** Pedido de criar imagem sem formato definido (formato pedido ou leitura de imagem não contam). */
+    fun imageIntent(text: String): Boolean {
+        val t = text.lowercase()
+        return IMAGE_WORDS.containsMatchIn(t) && !FORMAT_WORDS.containsMatchIn(t) && !READ_WORDS.containsMatchIn(t)
+    }
+
+    private val GENERATOR = Regex("image|imagem|img|ilustra|draw|desenh|dall|flux|diffusion|midjourney|pollinations|picture|logo")
+
+    /** API/conector que gera imagem (slug, nome ou descrição). */
+    fun isImageGenerator(slug: String, name: String, description: String): Boolean =
+        GENERATOR.containsMatchIn("$slug $name $description".lowercase())
 
     fun recordCall(t: Turn, tool: String, api: String?): Turn = if (tool == "webapi_call" && !api.isNullOrBlank()) t.copy(tried = t.tried + api.trim()) else t
 
     /** APIs a sugerir no aviso (null = sem aviso): ferramenta web, API relevante não tentada e aviso ainda não dado no turno. */
     fun nudge(t: Turn, tool: String): List<String>? {
-        if (tool !in WEB_TOOLS || t.nudged) return null
+        if (t.nudged || (tool !in WEB_TOOLS && !(t.image && tool in CODE_TOOLS))) return null
         val untried = t.relevant.filter { it !in t.tried }
         return untried.takeIf { it.isNotEmpty() }
     }

@@ -287,15 +287,15 @@ internal suspend fun AgentRunner.webApiToolResolved(sessionId: String, name: Str
         "webapi_call" -> {
             val api = dev.fluwy.app.browser.WebApiHub.find(ctx, s("api"))?.takeIf { it.enabled }
                 ?: return ToolResult("ERRO: API \"${s("api")}\" não existe ou está desligada. Disponíveis:\n" + dev.fluwy.app.browser.WebApiHub.catalog(ctx))
-            val args = webApiArgs(a["args"]) ?: return ToolResult("ERRO: args precisa ser um objeto JSON, ex.: {\"query\":\"…\",\"page\":1}")
+            val args0 = webApiArgs(a["args"]) ?: return ToolResult("ERRO: args precisa ser um objeto JSON. Use: " + dev.fluwy.app.agent.ToolSchemaDoc.compact(dev.fluwy.app.browser.WebApiSchema.schema(api)))
             // Ações com efeito fora do app (ex.: enviar WhatsApp): só quando o usuário pediu, nunca por iniciativa do agente,
             // e nunca para vários destinatários de uma vez.
-            if (api.sensitive && args["confirmed"]?.jsonPrimitive?.contentOrNull != "true")
+            if (api.sensitive && args0["confirmed"]?.jsonPrimitive?.contentOrNull != "true")
                 return ToolResult("RECUSADO: ${api.slug} age em seu nome fora do app. Só chame com confirmed=true quando o usuário pediu explicitamente esta ação (destinatário e conteúdo). Se não pediu, pergunte antes.")
             // Parâmetros conferidos antes de rodar: nome errado vira erro claro com a lista certa (antes era ignorado em silêncio).
-            val known = api.params.map { it.name }.toSet() + setOf("confirmed", "file_path", "path", "save_as", "timeout", "page")
-            val unknown = args.keys.filter { it !in known && !it.startsWith("__") }
-            if (unknown.isNotEmpty() && api.params.isNotEmpty()) return ToolResult("ERRO: argumento(s) desconhecido(s) para ${api.slug}: ${unknown.joinToString()}. Use exatamente estes:\n" + dev.fluwy.app.browser.WebApiHub.doc(api))
+            // Schema gerado do registro: nomes parecidos e tipos ("5"→5) corrigidos; inválido = erro curto com schema e exemplo.
+            val (args, argErr) = dev.fluwy.app.browser.WebApiSchema.check(api, args0)
+            if (argErr != null) return ToolResult(argErr)
             val out = webApiCallWithFiles(sessionId, api, args)
             // Vazio explícito (mesmo sinal do FALHOU do webapi_test): o agente não confunde com "não existe".
             return ToolResult((if (out.contains("\"empty\":true")) dev.fluwy.app.prompts.Prompts.render("webapi.empty_prefix") + "\n" else "") + out.take(40_000))

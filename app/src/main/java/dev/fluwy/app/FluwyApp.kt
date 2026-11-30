@@ -100,6 +100,8 @@ class FluwyApp : Application() {
         val ids = (deletion.removedSessionIds + squadKids).distinct()
         deletion.cancelledScheduledTaskIds.forEach { dev.fluwy.app.scheduler.Scheduler.cancel(this, it) }
         deletion.cancelledHeartbeatAgentIds.forEach { dev.fluwy.app.scheduler.Heartbeat.cancel(this, it) }
+        val gone = ids.toSet()
+        applicationScope.launch(kotlinx.coroutines.Dispatchers.IO) { dev.fluwy.app.triggers.SessionLinkCleaner.run(this@FluwyApp, gone) }  // gatilhos/agendas ligados ao chat
         val nm = getSystemService(NotificationManager::class.java)
         ids.forEach { id -> runCatching { nm.cancel(SessionNotificationRouting.stableId(id)) } }
         applicationScope.launch(kotlinx.coroutines.Dispatchers.Main) {
@@ -342,6 +344,7 @@ class FluwyApp : Application() {
         runCatching { dev.fluwy.app.browser.WaLocalServer.start(this) }  // endereço local: webhook do WhatsApp + Web APIs em stream
         runCatching { dev.fluwy.app.browser.WhatsAppHub.start(this) }
         runCatching { dev.fluwy.app.webhooks.WebhookHub.start(this) }  // webhooks do API Hub: retoma a fila persistida
+        applicationScope.launch(kotlinx.coroutines.Dispatchers.IO) { dev.fluwy.app.triggers.SessionLinkCleaner.run(this@FluwyApp) }  // órfãos de chats já apagados
     }
 
 }

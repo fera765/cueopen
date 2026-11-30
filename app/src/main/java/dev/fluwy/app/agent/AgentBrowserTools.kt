@@ -173,7 +173,16 @@ internal suspend fun AgentRunner.browserTools(inv: ToolInvocation): String? = wi
         "browser_close_tab" -> browserFor(sessionId).closeTabForAgent(s("tab_id"))
         "reply_audio", "notify", "show_cards", "cofre_listar", "pix_qr" -> extraOutputTool(sessionId, call.name, a)
         "conectores_listar" -> dev.fluwy.app.connectors.HubConnectors.list(store)
-        "conector_acoes" -> dev.fluwy.app.connectors.HubConnectors.actions(store, s("conector"), s("acao"), s("busca"))
+        "conector_acoes" -> {
+            // Mesma ação já detalhada nesta conversa: só o schema compacto (evita gastar tokens repetindo a lista).
+            val piece = dev.fluwy.app.connectors.HubApi.pieceName(s("conector"))
+            val cached = s("acao").takeIf { it.isNotBlank() && s("conector").isNotBlank() }?.let { dev.fluwy.app.connectors.ConnectorSchema.cached(piece, it.trim()) }
+            if (cached != null && dev.fluwy.app.connectors.ConnectorSchema.alreadySeen(sessionId, piece, s("acao").trim()))
+                dev.fluwy.app.prompts.Prompts.render("conector.schema_cached", mapOf("piece" to piece, "acao" to s("acao").trim(), "schema" to dev.fluwy.app.agent.ToolSchemaDoc.compact(cached)))
+            else dev.fluwy.app.connectors.HubConnectors.actions(store, s("conector"), s("acao"), s("busca")).also {
+                if (s("acao").isNotBlank() && !it.startsWith("ERRO")) dev.fluwy.app.connectors.ConnectorSchema.alreadySeen(sessionId, piece, s("acao").trim())
+            }
+        }
         "conector_executar" -> dev.fluwy.app.connectors.HubConnectors.run(store, s("conector"), s("acao"),
             resolveArgs(sessionId, a)["campos"], s("conexao"),
             full = runCatching { a["completo"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase() == "true" }.getOrDefault(false))

@@ -328,6 +328,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
         put("action", str("list | get | create | update | validate | test | status | publish | run | disable | delete"))
         put("id", str("Id ou nome do fluxo"))
         put("workflow_json", str("JSON do fluxo para create/update"))
+        put("confirmed", bool("create: true só depois que o usuário confirmou o resumo do fluxo"))
     }, listOf("action")))
     val term = agent?.useTerminal != false
     val web = agent?.useBrowser != false && allowMultiAgent
