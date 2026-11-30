@@ -88,6 +88,7 @@ flowchart TD
 - Pausa/continuar mantida: o rascunho (com evals) é a semente de `/skill-creator continuar`.
 
 ## Editar com IA (skill-editor)
+O chat também recebe `editTarget = EditTarget("skill", nome)`: `skill_create` e `skill_edit` de outra skill são recusados (ver agent-loop.md, “Edição vinculada”). O SkillEditLoop já grava só na skill alvo.
 Botão "Editar com IA" (ícone de estrela) na lista de skills, ao lado de "Editar código", e na barra do gerenciador de arquivos.
 Abre um chat `Session.skillEditName = <nome>` com só a mensagem de boas-vindas (`skill_editor.welcome`); nada vai ao modelo até o
 usuário pedir. Cada mensagem vira `SkillEditRunner.start` → `SkillEditLoop`. Também pela ferramenta do agente `skill_edit(name, request)`

@@ -197,6 +197,7 @@ fun UiConnectorScreen(nav: NavController, id: String) {
         val session = dev.fluwy.app.data.Session(
             title = "Editar: $connectorName",
             connectorEditId = id,
+            editTarget = dev.fluwy.app.data.EditTarget("connector", id),
             connectorEditFingerprint = config.fingerprint,
             items = listOf(dev.fluwy.app.data.ChatItem.Assistant(
                 text = "Este chat está vinculado apenas a $connectorName. $promptHint A IA mostrará um card para você revisar e aplicar.",

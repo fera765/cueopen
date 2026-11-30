@@ -15,7 +15,7 @@ object SkillEditRunner {
     fun openChat(skillName: String): String? {
         val app = FluwyApp.instance
         val pkg = app.skills.find(skillName) ?: return null
-        val sess = Session(title = "Editar skill: ${pkg.name}", skillEditName = pkg.name)
+        val sess = Session(title = "Editar skill: ${pkg.name}", skillEditName = pkg.name, editTarget = dev.fluwy.app.data.EditTarget("skill", pkg.name))
         app.store.upsertSession(sess)
         app.store.addItem(sess.id, ChatItem.Assistant(final = true, text = Prompts.render("skill_editor.welcome",
             mapOf("name" to pkg.name, "description" to pkg.description.take(300)))))

@@ -1013,6 +1013,12 @@ internal object HostPacing {
     }
 
     fun success(host: String) { hosts[host]?.let { it.strikes = 0; it.cooldownUntil = 0 } }
+
+    /** Garante recuo de pelo menos [ms] (ex.: Retry-After do site). */
+    fun cooldown(host: String, ms: Long, now: Long = System.currentTimeMillis()) {
+        val st = hosts.getOrPut(host) { State() }
+        st.cooldownUntil = maxOf(st.cooldownUntil, now + ms.coerceIn(0, 600_000))
+    }
 }
 
 private val SENSITIVE_HEADERS = setOf("authorization", "proxy-authorization", "cookie", "set-cookie", "x-api-key", "x-auth-token", "x-csrf-token")

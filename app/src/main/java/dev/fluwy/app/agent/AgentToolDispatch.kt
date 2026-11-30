@@ -137,6 +137,9 @@ internal suspend fun AgentRunner.runTool(
         (a[k] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull } ?: emptyList()
     }.getOrDefault(emptyList())
     val cwd = sandbox.guestPath(sessionId)
+    val editDecision = editTargetDecision(sessionId, call.name, a)
+    if (editDecision is EditTargetGuard.Decision.Refuse) return ToolResult(editTargetRefusal(editDecision))
+    if (editDecision is EditTargetGuard.Decision.Rename) return webApiToolWithPill(sessionId, call.name, a).also { applyEditRename(sessionId, editDecision, it) }
 
     // Ferramentas "silenciosas" com card próprio
     when (call.name) {

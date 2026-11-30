@@ -28,9 +28,15 @@ object WebApiHttpRunner {
     private const val UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
     private val base by lazy { OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).dns(SafeDns()).connectTimeout(15, TimeUnit.SECONDS).build() }
 
-    private fun fail(slug: String, msg: String, status: Int? = null) = buildJsonObject {
+    private fun fail(slug: String, msg: String, status: Int? = null, needsHuman: Boolean = false, url: String? = null, retryAfterS: Long? = null) = buildJsonObject {
         put("api", slug); put("ok", false); put("mode", "http"); status?.let { put("status", it) }; put("error", msg)
+        if (needsHuman) { put("blocked", true); put("needs_human", true); url?.let { put("url", it) }
+            put("hint", "O site pediu verificação humana. Peça ao usuário para resolvê-la uma vez no Browser (mesma sessão, com use_cookies) e repita a chamada; não tente contornar.") }
+        retryAfterS?.let { put("retry_after_s", it) }
     }.toString()
+
+    /** Resposta que já é JSON não é página de verificação (evita falso positivo com "captcha" num campo). */
+    private fun root0(text: String) = text.trimStart().let { it.startsWith("{") || it.startsWith("[") }
 
     /**
      * @param secrets resolve `{{secret:x}}` (cofre da sessão); sem sessão os marcadores ficam e a chamada é recusada.
@@ -65,6 +71,8 @@ object WebApiHttpRunner {
             if (spec.useCookies) cookies(hu.toString())?.takeIf { it.isNotBlank() }?.let { rb.header("Cookie", it) }
             val reqBody = body?.toRequestBody((built.contentType ?: "text/plain").toMediaTypeOrNull())
             rb.method(method, if (method in setOf("GET", "HEAD")) null else (reqBody ?: ByteArray(0).toRequestBody(null)))
+            // Ritmo por domínio (compartilhado com o browser): intervalo mínimo e recuo após 429/403.
+            HostPacing.waitTurn(hu.host.removePrefix("www."))
             val resp = runCatching { http.newCall(rb.build()).execute() }.getOrElse { return@withContext fail(a.slug, "rede: ${it.javaClass.simpleName}: ${it.message?.take(160)}") }
             resp.use { r ->
                 if (r.code in setOf(301, 302, 303, 307, 308)) {
@@ -79,7 +87,18 @@ object WebApiHttpRunner {
                 if (src.buffer.size > MAX_BYTES) return@withContext fail(a.slug, "resposta maior que ${MAX_BYTES / 1024 / 1024} MB", r.code)
                 val charset = r.body?.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
                 val text = src.buffer.readString(charset)
+                val hdrs = r.headers.associate { it.first.lowercase() to it.second }
+                ChallengeDetect.detect(r.code, if (r.isSuccessful && root0(text)) "" else text, hdrs)?.let { why ->
+                    HostPacing.strike(hu.host.removePrefix("www."))
+                    return@withContext fail(a.slug, "verificação humana: $why", r.code, needsHuman = true, url = hu.newBuilder().query(null).build().toString())
+                }
+                if (ChallengeDetect.isRateLimit(r.code)) {
+                    val back = maxOf(HostPacing.strike(hu.host.removePrefix("www.")), ChallengeDetect.retryAfterMs(r.header("Retry-After")) ?: 0L)
+                    HostPacing.cooldown(hu.host.removePrefix("www."), back)
+                    return@withContext fail(a.slug, "o site limitou o ritmo (HTTP ${r.code}); não repita agora", r.code, retryAfterS = back / 1000)
+                }
                 if (!r.isSuccessful) return@withContext fail(a.slug, "HTTP ${r.code}: ${text.replace(Regex("\\s+"), " ").take(300)}", r.code)
+                HostPacing.success(hu.host.removePrefix("www."))
                 val root = runCatching { Json.parseToJsonElement(text) }.getOrNull()
                 val results = when {
                     root != null -> runCatching { WebApiHttpTemplate.map(root, spec.resultsPath, spec.fields) }.getOrElse { return@withContext fail(a.slug, "mapeamento: ${it.message}", r.code) }

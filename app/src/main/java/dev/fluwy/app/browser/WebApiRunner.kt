@@ -142,7 +142,8 @@ object WebApiRunner {
             stage = "checar bloqueio do site"
             val blocked = if (url.contains("web.whatsapp.com")) "" else h.runJsQuiet("(function(){$helpers;try{return api.blocked()}catch(e){return ''}})()").let { if (it.contains("(sem valor")) "" else it }
             if (blocked.isNotBlank() && !blocked.startsWith("ERROR")) return@withTimeoutOrNull buildJsonObject {
-                put("api", a.slug); put("ok", false); put("blocked", true); put("args", full); put("url", url); put("error", blocked)
+                runCatching { java.net.URI(url).host?.let { HostPacing.strike(it.removePrefix("www.")) } }
+                put("api", a.slug); put("ok", false); put("blocked", true); put("needs_human", true); put("args", full); put("url", url); put("error", blocked)
                 put("hint", "O site pediu verificação humana. O usuário pode resolvê-la uma vez no Browser (mesma sessão); depois a API volta a funcionar.")
             }.toString()
             // 3) wait_for

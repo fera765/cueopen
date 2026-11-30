@@ -349,7 +349,13 @@ data class Session(
     /** Chat de "Editar com IA" de uma skill: cada mensagem vira um pedido ao skill-creator em modo edição. */
     val skillEditName: String? = null,    /** Especialista do exército: a ÚNICA skill carregada neste contexto (null = chat comum). */
     val specialistSkill: String? = null,
+    /** Chat de edição com IA vinculado a UM item (Web API, skill, fluxo, conector): só ele pode ser salvo/alterado. */
+    val editTarget: EditTarget? = null,
 )
+
+/** Alvo único de um chat de "edição com IA": [kind] = webapi|skill|workflow|connector; [id] = slug/nome/id. */
+@Serializable
+data class EditTarget(val kind: String, val id: String)
 
 /** Memória de longo prazo (global ou de um Agent), recuperada por relevância — não toda de uma vez. */
 @Serializable
@@ -707,6 +713,8 @@ data class WebApi(
     /** "browser" (padrão: WebView + code) ou "http" (requisição direta declarada em [http], sem WebView). */
     val mode: String = "browser",
     val http: WebApiHttpSpec? = null,
+    /** Cache curto (s) de respostas idênticas (mesmos args) para leituras; 0 = sem cache. Reduz requisições ao site. */
+    val cacheTtlS: Int = 30,
     val enabled: Boolean = true,
     val builtin: Boolean = false,
     val source: String = "manual",

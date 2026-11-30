@@ -544,10 +544,10 @@ private fun ApiRow(a: dev.fluwy.app.data.WebApi, nav: NavController, onDownload:
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 TextButton({ onTry(a) }) { Text("Testar") }
                 TextButton({
-                    val sess = dev.fluwy.app.data.Session(title = "API: " + a.slug, webApiBuilder = true)
+                    val sess = dev.fluwy.app.data.Session(title = "API: " + a.slug, webApiBuilder = true, editTarget = dev.fluwy.app.data.EditTarget(dev.fluwy.app.agent.EditTargetGuard.WEBAPI, a.slug))
                     app.store.upsertSession(sess)
                     val ctxText = ("Contexto para editar a Web API (o usuário vai dizer o que mudar; não aja antes disso). Corrija/melhore a Web API \"${a.slug}\" do hub e salve com o MESMO slug, mantendo nome, descrição, params, desktop e inject (a menos que o problema esteja neles). " +
-                    "Fluxo seguro: 1) reproduza o problema com webapi_test usando o código atual; 2) ajuste; 3) webapi_test até PASSAR (funções que enviam/alteram testam em modo seguro, sem executar); 4) webapi_save.\n" +
+                    "Este chat está VINCULADO a esta API: só ela pode ser salva (outro slug novo = renomear; outra API existente = recusado). Fluxo seguro: 1) reproduza o problema com webapi_test usando o código atual; 2) ajuste; 3) webapi_test até PASSAR (funções que enviam/alteram testam em modo seguro, sem executar); 4) webapi_save.\n" +
                     "nome: ${a.name}\ndescrição: ${a.description}\nurl_template: ${a.urlTemplate}\nwait_for: ${a.waitFor}\ndesktop: ${a.desktop}\ninject: ${a.inject.joinToString(",")}\n" +
                     "params: " + kotlinx.serialization.json.Json.encodeToString(kotlinx.serialization.builtins.ListSerializer(dev.fluwy.app.data.WebApiParam.serializer()), a.params) +
                     (if (a.lastError.isNotBlank()) "\núltimo erro: ${a.lastError}" else "") + "\ncódigo atual:\n${a.code}")

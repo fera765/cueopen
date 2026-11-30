@@ -79,6 +79,19 @@ Ferramentas: `webapi_probe` anota cada endpoint com `mode=http|browser` (`WebApi
 - **WhatsApp**: a página nunca é estacionada pela frota; após uma queda é recriada na hora e as mensagens não lidas do período são recuperadas sem duplicar no webhook.
 - Detalhes: [browser.md](browser.md).
 
+## Verificação humana e bloqueios (o que fazemos e o que não fazemos)
+Arquivos: `browser/WebApiAntiBlock.kt` (`ChallengeDetect`, `WebApiResponseCache`), `HostPacing` (em `BrowserHost.kt`), `agent/AgentHumanVerification.kt`.
+
+Fazemos (legítimo):
+- **Modo http primeiro**: endpoints JSON oficiais/públicos (`mode=http`) são preferidos ao browser; promoção via `webapi_promote`.
+- **Cache curto**: leituras idênticas (mesma API + mesmos args, sem `__*`) dentro de `WebApi.cacheTtlS` (padrão 30 s; 0 desliga) voltam do cache com `cached:true`. Não vale para APIs sensíveis, com verbo de escrita no slug, WhatsApp, dry-run ou stream; só guarda `ok:true` não vazio.
+- **Ritmo por domínio**: `HostPacing` (intervalo mínimo + recuo 10 s/30 s/60 s/…) é o mesmo para browser, modo http e `WebApiRunner`. Em 429/403/503 o http registra o recuo (respeitando `Retry-After`, via `HostPacing.cooldown`) e devolve `retry_after_s`, sem repetir em loop.
+- **Sessão do usuário**: `use_cookies` envia os cookies do Browser do app só para o domínio da própria URL (APIs de contas do próprio usuário).
+- **Detecção precoce**: página de captcha/Cloudflare/“tráfego incomum” (http: corpo/cabeçalhos; browser: `api.blocked()`) devolve `blocked:true, needs_human:true` com URL. No chat aparece o cartão “pede verificação humana” (mesmo fluxo de login/“Resolver verificação” do Browser, mesma sessão); o usuário resolve uma vez e a chamada é repetida.
+- **Sem padrões que irritam o site**: uma aba de API por vez (lock), recarga só quando a URL muda, repetição automática só em queda do renderer.
+
+Não fazemos (e por quê): resolver ou contornar captcha, falsificar fingerprint/UA por chamada, rodízio de IP/identidade/contas para fugir de bloqueio. Isso viola os termos dos sites, pode bloquear a conta do usuário e é o que os mecanismos anti-bot existem para impedir; a verificação é sempre do usuário.
+
 ## Criação pela IA
 
 Modo `webApiBuilder`: `webapi_probe` (lista fetch/XHR e estados JSON embutidos como `__NEXT_DATA__`) → `webapi_test` → `webapi_save` (só após teste que passou com o mesmo código e template).
