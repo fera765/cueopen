@@ -154,3 +154,6 @@ Config `webhook=<slug>` (+ `filter` opcional por palavras). A saída do nó **é
 - Itens pareados são por índice (sem `pairedItem` completo do n8n): `$node["X"].json` usa o item de mesmo índice, ou o primeiro.
 - Execução parcial reexecuta os nós anteriores (em modo teste) em vez de reaproveitar a última execução; use pin para evitar.
 - Webhook depende da API do GitHub (~1 min de latência).
+
+## Criação pelo chat exige confirmação
+`workflow_manage action=create` sem `confirmed=true` não salva: devolve a prévia (`workflow.confirm_needed`, resumo de `WorkflowConfirm`) com o próximo passo (perguntas com ask_question — webhooks de `webhook_list` como opções —, resumo, confirmação). Regra 3c2 no prompt do agente.

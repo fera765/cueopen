@@ -13,7 +13,13 @@ import kotlinx.serialization.json.contentOrNull
 object WebhookTriggerArgs {
     /** Ordem de preferência dos nomes do webhook. `id` só vale fora de pause/resume/delete (lá é o id do gatilho). */
     val ALIASES = listOf("webhook", "slug", "webhook_slug", "webhook_id", "webhookId", "hook", "hook_slug", "source", "origem", "name", "nome", "id")
-    private val CONDITION = listOf("condition", "condicao", "condição", "when", "quando", "filtro_texto", "criteria", "rule")
+    private val CONDITION = listOf("condition", "condicao", "condição", "when", "quando", "filtro_texto", "criteria", "rule", "filter",
+        "trigger_condition", "match", "regra", "condition_text")
+    /** Condição implícita: campo solto com o contato/número/palavra (vira "chat é o telefone X" / "contém X"). */
+    private val CONTACT = listOf("phone", "telefone", "numero", "número", "number", "contato", "contact", "chat", "from", "de", "remetente", "sender")
+    private val KEYWORD = listOf("keyword", "palavra", "texto", "text", "contains", "contem", "contém")
+    private val CONFIRM = listOf("confirmed", "confirm", "confirmado", "confirmar", "confirmation", "approved", "aprovado")
+    private val YES = setOf("true", "1", "sim", "s", "yes", "y", "ok", "confirmado", "confirmar", "confirmo")
     private val NESTED = listOf("slug", "id", "name", "nome", "webhook")
 
     private fun str(e: JsonElement?): String = when (e) {
@@ -36,7 +42,31 @@ object WebhookTriggerArgs {
         return a.entries.filter { it.key != "action" }.map { str(it.value) }.firstOrNull { it.lowercase() in kn }.orEmpty()
     }
 
-    fun condition(a: JsonObject): String = CONDITION.firstNotNullOfOrNull { k -> str(a[k]).takeIf { it.isNotEmpty() } }.orEmpty()
+    /** Condição em texto. `filter` só conta quando veio como texto (objeto = filtro estruturado). */
+    fun condition(a: JsonObject): String {
+        CONDITION.firstNotNullOfOrNull { k -> a[k]?.takeIf { it is JsonPrimitive }?.let(::str)?.takeIf { it.isNotEmpty() } }?.let { return it }
+        CONTACT.firstNotNullOfOrNull { k -> str(a[k]).takeIf { it.isNotEmpty() } }?.let { return "mensagem do contato $it" }
+        return KEYWORD.firstNotNullOfOrNull { k -> str(a[k]).takeIf { it.isNotEmpty() } }?.let { "contém $it" }.orEmpty()
+    }
+
+    /** confirmed=true em qualquer grafia (true, "true", "sim", 1, confirm=true). */
+    fun confirmed(a: JsonObject): Boolean = CONFIRM.any { k -> str(a[k]).lowercase() in YES }
+
+    /**
+     * Ação normalizada. Sinônimos (confirm/salvar/criar → create; mostrar/prévia → preview); sem ação, com webhook ou
+     * condição → preview (ou create, se veio confirmed=true).
+     */
+    fun action(a: JsonObject): String {
+        val raw = str(a["action"]).lowercase().trim()
+        return when (raw) {
+            "preview", "create", "list", "pause", "resume", "delete" -> raw
+            "confirm", "confirmar", "save", "salvar", "criar", "add", "ativar", "set", "new" -> "create"
+            "previa", "prévia", "mostrar", "show", "check", "validate", "validar" -> "preview"
+            "listar" -> "list"; "pausar" -> "pause"; "retomar", "reativar" -> "resume"; "remover", "apagar", "excluir", "remove" -> "delete"
+            "" -> if (confirmed(a)) "create" else "preview"
+            else -> raw
+        }
+    }
 
     sealed interface Pick {
         data class Use(val slug: String) : Pick

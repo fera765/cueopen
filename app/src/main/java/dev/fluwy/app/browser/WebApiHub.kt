@@ -45,7 +45,8 @@ object WebApiHub {
 
     /** Documentação de uma API para o modelo: o que faz, quando é ação externa e cada argumento com tipo e descrição. */
     fun doc(a: WebApi): String = "- ${a.slug}${if (a.sensitive) " [AÇÃO EXTERNA: só com pedido explícito do usuário, confirmed=true]" else ""}: ${a.description}\n" +
-        a.params.filter { it.name != "confirmed" }.joinToString("\n") { p -> "    · " + p.name + " (" + p.type + (if (p.required) ", obrigatório" else "") + (if (p.default.isNotBlank()) ", padrão " + p.default else "") + "): " + p.description }
+        a.params.filter { it.name != "confirmed" }.joinToString("\n") { p -> "    · " + p.name + " (" + p.type + (if (p.required) ", obrigatório" else "") + (if (p.default.isNotBlank()) ", padrão " + p.default else "") + "): " + p.description } +
+        (if (a.params.any { it.name != "confirmed" }) "\n    · args " + dev.fluwy.app.agent.ToolSchemaDoc.compact(WebApiSchema.schema(a)) else "")
 
     private val STOP = setOf("para", "com", "uma", "que", "por", "dos", "das", "meu", "minha", "isso", "esse", "essa", "como", "mais", "the", "and")
     /** APIs do hub relacionadas ao pedido (palavras do pedido × nome, slug e descrição; WhatsApp por sinônimos). */

@@ -128,6 +128,9 @@ internal suspend fun AgentRunner.workflowTool(argsJson: String): String = runCat
         "create", "update" -> {
             val j = org.json.JSONObject(o.optString("workflow_json").ifBlank { "{}" })
             val base = if (action == "update") (find() ?: return@runCatching notFound) else null
+            // Criar exige confirmação explícita do usuário depois de um resumo (perguntas de configuração antes).
+            if (base == null && !WorkflowConfirm.confirmed(o.optString("confirmed")))
+                return@runCatching dev.fluwy.app.prompts.Prompts.render("workflow.confirm_needed", mapOf("summary" to WorkflowConfirm.summary(o.optString("workflow_json"))))
             // Evita fluxos duplicados (com dezenas de fluxos, criar de novo em vez de editar gerava cópias rodando em paralelo).
             if (base == null) j.optString("name").trim().takeIf { it.isNotEmpty() }?.let { nm ->
                 st.flows.value.firstOrNull { it.name.equals(nm, true) }?.let { dup ->

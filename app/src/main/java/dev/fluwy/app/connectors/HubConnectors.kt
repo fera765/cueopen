@@ -108,6 +108,7 @@ object HubConnectors {
             ?: return "ERRO: a ação \"$acao\" não existe em $piece. Veja os nomes com conector_acoes {conector:\"$piece\"}."
         val name = a.s("name").ifBlank { acao }
         val props = (a["props"] as? JsonObject).orEmpty()
+        val schema = ConnectorSchema.fromProps(props).also { ConnectorSchema.put(piece, name, it) }
         val conn = runCatching { connections(store).filter { it.pieceName == piece } }.getOrDefault(emptyList()).singleOrNull()
         var resolved = 0
         val lines = props.entries.map { (k, v) ->
@@ -128,8 +129,16 @@ object HubConnectors {
                 (dyn?.let { " · opções: $it" } ?: if (o.s("optionsDynamic") == "true") " · opções dinâmicas" + (if (refreshers.isNotEmpty()) " (dependem de ${refreshers.joinToString()})" else "") else "")
         }
         return ("Campos de ${a.s("displayName")} ($piece / $name):\n" + lines.joinToString("\n").ifBlank { "(sem campos)" }).take(7_000) +
-            "\n\nPróximo passo: conector_executar {conector:\"$piece\", acao:\"$name\", campos:{…}, conexao}."
+            "\n\nFormato exato de campos: " + dev.fluwy.app.agent.ToolSchemaDoc.compact(schema) +
+            "\nPróximo passo: conector_executar {conector:\"$piece\", acao:\"$name\", campos:{…}, conexao}."
     }
+
+    /** Schema dos campos da ação (cache por conector/ação; senão das props do mini-hub, que também têm cache). */
+    suspend fun schemaOf(piece: String, acao: String): JsonObject? = ConnectorSchema.cached(piece, acao) ?: runCatching {
+        val actions = (HubApi.piece(piece)["actions"] as? JsonObject).orEmpty()
+        val a = actions[acao] as? JsonObject ?: return@runCatching null
+        ConnectorSchema.fromProps((a["props"] as? JsonObject).orEmpty()).also { ConnectorSchema.put(piece, acao, it) }
+    }.getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it; null }
 
     /** Opções de um campo dinâmico ("rótulo=valor"), com a conta quando houver. */
     private suspend fun options(piece: String, action: String, prop: String, conexao: String?): String? {
@@ -187,8 +196,14 @@ object HubConnectors {
 
     suspend fun run(store: Store, conector: String, acao: String, campos: JsonElement?, conexao: String, full: Boolean = false): String {
         if (conector.isBlank() || acao.isBlank()) return "ERRO: informe conector e acao (veja conector_acoes)."
-        val input = fields(campos) ?: return "ERRO: campos precisa ser um objeto JSON (ex.: {\"to\":\"a@b.com\"})."
+        val input0 = fields(campos) ?: return "ERRO: campos precisa ser um objeto JSON (ex.: {\"to\":\"a@b.com\"})."
         val piece = HubApi.pieceName(conector)
+        // Campos conferidos contra o schema da ação antes de rodar (nomes parecidos e tipos corrigidos).
+        val input = schemaOf(piece, acao.trim())?.let { sc ->
+            val (fixed, err) = ConnectorSchema.check(piece, acao.trim(), sc, input0)
+            if (err != null) return err
+            fixed
+        } ?: input0
         var conn = conexao.trim()
         val mine = runCatching { connections(store) }.getOrDefault(emptyList()).filter { it.pieceName == piece }
         if (conn.isBlank()) {

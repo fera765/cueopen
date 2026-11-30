@@ -90,5 +90,13 @@ Arquivos: use caminhos relativos ao workspace; caminhos absolutos, "..", links p
 O terminal, quando autorizado, é a sessão Alpine/proot dedicada deste conector, com acesso à internet para dependências conforme a permissão existente. Rode comandos não interativos, limitados ao projeto/workspace, e permaneça dentro do sandbox.
 Como trabalhar: inspecione antes de sobrescrever, faça mudanças pequenas e, se o terminal estiver disponível, rode as verificações pertinentes. No final, relate exatamente o que foi criado e testado e o que não foi possível validar; só diga que um preview ou teste rodou se houver evidência disso.""",
         ),
+        PromptDef(
+            id = "conector.schema_cached",
+            group = "Conectores",
+            title = "Conectores · campos já mostrados",
+            description = "Resposta curta de conector_acoes quando a mesma ação já foi detalhada nesta conversa.",
+            default = """Campos de {{piece}} / {{acao}} já mostrados nesta conversa. Formato exato de campos: {{schema}}
+Próximo passo: conector_executar {conector:"{{piece}}", acao:"{{acao}}", campos:{…}}.""",
+        ),
     )
 }

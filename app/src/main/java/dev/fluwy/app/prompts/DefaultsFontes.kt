@@ -27,5 +27,7 @@ Registre o que descobriu com exploration_note. Quando souber a estrutura, escrev
         p("webapi.promote_kept", "Web API: promoção mantida em browser", """MANTIDA em browser: {{reason}}. Ajuste a especificação http (results_path/fields) e teste de novo, ou deixe a API como está."""),
         p("webapi.promote_ok", "Web API: promovida para http", """OK: {{slug}} agora roda em mode=http (sem browser): {{reason}}."""),
         p("internal.fluwy_read", "Aviso: leitura de arquivo interno .fluwy", """[Aviso] {{path}} é arquivo interno do app; não é preciso lê-lo para entender o estado. O estado útil já está no contexto: <exploration_log> (sites/achados), notas (notes_write), plano e histórico. Só .fluwy/out/ e logs de comando são para leitura."""),
+        p("sources.image_first", "Fontes: pedido de imagem", """[Imagem] O pedido é de imagem/ilustração sem formato definido: use PRIMEIRO um gerador de imagem do API Hub ou dos conectores{{#apis}} (disponíveis: {{apis}}){{/apis}}{{^apis}} (procure com webapi_list e conector_acoes busca "image"){{/apis}}. Só crie por código (SVG/canvas/HTML) se não houver gerador ou se ele falhar."""),
+        p("sources.image_nudge", "Aviso: gerador de imagem não tentado", """[Fontes] Pedido de imagem: há gerador de imagem no API Hub ainda não tentado ({{apis}}). Use webapi_call nele antes de desenhar por código."""),
     )
 }

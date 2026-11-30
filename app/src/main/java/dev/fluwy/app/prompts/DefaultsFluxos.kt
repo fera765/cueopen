@@ -126,5 +126,13 @@ Responda só com o texto da mensagem a enviar.""",
             description = "Trecho do prompt \"Nós de IA\" montado conforme o contexto.",
             default = """(teste) a mensagem iria para a conversa "{{sess_title}}" e a resposta dela voltaria aqui.""",
         ),
+        PromptDef(
+            id = "workflow.confirm_needed",
+            group = "Fluxos",
+            title = "Fluxos · criar exige confirmação",
+            description = "Resposta de workflow_manage create sem confirmed=true: nada foi salvo.",
+            default = """PRÉVIA (nada salvo). {{summary}}
+Próximo passo exato: se ainda falta algo (gatilho/origem — se for webhook, ofereça os webhooks de webhook_list como opções —, condição, ação ou destino), pergunte com ask_question; depois mostre este resumo ao usuário com ask_question (opções Confirmar / Ajustar / Cancelar). Só quando ele responder Confirmar, chame workflow_manage action=create com o mesmo workflow_json e confirmed=true.""",
+        ),
     )
 }

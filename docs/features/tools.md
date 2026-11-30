@@ -86,3 +86,8 @@ Resultados: passo de UI (até 4000 chars), `ToolExecutionManager` (12 000 chars)
 - `webapi_inspect` (criador de Web APIs): explora a página já carregada sem recarregar e sem contar teste.
 - `webapi_promote`: browser → http só se os dados baterem. Detalhes em [api-hub.md](api-hub.md).
 - `webapi_call` sinaliza `empty:true`; `browser_navigate` fecha intersticiais e informa o que fechou.
+
+## Formato de entrada (schema) e validação
+- `ToolArgsValidator` (todas as ferramentas do app) usa `JsonArgsCoercer` em modo leve: nomes parecidos/sinônimos viram o nome do schema e tipos são convertidos com segurança ("5"→5, "sim"→true); obrigatório faltando = erro curto com exemplo correto, sem executar.
+- Web APIs (`browser/WebApiSchema.kt`) e ações de conector (`connectors/ConnectorSchema.kt`): schema JSON gerado do registro (tipos, obrigatórios, enums, padrão) vai na descrição (`webapi_list`/fontes sugeridas e `conector_acoes`) com um exemplo; `webapi_call`/`conector_executar` validam em modo estrito (campo desconhecido, tipo impossível, enum inválido) e devolvem `ToolSchemaDoc.error` (schema + exemplo) sem executar. O schema da ação fica em cache por conector/ação; `conector_acoes` repetido na mesma conversa devolve só o schema compacto (prompt `conector.schema_cached`).
+- Pedido de imagem sem formato (`SourceOrder.imageIntent`): fontes sugeridas trazem primeiro os geradores de imagem do Hub/conectores (`sources.image_first`) e há aviso se o agente for desenhar por código antes de tentá-los (`sources.image_nudge`). Regra 3c1 no prompt do agente.
