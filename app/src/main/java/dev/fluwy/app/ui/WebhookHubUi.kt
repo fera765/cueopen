@@ -26,6 +26,7 @@ import dev.fluwy.app.prompts.Prompts
 import dev.fluwy.app.ui.theme.Fluwy
 import dev.fluwy.app.webhooks.HubWebhook
 import dev.fluwy.app.webhooks.WebhookFilterLogic
+import dev.fluwy.app.webhooks.WebhookFlowFilter
 import dev.fluwy.app.webhooks.WebhookHub
 import dev.fluwy.app.webhooks.WebhookSchema
 
@@ -37,8 +38,9 @@ fun WebhookHubHeader(nav: NavController) {
     var ask by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         SectionLabel("Webhooks")
-        Text("Fontes de eventos com formato de saída definido. Disparam fluxos (gatilho \"Webhook do API Hub\") e acordam chats. Endereços push são só deste aparelho (127.0.0.1): serviços na internet não alcançam o celular — para eles use a origem \"verificação periódica\".",
+        Text("Fontes de eventos com formato de saída definido. Disparam fluxos (gatilho \"Webhook do API Hub\") e acordam chats. Endereços push são deste aparelho (127.0.0.1); para receber da internet ligue o túnel abaixo (opcional) ou use a origem \"verificação periódica\".",
             fontSize = 12.sp, color = c.ink2)
+        WebhookTunnelSection()
         OutlinedButton({ ask = true }) { Icon(Icons.Rounded.AutoAwesome, null); Spacer(Modifier.width(6.dp)); Text("Criar webhook com IA") }
     }
     if (ask) {
@@ -81,7 +83,7 @@ fun WebhookCard(h: HubWebhook, nav: NavController) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("⚡ " + h.name, fontWeight = FontWeight.SemiBold)
-                    Text(h.slug + " · " + when (h.origin) { HubWebhook.ORIGIN_POLL -> "verificação a cada ${h.intervalMinutes} min"; HubWebhook.ORIGIN_WHATSAPP -> "WhatsApp"; else -> "push local" },
+                    Text(h.slug + " · " + when (h.origin) { HubWebhook.ORIGIN_POLL -> "verificação a cada ${dev.fluwy.app.webhooks.WebhookPollPolicy.intervalMs(h) / 1000} s"; HubWebhook.ORIGIN_WHATSAPP -> "WhatsApp"; else -> "push local" },
                         fontSize = 11.sp, color = c.ink3, fontFamily = FontFamily.Monospace)
                 }
                 Text(h.state, fontSize = 12.sp, color = stateColor, fontWeight = FontWeight.SemiBold)
@@ -89,7 +91,10 @@ fun WebhookCard(h: HubWebhook, nav: NavController) {
             if (h.description.isNotBlank()) Text(h.description, fontSize = 12.sp, color = c.ink2)
             if (h.lastError.isNotBlank()) Text(h.lastError.take(160), fontSize = 11.sp, color = c.err)
             Text("${h.events} evento(s)" + (h.lastEventAt?.let { " · último " + java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.US).format(java.util.Date(it)) } ?: ""), fontSize = 11.sp, color = c.ink3)
+            if (h.origin == HubWebhook.ORIGIN_POLL) WebhookPollPanel(h)
+            WebhookDeadLetters(h)
             if (h.origin == HubWebhook.ORIGIN_PUSH) {
+                WebhookPublicUrl(h) { note = it }
                 val url = WebhookHub.localUrl(h)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(if (showToken) url else url.substringBeforeLast('/') + "/••••••", fontSize = 11.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
@@ -144,25 +149,31 @@ fun WebhookCard(h: HubWebhook, nav: NavController) {
         dismissButton = { TextButton({ confirmRemove = false }) { Text("Cancelar") } })
 }
 
-/** Ajuda do nó "Webhook do API Hub" no editor: escolher o webhook e ver/inserir os campos do formato de saída. */
+/** Ajuda do nó "Webhook do API Hub" no editor: escolher o webhook, ver/inserir os campos e editar o filtro estruturado. */
 @Composable
-fun HubWebhookNodeHelp(selected: String, onPick: (String) -> Unit) {
+fun HubWebhookNodeHelp(cfg: Map<String, String>, onChange: (Map<String, String>) -> Unit) {
     val c = Fluwy.c
+    val ctx = LocalContext.current
     val clip = LocalClipboardManager.current
     val hooks = rememberHubWebhooks()
+    val selected = cfg["webhook"].orEmpty()
     Text("Webhooks do API Hub", fontSize = 12.sp, color = c.ink2)
     if (hooks.isEmpty()) Text("Nenhum webhook. Crie em API Hub › Webhooks.", fontSize = 12.sp, color = c.ink3)
     Row(Modifier.fillMaxWidth().horizontalScrollIfNeeded(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        hooks.forEach { h -> Chip(h.name, selected = h.slug == selected) { onPick(h.slug) } }
+        hooks.forEach { h -> Chip(h.name, selected = h.slug == selected) { onChange(cfg + ("webhook" to h.slug)) } }
     }
     hooks.firstOrNull { it.slug == selected }?.let { h ->
+        val fields = remember(h.eventSchema) { WebhookSchema.fields(WebhookHub.schemaOf(h)) }
         Text("Saída (toque para copiar a expressão):", fontSize = 12.sp, color = c.ink2)
         Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
-            WebhookSchema.fields(WebhookHub.schemaOf(h)).forEach { (p, t) ->
+            fields.forEach { (p, t) ->
                 val expr = "{{ \$json.$p }}"
                 Text("$expr  ($t)", fontSize = 11.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(vertical = 2.dp).clickable { clip.setText(AnnotatedString(expr)) })
             }
         }
+        val filter = remember(cfg) { WebhookFlowFilter.of(cfg, fields.map { it.first }) }
+        val recent = remember(h.slug) { WebhookHub.queue(ctx).events(h.slug).take(30).mapNotNull { runCatching { kotlinx.serialization.json.Json.parseToJsonElement(it.payload) }.getOrNull() } }
+        WebhookFilterEditor(fields, filter, WebhookHub.sampleOf(h), recent) { onChange(WebhookFlowFilter.withFilter(cfg, it)) }
     }
 }
 

@@ -30,15 +30,19 @@ object WebhookHub {
     const val NODE_TYPE = "trigger_hub_webhook"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val wake = Channel<Unit>(Channel.CONFLATED)
-    val limiter = WebhookRateLimiter()
+    /** Rate limit persistido em files/webhooks/rate.txt (sobrevive a reinício); trocado ao abrir a fila. */
+    @Volatile var limiter = WebhookRateLimiter(); private set
     @Volatile private var started = false
     @Volatile private var q: WebhookQueue? = null
     private val _rev = MutableStateFlow(0L)
     /** Muda a cada alteração (a UI observa para recarregar). */
     val rev: StateFlow<Long> = _rev
 
-    fun queue(ctx: Context): WebhookQueue = q ?: synchronized(this) { q ?: WebhookQueue(File(ctx.applicationContext.filesDir, "webhooks")).also { q = it } }
+    fun queue(ctx: Context): WebhookQueue = q ?: synchronized(this) { q ?: WebhookQueue(File(ctx.applicationContext.filesDir, "webhooks")).also {
+        limiter = WebhookRateLimiter(file = File(ctx.applicationContext.filesDir, "webhooks/rate.txt")); q = it } }
     private fun changed() { _rev.value = System.nanoTime() }
+    /** Notifica a UI (estado do poll mudou). */
+    fun touch() = changed()
 
     fun all(ctx: Context): List<HubWebhook> { ensureWhatsApp(ctx); return queue(ctx).state().hooks.sortedBy { it.createdAt } }
     fun find(ctx: Context, slug: String) = all(ctx).firstOrNull { it.slug == slug.trim() }
@@ -64,19 +68,38 @@ object WebhookHub {
 
     /** Grava sem reagendar o poll (estado/estatísticas). */
     fun persist(ctx: Context, h: HubWebhook) { queue(ctx).upsertHook(h); changed() }
-    fun save(ctx: Context, h: HubWebhook) { queue(ctx).upsertHook(h); WebhookPollWorker.sync(ctx, h); changed() }
+    fun save(ctx: Context, h: HubWebhook) {
+        queue(ctx).upsertHook(h); WebhookPollWorker.cancel(ctx, h.slug); changed()
+        (ctx.applicationContext as? dev.fluwy.app.FluwyApp)?.let { WebhookPollLoop.sync(it); WebhookPollLoop.pokeNow(h.slug) }
+    }
     fun remove(ctx: Context, slug: String) {
         if (slug == HubWebhook.WHATSAPP_SLUG) return
         WebhookPollWorker.cancel(ctx, slug); queue(ctx).removeHook(slug); changed()
+        (ctx.applicationContext as? dev.fluwy.app.FluwyApp)?.let { WebhookPollLoop.sync(it) }
     }
-    fun setEnabled(ctx: Context, slug: String, on: Boolean) = find(ctx, slug)?.let { save(ctx, it.copy(enabled = on, lastError = if (on) "" else it.lastError)) }
+    fun setEnabled(ctx: Context, slug: String, on: Boolean) = find(ctx, slug)?.let { save(ctx, it.copy(enabled = on, lastError = if (on) "" else it.lastError, failures = 0, retryUntil = 0, nextPollAt = null, pollStatus = "")) }
+    /** Configuração do poll pela UI (intervalo em s, pausa por bateria). */
+    fun setPollOptions(ctx: Context, slug: String, intervalSeconds: Int? = null, pauseOnPowerSave: Boolean? = null) = find(ctx, slug)?.let { h ->
+        save(ctx, h.copy(intervalSeconds = (intervalSeconds ?: h.intervalSeconds).coerceIn(WebhookPollPolicy.MIN_INTERVAL_S, WebhookPollPolicy.MAX_INTERVAL_S),
+            pauseOnPowerSave = pauseOnPowerSave ?: h.pauseOnPowerSave, nextPollAt = if (intervalSeconds != null) null else h.nextPollAt)) }
+    fun pollNow(ctx: Context, slug: String) { (ctx.applicationContext as? dev.fluwy.app.FluwyApp)?.let { WebhookPollLoop.sync(it) }; WebhookPollLoop.pokeNow(slug) }
+
+    // ---------- dead-letter ----------
+    fun deadLetters(ctx: Context, slug: String) = queue(ctx).deadFor(slug).map { it to queue(ctx).event(it.slug, it.eventId) }
+    fun retryDead(ctx: Context, d: WebhookDelivery) { queue(ctx).retryOne(d); changed(); kick() }
+    fun retryAllDead(ctx: Context, slug: String) { queue(ctx).retryDead(slug); changed(); kick() }
+    fun discardDead(ctx: Context, d: WebhookDelivery) { queue(ctx).discard(d); changed() }
+    fun discardAllDead(ctx: Context, slug: String) { queue(ctx).discardDead(slug); changed() }
     fun regenerateToken(ctx: Context, slug: String) = find(ctx, slug)?.let { save(ctx, it.copy(token = WebhookSecurity.newToken())) }
 
     fun start(ctx: Context) {
         if (started) return
         started = true
         val app = ctx.applicationContext
-        all(app).forEach { WebhookPollWorker.sync(app, it) }
+        dev.fluwy.app.workflow.WfQuality.hubWebhookFields = { slug -> find(app, slug)?.let { WebhookSchema.fields(schemaOf(it)) }.orEmpty() }
+        all(app).forEach { WebhookPollWorker.cancel(app, it.slug) }  // agendamentos antigos de 15 min
+        (app as? dev.fluwy.app.FluwyApp)?.let { WebhookPollLoop.sync(it) }
+        WebhookTunnel.restore(app)
         scope.launch {
             while (true) {
                 runCatching { deliverDue(app) }.onFailure { ErrorLog.log("webhooks", it, "entrega") }
@@ -104,7 +127,7 @@ object WebhookHub {
         val warnings = WebhookSchema.validate(schemaOf(h), payload).take(10)
         val id = WebhookRouter.eventId(payload)
         val ev = WebhookEvent(id = id, slug = slug, receivedAt = now, payload = raw, warnings = warnings, source = source)
-        val targets = WebhookRouter.targets(slug, payload, flowNodes(), queue(ctx).state().chatTriggers)
+        val targets = WebhookRouter.targets(slug, payload, flowNodes(ctx), queue(ctx).state().chatTriggers)
         if (!queue(ctx).enqueue(ev, targets)) return IngestResult(true, "duplicado (já recebido)", id)
         android.util.Log.i("FluwyWebhook", "evento slug=$slug origem=$source id=${id.take(40)} destinos=${targets.size} avisos=${warnings.size}")
         if (warnings.isNotEmpty()) persist(ctx, (find(ctx, slug) ?: h).copy(lastError = "fora do formato: " + warnings.first()))
@@ -118,12 +141,13 @@ object WebhookHub {
         return ingest(ctx, slug, p, "teste", rateLimited = false)
     }
 
-    private fun flowNodes(): List<WebhookRouter.FlowNode> = WorkflowStore.flows.value.flatMap { w ->
+    private fun flowNodes(ctx: Context): List<WebhookRouter.FlowNode> = WorkflowStore.flows.value.flatMap { w ->
         w.nodes.filter { it.type == NODE_TYPE }.map { n ->
-            WebhookRouter.FlowNode(w.id, n.id, w.enabled, n.config["webhook"].orEmpty().trim(),
-                n.config["filter"].orEmpty().takeIf { it.isNotBlank() }?.let { WebhookFilter(text = it) } ?: WebhookFilter())
+            val slug = n.config["webhook"].orEmpty().trim()
+            WebhookRouter.FlowNode(w.id, n.id, w.enabled, slug, WebhookFlowFilter.of(n.config, find(ctx, slug)?.let { WebhookSchema.fields(schemaOf(it)).map { f -> f.first } }.orEmpty()))
         }
     }
+
 
     private fun deliverDue(ctx: Context) {
         val qq = queue(ctx); val now = System.currentTimeMillis()
@@ -154,7 +178,7 @@ object WebhookHub {
     /** Resumo para o modelo (sem token): slug, origem, estado, formato de saída e expressões. */
     fun describeForModel(ctx: Context, h: HubWebhook): String {
         val s = schemaOf(h)
-        return "- ${h.slug} · ${h.name} · origem ${h.origin}" + (if (h.origin == HubWebhook.ORIGIN_POLL) " (${if (h.pollKind == "webapi") "web api " + h.webApiSlug else h.piece + "/" + h.action}, a cada ${h.intervalMinutes} min)" else "") +
+        return "- ${h.slug} · ${h.name} · origem ${h.origin}" + (if (h.origin == HubWebhook.ORIGIN_POLL) " (${if (h.pollKind == "webapi") "web api " + h.webApiSlug else h.piece + "/" + h.action}, a cada ${WebhookPollPolicy.intervalMs(h) / 1000} s)" else "") +
             " · ${h.state}\n  ${h.description}\n  formato de saída (campos):\n" + WebhookSchema.describe(s).prependIndent("  ") +
             "\n  exemplo: " + sampleOf(h).toString().take(800) + "\n  expressões: " + WebhookSchema.expressions(s).take(15).joinToString(" ")
     }

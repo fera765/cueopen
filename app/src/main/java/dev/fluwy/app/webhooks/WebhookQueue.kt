@@ -36,6 +36,8 @@ class WebhookQueue(private val dir: File, private val keepEvents: Int = 50, priv
     }
 
     fun hook(slug: String) = state().hooks.firstOrNull { it.slug == slug }
+    /** Atualiza um webhook a partir do estado ATUAL (não sobrescreve contadores gravados por ingest em paralelo). */
+    fun updateHook(slug: String, f: (HubWebhook) -> HubWebhook) = update { s -> s.copy(hooks = s.hooks.map { if (it.slug == slug) f(it) else it }) }
     fun upsertHook(h: HubWebhook) = update { s -> s.copy(hooks = s.hooks.filterNot { it.slug == h.slug } + h) }
     fun removeHook(slug: String) = update { s -> s.copy(hooks = s.hooks.filterNot { it.slug == slug }, events = s.events.filterNot { it.slug == slug },
         outbox = s.outbox.filterNot { it.slug == slug }, chatTriggers = s.chatTriggers.filterNot { it.slug == slug }) }
@@ -51,9 +53,15 @@ class WebhookQueue(private val dir: File, private val keepEvents: Int = 50, priv
         val key = dedupeKey(e.slug, e.id)
         if (key in state().seen) return false
         update { s ->
-            val evs = (listOf(e) + s.events).groupBy { it.slug }.flatMap { (_, l) -> l.sortedByDescending { it.receivedAt }.take(keepEvents) }
+            val outbox = s.outbox + targets.map { WebhookDelivery(e.id, e.slug, it) }
+            // Eventos com entrega pendente ou em dead-letter não saem da janela (payload necessário para reenviar).
+            val pinned = outbox.map { it.slug to it.eventId }.toHashSet()
+            val evs = (listOf(e) + s.events).groupBy { it.slug }.flatMap { (_, l) ->
+                val sorted = l.sortedByDescending { it.receivedAt }
+                (sorted.take(keepEvents) + sorted.drop(keepEvents).filter { (it.slug to it.id) in pinned }.take(500))
+            }
             s.copy(events = evs, seen = (listOf(key) + s.seen).take(keepSeen),
-                outbox = s.outbox + targets.map { WebhookDelivery(e.id, e.slug, it) },
+                outbox = outbox,
                 hooks = s.hooks.map { if (it.slug == e.slug) it.copy(events = it.events + 1, lastEventAt = e.receivedAt) else it })
         }
         return true
@@ -81,7 +89,14 @@ class WebhookQueue(private val dir: File, private val keepEvents: Int = 50, priv
         s.copy(outbox = s.outbox.map { if ((it.eventId to it.target) in keys) it.copy(nextAt = at) else it })
     }
 
-    fun retryDead() = update { s -> s.copy(outbox = s.outbox.map { if (it.dead) it.copy(dead = false, attempts = 0, nextAt = 0) else it }) }
+    fun retryDead(slug: String? = null) = update { s -> s.copy(outbox = s.outbox.map { if (it.dead && (slug == null || it.slug == slug)) it.copy(dead = false, attempts = 0, nextAt = 0, lastError = "") else it }) }
+
+    // ---------- dead-letter por webhook ----------
+    fun deadFor(slug: String) = state().outbox.filter { it.dead && it.slug == slug }
+    private fun same(a: WebhookDelivery, b: WebhookDelivery) = a.eventId == b.eventId && a.target == b.target
+    fun retryOne(d: WebhookDelivery) = update { s -> s.copy(outbox = s.outbox.map { if (same(it, d)) it.copy(dead = false, attempts = 0, nextAt = 0, lastError = "") else it }) }
+    fun discard(d: WebhookDelivery) = update { s -> s.copy(outbox = s.outbox.filterNot { same(it, d) && it.dead }) }
+    fun discardDead(slug: String) = update { s -> s.copy(outbox = s.outbox.filterNot { it.dead && it.slug == slug }) }
 
     fun upsertChatTrigger(t: ChatWebhookTrigger) = update { s -> s.copy(chatTriggers = s.chatTriggers.filterNot { it.id == t.id } + t) }
     fun removeChatTrigger(id: String) = update { s -> s.copy(chatTriggers = s.chatTriggers.filterNot { it.id == id }, outbox = s.outbox.filterNot { it.target == "chat:$id" }) }

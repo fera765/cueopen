@@ -44,14 +44,35 @@ object WaLocalServer {
 
     @Synchronized fun stop() { runCatching { server?.close() }; server = null }
 
-    private fun loop(ctx: Context, s: ServerSocket) {
+    // ---------- portão do túnel: só /hook/<slug>/<token> ----------
+    const val GATE_PORT = 8780
+    @Volatile var gatePort = GATE_PORT; private set
+    @Volatile private var gate: ServerSocket? = null
+    fun gateRunning() = gate?.isClosed == false
+
+    /** Segunda escuta (127.0.0.1) para o túnel de webhooks: atende só as rotas /hook (nada de /webapi ou /whatsapp). */
+    @Synchronized fun startGate(ctx: Context): Int? {
+        if (gateRunning()) return gatePort
+        val app = ctx.applicationContext
+        for (p in GATE_PORT..GATE_PORT + 6) {
+            val s = runCatching { ServerSocket(p, 32, InetAddress.getByName("127.0.0.1")) }.getOrNull() ?: continue
+            gate = s; gatePort = p
+            Thread({ loop(app, s, hooksOnly = true) }, "hook-tunnel-gate").apply { isDaemon = true }.start()
+            return p
+        }
+        return null
+    }
+
+    @Synchronized fun stopGate() { runCatching { gate?.close() }; gate = null }
+
+    private fun loop(ctx: Context, s: ServerSocket, hooksOnly: Boolean = false) {
         while (!s.isClosed) {
             val c = runCatching { s.accept() }.getOrNull() ?: continue
-            Thread({ runCatching { handle(ctx, c) }; runCatching { c.close() } }, "wa-webhook-req").apply { isDaemon = true }.start()
+            Thread({ runCatching { handle(ctx, c, hooksOnly) }; runCatching { c.close() } }, "wa-webhook-req").apply { isDaemon = true }.start()
         }
     }
 
-    private fun handle(ctx: Context, c: Socket) {
+    private fun handle(ctx: Context, c: Socket, hooksOnly: Boolean = false) {
         c.soTimeout = 15_000
         val inp = c.getInputStream().buffered()
         fun line(): String { val sb = StringBuilder(); while (true) { val b = inp.read(); if (b < 0 || b == '\n'.code) break; if (b != '\r'.code) sb.append(b.toChar()) }; return sb.toString() }
@@ -71,6 +92,7 @@ object WaLocalServer {
         val parts = path.trim('/').split('/')
         if (method == "OPTIONS") return send(c, 204, "")
         if (parts.size == 3 && parts[0] == "hook") return hubHook(ctx, c, method, parts[1], parts[2], bodyBytes, sig)
+        if (hooksOnly) return send(c, 404, """{"ok":false,"error":"não encontrado"}""")
         if (parts.size >= 2 && parts[0] == "webapi") return webApi(ctx, c, method, parts, body, cfg)
         if (parts.size < 2 || parts[0] != "whatsapp") return send(c, 404, """{"ok":false,"error":"use /whatsapp/<token> ou /webapi/<token>"}""")
         if (parts[1] != cfg.token) return send(c, 403, """{"ok":false,"error":"token inválido"}""")
