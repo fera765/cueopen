@@ -147,6 +147,7 @@ internal fun AgentRunner.systemPrompt(
             "agent_system",
             mapOf<String, Any?>(
                 "fluwy" to (agent?.name ?: "Fluwy"),
+                "work_loop" to dev.fluwy.app.prompts.Prompts.render("agent_system.work_loop"),
                 "date" to (date),
                 "zone" to (LocalClock.zone()),
                 "informado" to (st.settings.userName.ifBlank { "não informado" }),

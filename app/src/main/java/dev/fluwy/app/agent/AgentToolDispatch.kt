@@ -628,6 +628,6 @@ internal suspend fun AgentRunner.executeTool(
                             runCatching { dev.fluwy.app.diag.ErrorLog.log("uiconnector", out.take(600), sessionId, call.name) }
                     }
                 }
-                else "Ferramenta desconhecida: ${call.name}"
+                else ToolErrorHints.unknownTool(call.name, ToolContextPlanner.GROUPS.values.flatten().toSet())
     }
 }

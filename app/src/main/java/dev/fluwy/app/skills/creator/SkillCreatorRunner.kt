@@ -122,7 +122,7 @@ object SkillCreatorRunner {
         }
     }
 
-    internal fun agentSystem() = Prompts.render("agent_system", mapOf("fluwy" to "Fluwy", "informado" to "não informado", "session_id" to "/root/workspace", "session_id_2" to "/root/workspace"))
+    internal fun agentSystem() = Prompts.render("agent_system", mapOf("fluwy" to "Fluwy", "work_loop" to Prompts.render("agent_system.work_loop"), "informado" to "não informado", "session_id" to "/root/workspace", "session_id_2" to "/root/workspace"))
 
     private suspend fun runCreate(sessionId: String, request: String, seed: Map<String, String>?, allowQuestions: Boolean, draftDir: File, slug: String, card: ProgressCard, onInstalled: (String) -> Unit) {
         val app = FluwyApp.instance
