@@ -14,7 +14,7 @@ import java.io.File
 
 class ContextFixesTest {
     @Test fun fileSearchFindsMarkdownTablesWithPipes() {
-        val dir = createTempDir()
+        val dir = kotlin.io.path.createTempDirectory("fs").toFile()
         File(dir, "carteira.md").writeText("# Carteira\n| Nome | E-mail |\n|---|---|\n| Marcos | marcos@cashin.com.br |\n")
         // regex sem regex=true: cai no modo regex automaticamente
         assertTrue(FileSearch.search(dir, dir, "E-mail|Telefone|@", false).contains("carteira.md:2"))
