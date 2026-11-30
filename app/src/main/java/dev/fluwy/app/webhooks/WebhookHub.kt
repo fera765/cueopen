@@ -131,7 +131,7 @@ object WebhookHub {
         if (due.isEmpty()) return
         due.filter { it.target.startsWith("flow:") }.forEach { d ->
             val (wf, node) = d.target.removePrefix("flow:").split(':').let { it[0] to it.getOrElse(1) { "" } }
-            val ev = qq.event(d.slug, d.eventId) ?: return@forEach qq.done(d)  // evento saiu da janela: nada a entregar
+            val ev = qq.event(d.slug, d.eventId) ?: run { qq.done(d); return@forEach }  // evento saiu da janela: nada a entregar
             WorkflowEngine.start(wf, trigger = "hub_webhook", triggerNodeId = node, payload = ev.payload)
                 .onSuccess { qq.done(d) }
                 .onFailure { e ->
