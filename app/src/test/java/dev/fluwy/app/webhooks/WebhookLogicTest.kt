@@ -80,7 +80,8 @@ class WebhookLogicTest {
         q2.done(q2.due(Long.MAX_VALUE).first())
         assertEquals(1, WebhookQueue(dir).state().outbox.size)
         repeat(5) { q2.enqueue(WebhookEvent("id:x$it", "mails", 10L + it, "{}"), emptyList()) }
-        assertEquals(3, q2.events("mails").size)
+        // 3 mais recentes + o evento m1, que ainda tem entrega pendente (payload preservado para reenvio).
+        assertEquals(4, q2.events("mails").size)
     }
 
     @Test fun backoffGrowsAndCaps() {

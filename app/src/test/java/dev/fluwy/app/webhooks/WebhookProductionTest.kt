@@ -185,4 +185,17 @@ class WebhookProductionTest {
         assertNull(WebhookTunnelPolicy.baseUrl(WebhookTunnelConfig(provider = "ngrok"), "starting"))
         assertEquals("token=***", WebhookTunnelPolicy.redact("token=$tok", tok))
     }
+
+    // ---------- agrupamento no Hub ----------
+    @Test fun webhooksLiveInsideTheirApiGroup() {
+        val wa = HubWebhook(slug = "whatsapp", name = "WA", eventSchema = "{}", origin = HubWebhook.ORIGIN_WHATSAPP)
+        val gm = HubWebhook(slug = "novos_emails", name = "Gmail", eventSchema = "{}", origin = HubWebhook.ORIGIN_POLL, pollKind = "webapi", webApiSlug = "gmail_novos_emails")
+        val gc = HubWebhook(slug = "mails2", name = "Gmail 2", eventSchema = "{}", origin = HubWebhook.ORIGIN_POLL, pollKind = "connector", piece = "@activepieces/piece-gmail")
+        val loja = HubWebhook(slug = "loja_pedidos", name = "Loja", eventSchema = "{}")
+        val g = WebhookGrouping.groups(listOf("whatsapp_send", "whatsapp_read", "gmail_novos_emails", "clima_hoje"), listOf(wa, gm, gc, loja))
+        assertEquals(listOf("whatsapp", "gmail", "loja", ""), g.map { it.key })
+        assertEquals(listOf("novos_emails", "mails2"), g[1].hooks.map { it.slug })
+        assertEquals(listOf("clima_hoje"), g.last().apis)
+        assertEquals(1, g.sumOf { gr -> gr.hooks.count { it.slug == "whatsapp" } })
+    }
 }

@@ -438,6 +438,7 @@ private fun WebApiHubTab(nav: NavController) {
     var waOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val transfer = rememberWebApiTransfer()
     val hooks = rememberHubWebhooks()
+    var openGroups by remember { mutableStateOf(setOf<String>()) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Text("APIs prontas sobre sites: os agentes chamam com webapi_call e recebem JSON (com paginação). Rodam num navegador separado, com os mesmos logins e o mesmo proxy do Browser.",
@@ -449,13 +450,27 @@ private fun WebApiHubTab(nav: NavController) {
             }
         }
         item(key = "__hooks_header__") { WebhookHubHeader(nav) }
-        items(hooks, key = { "hook_" + it.slug }) { h -> WebhookCard(h, nav) }
-        item(key = "__apis_header__") { SectionLabel("Web APIs") }
-        val wa = apis.filter { it.slug.startsWith("whatsapp_") }
-        if (wa.isNotEmpty()) item(key = "__wa__") { WhatsAppSection(wa.size, waOpen) { waOpen = !waOpen } }
-        // APIs do WhatsApp como itens da lista (abrir/fechar é instantâneo: nada pesado dentro do cabeçalho).
-        if (waOpen) items(wa, key = { it.slug }) { a -> ApiRow(a, nav, { transfer.download(a) }) { trying = it } }
-        items(apis.filterNot { it.slug.startsWith("whatsapp_") }, key = { it.slug }) { a -> ApiRow(a, nav, { transfer.download(a) }) { trying = it } }
+        val groups = dev.fluwy.app.webhooks.WebhookGrouping.groups(apis.map { it.slug }, hooks)
+        val bySlug = apis.associateBy { it.slug }
+        groups.forEach { g ->
+            val gApis = g.apis.mapNotNull { bySlug[it] }
+            when {
+                g.key == "whatsapp" -> {
+                    item(key = "__wa__") { WhatsAppSection(gApis.size, waOpen, nav, g.hooks.firstOrNull()) { waOpen = !waOpen } }
+                    // APIs do WhatsApp como itens da lista (abrir/fechar é instantâneo: nada pesado dentro do cabeçalho).
+                    if (waOpen) items(gApis, key = { it.slug }) { a -> ApiRow(a, nav, { transfer.download(a) }) { trying = it } }
+                }
+                g.key.isEmpty() -> {
+                    item(key = "__apis_header__") { SectionLabel("Outras Web APIs") }
+                    items(gApis, key = { it.slug }) { a -> ApiRow(a, nav, { transfer.download(a) }) { trying = it } }
+                }
+                else -> {
+                    item(key = "__g_" + g.key) { ApiGroupHeader(dev.fluwy.app.webhooks.WebhookGrouping.label(g.key), gApis.size, g.hooks, nav, g.key in openGroups) {
+                        openGroups = if (g.key in openGroups) openGroups - g.key else openGroups + g.key } }
+                    if (g.key in openGroups) items(gApis, key = { it.slug }) { a -> ApiRow(a, nav, { transfer.download(a) }) { trying = it } }
+                }
+            }
+        }
     }
     if (aiDialog) {
         var what by remember { mutableStateOf("") }
@@ -574,7 +589,7 @@ private fun ApiRow(a: dev.fluwy.app.data.WebApi, nav: NavController, onDownload:
  * configurações avançadas. As APIs em si são itens da lista logo abaixo (abrir/fechar é instantâneo).
  */
 @Composable
-private fun WhatsAppSection(count: Int, open: Boolean, onToggle: () -> Unit) {
+private fun WhatsAppSection(count: Int, open: Boolean, nav: NavController, hook: dev.fluwy.app.webhooks.HubWebhook?, onToggle: () -> Unit) {
     val c = Fluwy.c
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val hub = dev.fluwy.app.browser.WhatsAppHub
@@ -583,7 +598,6 @@ private fun WhatsAppSection(count: Int, open: Boolean, onToggle: () -> Unit) {
     val recent by hub.recent.collectAsStateWithLifecycle()
     val clip = androidx.compose.ui.platform.LocalClipboardManager.current
     var advanced by remember { mutableStateOf(false) }
-    var schema by remember { mutableStateOf(false) }
     var blocked by remember { mutableStateOf(cfg.blocked.joinToString("\n")) }
     var allow by remember { mutableStateOf(cfg.allowOnly.joinToString("\n")) }
     var note by remember { mutableStateOf("") }
@@ -598,47 +612,28 @@ private fun WhatsAppSection(count: Int, open: Boolean, onToggle: () -> Unit) {
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
                         Text("WhatsApp", fontWeight = FontWeight.SemiBold)
-                        Text("$count APIs · webhook " + (if (cfg.webhook) "ligado" else "desligado"), fontSize = 11.sp, color = c.ink3)
+                        Text("$count APIs · webhook " + (hook?.state ?: if (cfg.webhook) "ligado" else "desligado"), fontSize = 11.sp, color = c.ink3)
                     }
                     Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, if (open) "Recolher" else "Expandir")
                 }
             }
             if (open) {
-                Surface(shape = RoundedCornerShape(12.dp), color = c.surface) {
-                    Column(Modifier.padding(10.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text("Webhook local de mensagens recebidas", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                                Text(if (cfg.webhook) status else "Ligue para receber cada mensagem em tempo real (fluxos e apps deste aparelho).", fontSize = 11.sp, color = c.ink3)
-                            }
-                            Switch(cfg.webhook, { persist(cfg.copy(webhook = it)) })
-                        }
-                        val url = hub.webhookUrl(ctx)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(url, fontSize = 11.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            IconButton({ clip.setText(androidx.compose.ui.text.AnnotatedString(url)); note = "Endereço copiado" }) { Icon(Icons.Rounded.ContentCopy, "Copiar webhook") }
-                        }
-                        Text("Só neste aparelho (127.0.0.1). GET lista as mensagens (?since=<ms>&wait=25 espera chegar), GET …/schema mostra o esquema, POST injeta um evento de teste. " +
-                            "Nos fluxos use o gatilho \"Mensagem no WhatsApp\".", fontSize = 11.sp, color = c.ink2)
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            TextButton({ hub.dispatch(ctx, cfg, hub.sample(cfg)); note = if (cfg.webhook) "Mensagem de teste entregue (fluxos + endereço local)" else "Ligue o webhook para testar" }) { Text("Testar") }
-                            TextButton({ schema = !schema }) { Text(if (schema) "Ocultar esquema" else "Esquema") }
-                            TextButton({ persist(cfg.copy(token = "")); note = "Novo endereço gerado" }) { Text("Novo endereço") }
-                        }
-                        if (schema) Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            hub.SCHEMA.forEach { (k, t, d) ->
-                                Text(buildString { append(k); append(" · "); append(t) }, fontSize = 11.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
-                                Text(d, fontSize = 11.sp, color = c.ink3)
-                            }
-                        }
-                        if (recent.isNotEmpty()) {
-                            Text("Últimas mensagens recebidas", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            recent.take(5).forEach { m ->
-                                fun v(k: String) = (m[k] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
-                                Text("• " + v("chat_name").ifBlank { v("sender_name").ifBlank { v("chat") } } + ": " + v("text").take(80), fontSize = 11.sp, color = c.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Escutar mensagens recebidas", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Text(status, fontSize = 11.sp, color = c.ink3)
                     }
+                    Switch(cfg.webhook, { persist(cfg.copy(webhook = it)) })
+                }
+                hook?.let { WebhookCard(it, nav) }
+                val url = hub.webhookUrl(ctx)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Endereço local (apps deste aparelho)", fontSize = 11.sp, color = c.ink3, modifier = Modifier.weight(1f))
+                    IconButton({ clip.setText(androidx.compose.ui.text.AnnotatedString(url)); note = "Endereço copiado" }) { Icon(Icons.Rounded.ContentCopy, "Copiar endereço local") }
+                }
+                if (recent.isNotEmpty()) recent.take(3).forEach { m ->
+                    fun v(k: String) = (m[k] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
+                    Text("• " + v("chat_name").ifBlank { v("sender_name").ifBlank { v("chat") } } + ": " + v("text").take(80), fontSize = 11.sp, color = c.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Surface(shape = RoundedCornerShape(12.dp), color = c.surface) {
                     Column(Modifier.padding(10.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -671,6 +666,26 @@ private fun WhatsAppSection(count: Int, open: Boolean, onToggle: () -> Unit) {
                 }
                 if (note.isNotBlank()) Text(note, fontSize = 11.sp, color = c.accent)
             }
+        }
+    }
+}
+
+/** Grupo de APIs (ex.: Gmail): cabeçalho colapsável com os webhooks do grupo sempre visíveis (bloco compacto). */
+@Composable
+private fun ApiGroupHeader(label: String, count: Int, hooks: List<dev.fluwy.app.webhooks.HubWebhook>, nav: NavController, open: Boolean, onToggle: () -> Unit) {
+    val c = Fluwy.c
+    Surface(shape = RoundedCornerShape(16.dp), color = c.surface2, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Surface(onClick = onToggle, color = androidx.compose.ui.graphics.Color.Transparent, shape = RoundedCornerShape(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(4.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(label, fontWeight = FontWeight.SemiBold)
+                        Text((if (count > 0) "$count API(s)" else "sem APIs") + (if (hooks.isNotEmpty()) " · ${hooks.size} webhook(s)" else ""), fontSize = 11.sp, color = c.ink3)
+                    }
+                    if (count > 0) Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, if (open) "Recolher" else "Expandir")
+                }
+            }
+            hooks.forEach { WebhookCard(it, nav) }
         }
     }
 }
