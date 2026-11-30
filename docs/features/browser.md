@@ -132,3 +132,18 @@ Qualquer site abre a qualquer momento, inclusive vários sites pesados em parale
 - **Palco offscreen** limitado a 1080×2160.
 
 Fontes sobre o comportamento do renderer: "Handle WebView termination" e "Managing WebView objects" (developer.android.com).
+
+## Web APIs leves: pool físico + abas virtuais + modo lite
+- **Pool** (`browser/WebApiPool.kt`): 1–3 WebViews físicas para o API Hub conforme `ActivityManager.memoryClass` (≤192 MB → 1, ≤384 → 2, senão 3); escolha por afinidade de origem e LRU. Sem limite de APIs/abas: cada API é uma **aba virtual** (URL + `sessionStorage` por origem salvo ao trocar de origem e restaurado ao voltar; cookies/localStorage já ficam no perfil persistente). Estado limitado por bytes (2 MB), não por quantidade.
+- **Lite** (`WebApiLitePolicy.kt`): via `shouldInterceptRequest` bloqueia imagens, mídia, fontes e rastreadores (CSS opcional); nunca documento, scripts ou XHR/fetch. APIs que usam pixels (canvas/toDataURL/screenshot) ficam fora automaticamente. WebViews do pool sem `offscreenPreRaster` e com `RENDERER_PRIORITY_BOUND` (waived quando oculta).
+- **Page Lifecycle**: ao fim da chamada a aba recebe `freeze` (evento) e mídia pausada; `resume` na próxima chamada na mesma página.
+- **HTTP primeiro** (`WebApiAutoHttp.kt`): API de leitura com especificação http que roda no browser é comparada em segundo plano após um sucesso (`WebApiPromotion`) e migra sozinha para `mode=http` (sem WebView), no máximo 1×/dia por API.
+- **WhatsApp** mantém WebView dedicada (`WA_KEY`), fora do pool e do lite.
+- **Memória** (`WebViewMemory.kt`): a cada 10 chamadas grava linha `memoria` no log de atividade (PSS do app, heap, livre do sistema, memoryClass, nº de browsers, pool, abas virtuais, renderer multiprocesso, versão do WebView).
+
+### Limites físicos do Android (não contornáveis pelo app)
+- Todas as WebViews do app compartilham **um único processo renderer** do Chromium (Android 8+ multi-process; não há um processo por aba como no Chrome). Se ele morre (OOM), todas as WebViews do app caem (tratado por `onRenderProcessGone`/retry).
+- O PSS do renderer (processo isolado) **não é mensurável** pelo app; só o do próprio processo.
+- Cada WebView física custa dezenas de MB (DOM + JS heap + tiles); por isso abas viram estado serializado, não WebViews.
+- `WebView.pauseTimers()` é **global** (pausaria o WhatsApp); não há freeze/discard real de página por WebView como no Chrome — só eventos do Page Lifecycle e `onPause()` por view.
+- Sem modo headless: o WebView precisa de uma View anexada (stage offscreen); "JS-only" de verdade exige outro motor (o modo http cobre os casos sem render).

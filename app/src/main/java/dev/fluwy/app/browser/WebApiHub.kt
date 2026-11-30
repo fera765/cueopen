@@ -101,6 +101,7 @@ object WebApiHub {
             .let { WebApiEmptyResult.mark(it, dev.fluwy.app.prompts.Prompts.render("webapi.empty_hint")) }
             .also { if (a.slug.startsWith("whatsapp_send")) WaSelfChat.rememberFromResult(it) }
         val ok = out.contains("\"ok\":true")
+        if (!dry) runCatching { WebApiAutoHttp.maybeMigrate(ctx, a, args, out) }
         if (cacheable && !out.contains("\"empty\":true")) WebApiResponseCache.put(ck, out, a.cacheTtlS)
         val store = FluwyApp.instance.store
         val err = if (ok) "" else Regex("\"error\":\"([^\"]*)").find(out)?.groupValues?.get(1).orEmpty()

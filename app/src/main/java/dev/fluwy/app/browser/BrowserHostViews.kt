@@ -170,7 +170,10 @@ internal fun BrowserHost.createView(ctx: Context, tab: BrowserTab): WebView {
     defaultUa = v.settings.userAgentString
     v.setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
     if (android.os.Build.VERSION.SDK_INT >= 26) v.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
-    if (android.os.Build.VERSION.SDK_INT >= 23) v.settings.offscreenPreRaster = true
+    // Web APIs (pool, sem WhatsApp) nunca aparecem na tela: sem pré-rasterização e renderer com prioridade baixa quando oculto.
+    val apiPool = WebApiPool.isPoolKey(sessionId)
+    if (android.os.Build.VERSION.SDK_INT >= 23) v.settings.offscreenPreRaster = !apiPool
+    if (apiPool && android.os.Build.VERSION.SDK_INT >= 26) v.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_BOUND, true)
     // Rastreador de prontidão (técnica do browser-use/Playwright "networkidle"): instalado ANTES dos
     // scripts da página quando o WebView suporta; senão, injetado no início de cada carregamento.
     val docStart = runCatching {
@@ -225,7 +228,9 @@ internal fun BrowserHost.createView(ctx: Context, tab: BrowserTab): WebView {
             if (dev.fluwy.app.web.LoadBoost.shouldBlock(url, request.isForMainFrame))
                 return android.webkit.WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
             // Web API em site pesado (Google Maps…): sem imagens/vídeo/fontes — o scraper lê o DOM e a memória cai muito.
-            if (sessionId == WebApiRunner.KEY && HeavySites.isHeavy(tab.url.ifBlank { tab.diag.target }) &&
+            val lite = if (WebApiPool.isPoolKey(sessionId)) WebApiLitePolicy.activeFor(sessionId) else null
+            if (lite != null && WebApiLitePolicy.shouldBlock(url, request.requestHeaders["Accept"], request.isForMainFrame, lite) ||
+                WebApiPool.isPoolKey(sessionId) && HeavySites.isHeavy(tab.url.ifBlank { tab.diag.target }) &&
                 LightPagePolicy.shouldBlock(url, request.requestHeaders["Accept"], request.isForMainFrame))
                 return android.webkit.WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
             if (!url.startsWith("data:")) addNet(NetEntry(netSeq.incrementAndGet(), url, request.method ?: "GET",
