@@ -180,11 +180,14 @@ object WhatsAppHub {
     private fun s(o: JsonObject, k: String) = o[k]?.jsonPrimitive?.contentOrNull.orEmpty()
 
     /** Processa uma mensagem recebida (também usado pelo teste do webhook na tela). */
-    fun dispatch(ctx: Context, c: Config, m0: JsonObject) {
+    fun dispatch(ctx: Context, c: Config, raw: JsonObject) {
+        val m0 = WaSelfChat.normalize(raw)
+        val self = WaSelfChat.isSelf(m0)
         val fromMe = s(m0, "from_me") == "true"
         val chat = s(m0, "chat"); val name = s(m0, "chat_name").ifBlank { s(m0, "sender_name") }
         val drop = when {
-            fromMe && !c.includeFromMe -> "enviada por você"
+            WaSelfChat.wasSentByAgent(s(m0, "id")) -> "enviada pelo próprio agente (evita loop)"
+            fromMe && !self && !c.includeFromMe -> "enviada por você"
             // Ruído do protocolo: status (stories), avisos de criptografia/grupo e mensagens ainda não decifradas.
             chat == "status@broadcast" || chat.isBlank() || s(m0, "type") in NOISE -> null
             s(m0, "text").endsWith(BOT_MARK) -> "resposta do próprio atendente"
@@ -210,18 +213,19 @@ object WhatsAppHub {
 
     fun nodeMatches(cfg: Map<String, String>, m: JsonObject): Boolean {
         val chat = s(m, "chat"); val name = s(m, "chat_name"); val sender = s(m, "sender_name"); val text = s(m, "text")
+        val phone = s(m, "phone"); val self = s(m, "self_chat") == "true"
         val isGroup = chat.endsWith("@g.us")
         when (cfg["scope"] ?: "all") { "private" -> if (isGroup) return false; "groups" -> if (!isGroup) return false }
         val f = cfg["chat"].orEmpty().trim()
         if (f.isNotEmpty()) {
             val d = f.filter { it.isDigit() }
             val hit = chat.equals(f, true) || name.contains(f, true) || sender.contains(f, true) ||
-                (d.length >= 6 && chat.substringBefore('@').endsWith(d))
+                (d.length >= 6 && (chat.substringBefore('@').endsWith(d) || (phone.isNotEmpty() && (phone.endsWith(d) || d.endsWith(phone.takeLast(10))))))
             if (!hit) return false
         }
         val kw = cfg["keyword"].orEmpty().trim()
         if (kw.isNotEmpty() && kw.split('|').map { it.trim() }.filter { it.isNotEmpty() }.none { text.contains(it, true) }) return false
-        if (cfg["from_me"] != "true" && s(m, "from_me") == "true") return false
+        if (cfg["from_me"] != "true" && !self && s(m, "from_me") == "true") return false
         return true
     }
 
