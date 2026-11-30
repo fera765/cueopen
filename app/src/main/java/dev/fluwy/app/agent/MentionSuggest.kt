@@ -10,9 +10,15 @@ package dev.fluwy.app.agent
  */
 object MentionSuggest {
     const val CONNECTOR_PREFIX = "CONECTOR:"
+    /** Id de alvo para uma conta do Activepieces: "ap:<conector>:<conexao>". */
+    const val HUB_PREFIX = "ap:"
+    fun hubTargetId(piece: String, externalId: String) = HUB_PREFIX + piece + ":" + externalId
+    /** (conector, conexao) de um id "ap:…"; null para outros conectores. */
+    fun parseHubTarget(id: String): Pair<String, String>? = id.takeIf { it.startsWith(HUB_PREFIX) }?.removePrefix(HUB_PREFIX)
+        ?.let { r -> r.lastIndexOf(':').takeIf { it > 0 }?.let { r.substring(0, it) to r.substring(it + 1) } }
     const val APIHUB_PREFIX = "APIHUB:"
 
-    data class Item(val label: String, val description: String, val insert: String, val kind: Mentions.Kind?)
+    data class Item(val label: String, val description: String, val insert: String, val kind: Mentions.Kind?, val iconUrl: String? = null)
 
     /** As duas opções iniciais da caixa "@". */
     val roots = listOf(
@@ -37,7 +43,7 @@ object MentionSuggest {
                 val q = body.substring(CONNECTOR_PREFIX.length)
                 connectors.filter { it.kind == Mentions.Kind.CONNECTOR && it.label.startsWith(CONNECTOR_PREFIX, true) }
                     .filter { q.isBlank() || it.id.contains(q, true) || (it.displayName ?: "").contains(q, true) || it.label.contains(q, true) }
-                    .map { Item("@conectores: " + (it.displayName ?: it.label.substringAfter(':')), "Conector", "@" + it.label + " ", Mentions.Kind.CONNECTOR) }
+                    .map { Item("@conectores: " + (it.displayName ?: it.label.substringAfter(':')), if (it.id.startsWith(HUB_PREFIX)) "Seus apps conectados" else "Conector", "@" + it.label + " ", Mentions.Kind.CONNECTOR, it.iconUrl) }
                     .take(30)
             }
             body.startsWith(APIHUB_PREFIX, true) -> {

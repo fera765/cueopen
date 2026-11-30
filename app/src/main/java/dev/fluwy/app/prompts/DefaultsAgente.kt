@@ -434,6 +434,13 @@ O agente já terminou e está parado: não há nada a aguardar. Chame team_revie
             default = """conector {{name}} — use direto as ferramentas {{tools}} (já carregadas), sem conectores_listar nem alternativas""",
         ),
         PromptDef(
+            id = "agent_system.connector_mention_hub",
+            group = "Agente",
+            title = "Prompt de sistema do agente · conta do Activepieces marcada com @",
+            description = "Trecho usado quando a mensagem marca uma conta de \"Seus apps conectados\" (Gmail, Google Drive…).",
+            default = """app {{name}} — use a conta já escolhida: conector={{conector}} conexao={{conexao}}. Vá direto em conector_acoes com esse conector e depois conector_executar com essa conexao, sem conectores_listar""",
+        ),
+        PromptDef(
             id = "agent_system.2",
             group = "Agente",
             title = "Prompt de sistema do agente · 6c. Capacidades ligadas no perfil, mas ainda sem…",

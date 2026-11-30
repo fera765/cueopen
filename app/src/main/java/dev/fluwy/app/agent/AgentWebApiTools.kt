@@ -418,7 +418,7 @@ internal fun AgentRunner.toolContextPlan(sessionId: String, s: Session, all: kot
     // Conector marcado com @ pelo usuário: as ferramentas dele ficam fixas no contexto desde o 1º passo.
     Mentions.find(lastUserText(s), mentionTargets()).forEach { h ->
         when (h.target.kind) {
-            Mentions.Kind.CONNECTOR -> ToolContextPlanner.load(sessionId, listOf(h.target.id))
+            Mentions.Kind.CONNECTOR -> if (!h.target.id.startsWith(MentionSuggest.HUB_PREFIX)) ToolContextPlanner.load(sessionId, listOf(h.target.id))
             else -> Unit
         }
     }

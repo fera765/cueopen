@@ -127,3 +127,8 @@ Webhook → gatilho de chat direto (dispara na chegada). Web API/conector → we
 O webhook vai em `webhook` (aliases: slug, webhook_id, id, name, hook, source, inclusive aninhados). Vazio com 1 webhook → usa-o;
 com vários → o app mostra o cartão de escolha (ask_question) em vez de erro; sem condição → pede a condição.
 Em grupos do WhatsApp (`@g.us`), filtro por número compara também o `author` (participante). Ver `agent/WebhookTriggerArgs.kt`.
+
+### WhatsApp: conversa consigo mesmo ("Você")
+- `api.waMe()` (helpers.js) resolve o número conectado (`WPP.conn.getMyUserId`, LID via `getMyUserLid`, `Store.Me`). Mensagens no chat próprio (JID @c.us ou @lid) saem com `self_chat=true`, `from_me=true`, `phone`/`from` = número próprio.
+- `WaSelfChat` (Kotlin) normaliza, deixa passar o from_me do self-chat e o filtro de número casa com o próprio número.
+- Anti-loop: ids devolvidos por `whatsapp_send_*` ficam em memória e são ignorados pelo gatilho (auditoria: "enviada pelo próprio agente").
