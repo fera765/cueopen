@@ -92,6 +92,8 @@ object WebApiHub {
         // Regras do usuário para o WhatsApp (bloqueados / só permitidos / sem grupos): sempre do app, nunca do modelo.
         val args = if (a.slug.startsWith("whatsapp_")) JsonObject(args0 - "__wa_policy" + ("__wa_policy" to WhatsAppHub.policyJson(ctx))) else args0
         val out = dryOk(a.slug, execute(ctx, a, args, workspace, onChunk, secrets, dryRun = args["__dry_run"]?.let { (it as? JsonPrimitive)?.content == "true" } == true))
+            // ok:true sem dado = resultado vazio EXPLÍCITO (empty:true + dica), não sucesso silencioso.
+            .let { WebApiEmptyResult.mark(it, dev.fluwy.app.prompts.Prompts.render("webapi.empty_hint")) }
         val ok = out.contains("\"ok\":true")
         val store = FluwyApp.instance.store
         val err = if (ok) "" else Regex("\"error\":\"([^\"]*)").find(out)?.groupValues?.get(1).orEmpty()

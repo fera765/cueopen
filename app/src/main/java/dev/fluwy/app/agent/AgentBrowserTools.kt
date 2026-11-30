@@ -154,7 +154,9 @@ internal suspend fun AgentRunner.browserTools(inv: ToolInvocation): String? = wi
                     navigation + (if (now.isNotBlank()) "\n\n[Estado atual da página]\n$now" else "")
                 }
                 else {
-                    val page = browserFor(bsid).read(4000, trackRepeat = false)
+                    // Intersticial genérico (continuar na Web, cookies, login opcional): fecha antes de ler a página.
+                    val closed = runCatching { dev.fluwy.app.browser.InterstitialDismiss.run(browserFor(bsid)) }.getOrDefault(emptyList())
+                    val page = (if (closed.isEmpty()) "" else "[Intersticiais fechados automaticamente: ${closed.joinToString(" · ")}]\n") + browserFor(bsid).read(4000, trackRepeat = false)
                     val notFound = Regex("(?i)(t[ií]tulo:[^\\n]*(404|not found|n[aã]o encontrad)|this page doesn.t exist|page not found|p[aá]gina n[aã]o encontrada)").containsMatchIn(page.take(600))
                     val loginHint = runCatching {
                         val finalHost = dev.fluwy.app.browser.BrowserPolicies.hostOf(browserFor(bsid).ui.value.url.ifBlank { url })

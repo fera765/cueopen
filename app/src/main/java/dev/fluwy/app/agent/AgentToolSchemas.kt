@@ -123,6 +123,20 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
                 put("sensitive", bool("Modo http: true = ação que altera algo fora do app (testa sem enviar; chamadas exigem confirmed=true)"))
                 put("params", str("Modo http: os mesmos params do salvamento (padrões preenchem {{param}} ausentes)"))
             }, listOf("args")))
+        add(tool("webapi_inspect", dev.fluwy.app.prompts.Prompts.render("webapi.schema_inspect"),
+            buildJsonObject {
+                put("url_template", str("Página da API (template como no teste). Vazio = página já aberta; mesma URL = sem recarregar"))
+                put("code", str("Script de LEITURA: corpo de função async (args, api) que faz return de string/objeto (ex.: chaves de window.__NEXT_DATA__, seletores candidatos)"))
+                put("code_file", str("Ou caminho de um .js na área de trabalho"))
+                put("args", str("Argumentos em JSON para o template (opcional)"))
+                put("desktop", bool("true = abre como computador"))
+            }, emptyList()))
+        add(tool("webapi_promote", dev.fluwy.app.prompts.Prompts.render("webapi.schema_promote"),
+            buildJsonObject {
+                put("slug", str("API browser existente no hub"))
+                put("http", str("A MESMA especificação http de um webapi_test mode=http que PASSOU"))
+                put("args", str("Argumentos em JSON usados para comparar as duas versões (devem trazer resultados)"))
+            }, listOf("slug", "http")))
         add(tool("webapi_save",
             "Salva a Web API no hub (só depois de um webapi_test que PASSOU com o mesmo código e template). Vira uma ferramenta que qualquer agente chama com webapi_call.",
             buildJsonObject {

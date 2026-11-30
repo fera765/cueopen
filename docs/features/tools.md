@@ -80,3 +80,9 @@ Resultados: passo de UI (até 4000 chars), `ToolExecutionManager` (12 000 chars)
 
 - O teste só enxerga ferramentas declaradas literalmente via `tool("…", "…")` em `AgentToolSchemas.kt`; schemas montados com concatenação ou em outros arquivos (ex.: conectores/MCP) escapam.
 - A classificação de erro por prefixo de texto depende das ferramentas seguirem a convenção.
+
+## Web APIs: inspeção e promoção
+
+- `webapi_inspect` (criador de Web APIs): explora a página já carregada sem recarregar e sem contar teste.
+- `webapi_promote`: browser → http só se os dados baterem. Detalhes em [api-hub.md](api-hub.md).
+- `webapi_call` sinaliza `empty:true`; `browser_navigate` fecha intersticiais e informa o que fechou.

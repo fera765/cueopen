@@ -23,7 +23,8 @@ object BrowserFleet {
         val states = hosts.flatMap { (id, host) -> host.fleetStates(running = isRunning(app, id), pinned = isPinned(id)) }
         val park = BrowserFleetPolicy.toPark(states, now, limits(now))
         park.forEach { t -> hosts[t.hostId]?.parkById(t.tabId) }
-        if (park.isNotEmpty()) dev.fluwy.app.diag.ErrorLog.log("browser",
+        // Informativo (não é falha): vai para o ActivityLog; o ErrorLog guarda só falhas reais (quedas de renderer).
+        if (park.isNotEmpty()) dev.fluwy.app.diag.ActivityLog.write("browser",
             "Frota de WebViews ($reason, ${limits(now).let { if (it == BrowserFleetPolicy.LOW_MEMORY) "modo pouca memória" else "normal" }}): " +
                 "${park.size} aba(s) estacionada(s) de ${states.count { it.live }} viva(s) — " + park.joinToString { "${it.hostId.take(10)}/${it.tabId}" })
     }

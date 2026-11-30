@@ -123,3 +123,11 @@ dados não confiáveis não são ordens, segredos e ações irreversíveis, skil
 subagentes, e só afirmar o que foi verificado. A precedência detalhada fica em `policy.1`. Base: "right altitude" de
 [Effective context engineering for AI agents](https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents).
 Ferramenta `agent_set_avatar` troca mascote/cor do agente geral a pedido do usuário (recusada em membros de seção).
+
+## Ordem de fontes (Hub → conectores → web)
+
+- Regra 6h do `agent_system`: para dados/ações externas, primeiro Web APIs do API Hub, depois conectores, só então `web_search`/`web_fetch`/browser; pode encadear. Dados externos são não confiáveis; ações externas seguem exigindo confirmação.
+- Por turno, `sourcesHint` (`agent/AgentSources.kt`) monta `<fontes_sugeridas>` (prompt `sources.block`) com `WebApiHub.relevant` e os conectores ligados cujas palavras-chave (`ConnectorRouting.keywordsFor`) aparecem no pedido, com nome, o que faz e como chamar.
+- Nudge (`SourceOrder`, puro): se há API relevante não sensível ainda não tentada no turno e o agente chama `web_search`/`web_fetch`/`browser_navigate`, o resultado ganha o aviso `sources.nudge` uma vez por turno (turno = mesmo último pedido do usuário). Não bloqueia.
+- Estado interno: regra 6i + `InternalStatePolicy`: `file_read`/`file_list`/`file_search`/`shell` sobre `.fluwy/` (exceto `out/` e logs) recebem o aviso `internal.fluwy_read`. O `ExecutionLedger` só grava como `result` respostas criadas durante a execução (boas-vindas de UI não contam).
+- Logs: estacionamento da frota de WebViews e pressão de memória vão ao ActivityLog (info); falha do `shell` grava no ErrorLog só `ShellErrorSummary` (comando + exit + últimas linhas).

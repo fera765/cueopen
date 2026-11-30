@@ -1046,6 +1046,8 @@ internal suspend fun AgentRunner.runRoundTools(
                 if (h.stop != null) explorationStop = h.stop
                 o + h.suffix
             }
+            // Ordem de fontes (Hub → conectores → web): aviso 1×/turno; e arquivos internos .fluwy/ apontam a fonte certa.
+            .let { o -> o + sourceOrderAfter(sessionId, call.name, call.argsJson) + internalStateNote(call.name, call.argsJson) }
             .let { o ->
                 // OpenBot 0.71: a mesma chamada falhando igual várias vezes = troque de abordagem; na 5ª, para o turno.
                 when (repeatGuard.record(call.name, normArgs(call.argsJson), rawResult.output)) {

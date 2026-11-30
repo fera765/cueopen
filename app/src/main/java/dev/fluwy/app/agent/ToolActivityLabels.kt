@@ -59,6 +59,8 @@ object ToolActivityLabels {
         "webapi_list" -> "API Hub · catálogo" to Activity.Kind.SEARCH
         "webapi_test" -> "API Hub · testando" to Activity.Kind.SEARCH
         "webapi_save" -> "API Hub · salvando" to Activity.Kind.SEARCH
+        "webapi_inspect" -> "API Hub · inspecionando" to Activity.Kind.SEARCH
+        "webapi_promote" -> "API Hub · promovendo para http" to Activity.Kind.SEARCH
         "web_fetch" -> "Lendo página" to Activity.Kind.SEARCH
         else -> (if (tool.startsWith("mcp_")) "Conector · " + tool.substringAfter("__") else tool) to Activity.Kind.THINKING
     }

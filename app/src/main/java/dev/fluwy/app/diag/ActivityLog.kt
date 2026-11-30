@@ -38,8 +38,9 @@ object ActivityLog {
     fun tool(sessionId: String, tool: String, args: String, error: Boolean, ms: Long, result: String) =
         write("tool", "${if (error) "ERRO" else "ok  "} ${tool} ${ms}ms · args=${one(args, 160)} → ${one(result, 260)}", sessionId)
 
-    fun webApi(slug: String, ok: Boolean, ms: Long, url: String, detail: String) =
-        write("webapi", "${if (ok) "ok  " else "ERRO"} $slug ${ms}ms · $url · ${one(detail, 260)}")
+    /** [empty] = ok com 0 resultados: aparece como VAZIO (aviso) no resumo. */
+    fun webApi(slug: String, ok: Boolean, ms: Long, url: String, detail: String, empty: Boolean = false) =
+        write("webapi", "${if (!ok) "ERRO" else if (empty) "VAZIO" else "ok  "} $slug ${ms}ms · $url · ${one(detail, 260)}")
 
     fun llm(sessionId: String?, model: String, ok: Boolean, ms: Long, detail: String) =
         write("llm", "${if (ok) "ok  " else "ERRO"} $model ${ms}ms · ${one(detail, 200)}", sessionId)
@@ -49,16 +50,17 @@ object ActivityLog {
 
     /** Resumo: por ferramenta, quantas execuções, quantas falharam e tempo médio — mostra onde estão os problemas. */
     fun summary(context: Context): String {
-        val re = Regex("""\] (tool|webapi|llm)\s+(?:sess=\S+ )?(ok|ERRO)\s+(\S+) (\d+)ms""")
-        data class Acc(var n: Int = 0, var err: Int = 0, var ms: Long = 0)
+        val re = Regex("""\] (tool|webapi|llm)\s+(?:sess=\S+ )?(ok|ERRO|VAZIO)\s+(\S+) (\d+)ms""")
+        data class Acc(var n: Int = 0, var err: Int = 0, var warn: Int = 0, var ms: Long = 0)
         val m = LinkedHashMap<String, Acc>()
         readAll(context).lineSequence().forEach { l ->
             val g = re.find(l)?.groupValues ?: return@forEach
             val a = m.getOrPut(g[1] + " · " + g[3]) { Acc() }
-            a.n++; if (g[2] == "ERRO") a.err++; a.ms += g[4].toLongOrNull() ?: 0
+            a.n++; if (g[2] == "ERRO") a.err++; if (g[2] == "VAZIO") a.warn++; a.ms += g[4].toLongOrNull() ?: 0
         }
         return m.entries.sortedByDescending { it.value.err * 1000 + it.value.n }.joinToString("\n") { (k, a) ->
-            "%-38s %4d exec · %3d falhas (%d%%) · média %d ms".format(Locale.ROOT, k, a.n, a.err, if (a.n == 0) 0 else a.err * 100 / a.n, if (a.n == 0) 0 else a.ms / a.n)
+            "%-38s %4d exec · %3d falhas (%d%%) · média %d ms".format(Locale.ROOT, k, a.n, a.err, if (a.n == 0) 0 else a.err * 100 / a.n, if (a.n == 0) 0 else a.ms / a.n) +
+                (if (a.warn > 0) " · ${a.warn} aviso(s): 0 resultados" else "")
         }
     }
 }
