@@ -45,6 +45,11 @@ object WebhookFilterLogic {
         val present = v != null && v != JsonNull && text(v).isNotBlank()
         if (r.op == "exists") return present
         if (r.op == "not_exists") return !present
+        // Grupo do WhatsApp: "chat" é o JID do grupo; filtro por número usa o autor (participante).
+        val po = payload as? JsonObject
+        if (r.op in setOf("eq", "contains", "in", "phone") && text(po?.get("chat")).endsWith("@g.us") &&
+            r.field.substringAfterLast('.') in setOf("chat", "from", "sender", "phone", "jid") &&
+            alts(r.value).any { it.count(Char::isDigit) >= 8 && PhoneMatch.same(text(po?.get("author")), it) }) return true
         val raw = text(v)
         val a = norm(raw); val b = norm(r.value)
         val an = num(a); val bn = num(b)
