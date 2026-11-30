@@ -41,9 +41,9 @@ object ExplorationExtract {
                 Regex("\"embedded\"\\s*:\\s*\\{\\s*\"([A-Za-z_]+)\"").find(output)?.let { out += Finding("estado", "JSON embutido: ${it.groupValues[1]}", now) }
                 if (out.isEmpty()) out += Finding("rede", "probe sem requisições de dados úteis", now)
             }
-            "browser_js" -> {
+            "browser_js", "webapi_inspect" -> {
                 val code = (args["code"] ?: args["script"] ?: "").replace(Regex("\\s+"), " ").trim()
-                val res = firstLine(output, 100)
+                val res = firstLine(if (tool == "webapi_inspect") output.substringAfter("Saída:\n", output) else output, 100)
                 if (code.isNotBlank() && res.isNotBlank() && !res.equals("null", true) && res != "[]" && res != "\"\"")
                     out += Finding("js", code.take(80) + " → " + res, now)
                 else if (code.isNotBlank()) out += Finding("js-vazio", code.take(100), now)

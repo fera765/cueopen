@@ -183,7 +183,7 @@ internal suspend fun AgentRunner.runTool(
             if (!out.startsWith("ERROR")) scriptPolicy(sessionId).onInspect()
             return ToolResult(out + if (selectors.isEmpty() && s("text").isBlank()) "\n(Dica: passe selectors e/ou text para localizar o alvo.)" else "")
         }
-        "webapi_list", "webapi_call", "webapi_test", "webapi_save", "webapi_probe" -> return webApiToolWithPill(sessionId, call.name, a)
+        "webapi_list", "webapi_call", "webapi_test", "webapi_save", "webapi_probe", "webapi_inspect", "webapi_promote" -> return webApiToolWithPill(sessionId, call.name, a)
         "userscript_test", "userscript_propose" -> return userscriptTool(sessionId, call.name, a)
         "team_review" -> return ToolResult(teamReview(sessionId, s("task_id"), s("verdict"), s("note")))
         "team_message" -> return ToolResult(teamMessage(sessionId, s("agent"), s("message")))
@@ -515,6 +515,7 @@ internal suspend fun AgentRunner.runTool(
             else if (call.name.startsWith("browser_") && isError && !out.contains("não vale mais"))  // índice velho já se recupera sozinho
                 // Falha de browser: grava o diagnóstico completo para a próxima correção ser certeira.
                 out.take(900) + "\n\n" + runCatching { browserFor(sessionId).diagnostics() }.getOrDefault("(diagnóstico indisponível)")
+            else if (call.name == "shell") ShellErrorSummary.summarize(runCatching { kotlinx.serialization.json.Json.parseToJsonElement(call.argsJson).jsonObject["command"]?.jsonPrimitive?.contentOrNull }.getOrNull().orEmpty(), out)
             else out.take(1000)
         runCatching { dev.fluwy.app.diag.ErrorLog.log(errorSource(call.name), safeLog, sessionId, call.name) }
     }

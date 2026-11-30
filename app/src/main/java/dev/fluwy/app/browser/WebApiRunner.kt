@@ -28,14 +28,14 @@ object WebApiRunner {
     const val KEY = "__webapi__"
     /** WhatsApp Web tem um WebView só dele: outras APIs (duck.ai, YouTube…) não o tiram da página (antes recarregava 20–50 s a cada minuto). */
     const val WA_KEY = "__webapi_wa__"
-    private val lock = Mutex()
+    internal val lock = Mutex()
     private val waLock = Mutex()
     private fun keyFor(url: String) = if (url.contains("web.whatsapp.com")) WA_KEY else KEY
     private fun lockFor(key: String) = if (key == WA_KEY) waLock else lock
     private val json = Json { ignoreUnknownKeys = true }
     @Volatile private var helpersJs: String? = null
-    private fun helpers(ctx: Context): String = helpersJs ?: ctx.assets.open("webapi/helpers.js").bufferedReader().readText().also { helpersJs = it }
-    private fun host(key: String = KEY): BrowserHost = FluwyApp.instance.browserFor(key)
+    internal fun helpers(ctx: Context): String = helpersJs ?: ctx.assets.open("webapi/helpers.js").bufferedReader().readText().also { helpersJs = it }
+    internal fun host(key: String = KEY): BrowserHost = FluwyApp.instance.browserFor(key)
 
     /** Acesso exclusivo à página das APIs (ex.: webhook do WhatsApp lendo a fila de mensagens) sem disputar com uma chamada. */
     suspend fun <T> withPage(block: suspend (BrowserHost, String) -> T): T = waLock.withLock { block(host(WA_KEY), helpers(FluwyApp.instance)) }
@@ -83,6 +83,7 @@ object WebApiRunner {
         } + args)
         val argsJs = full.toString()
         var stage = "montar a URL"
+        var dismissed: List<String> = emptyList()
         val out = withTimeoutOrNull(timeoutMs) {
             // WhatsApp Web só funciona em modo desktop (no mobile redireciona para /mobile/): força, mesmo com o chip em Mobile.
             val wantDesktop = a.desktop || a.urlTemplate.contains("web.whatsapp.com")
@@ -116,6 +117,8 @@ object WebApiRunner {
                 return null
             }
             injectAll()?.let { return@withTimeoutOrNull err(a, full, it, url) }
+            // Intersticial genérico ("continuar na Web", cookies, login opcional): fecha pela escolha mais restritiva.
+            if (!url.contains("web.whatsapp.com")) { stage = "fechar intersticiais"; dismissed = InterstitialDismiss.run(h) }
             // WhatsApp: espera o WA-JS ficar pronto; travou (aba antiga, WhatsApp atualizado) → recarrega a página uma vez.
             if (url.contains("web.whatsapp.com") && a.inject.isNotEmpty()) {
                 suspend fun waState(ms: Long): String {
@@ -156,15 +159,17 @@ object WebApiRunner {
             val o = runCatching { json.parseToJsonElement(r).jsonObject }.getOrNull()
                 ?: return@withTimeoutOrNull err(a, full, "o código não devolveu JSON: ${r.take(300)}", url)
             if (o["ok"]?.jsonPrimitive?.contentOrNull != "true") return@withTimeoutOrNull err(a, full, o["error"]?.jsonPrimitive?.contentOrNull ?: "erro no código", o["url"]?.jsonPrimitive?.contentOrNull)
-            envelope(a, full, o["url"]?.jsonPrimitive?.contentOrNull.orEmpty(), o["data"], System.currentTimeMillis() - started)
+            envelope(a, full, o["url"]?.jsonPrimitive?.contentOrNull.orEmpty(), o["data"], System.currentTimeMillis() - started, dismissed)
         }
         val res = out ?: err(a, full, "tempo esgotado (${timeoutMs / 1000}s) na etapa: $stage")
         val ok = res.contains("\"ok\":true")
         val count = runCatching { (Json.parseToJsonElement(res).jsonObject["results"] as? kotlinx.serialization.json.JsonArray)?.size?.toString() }.getOrNull()
             ?: Regex("\"count\":(\\d+)").find(res)?.groupValues?.get(1) ?: "sem campo results"
+        val empty = ok && runCatching { WebApiEmptyResult.isEmpty(Json.parseToJsonElement(res).jsonObject) }.getOrDefault(false)
         dev.fluwy.app.diag.ActivityLog.webApi(a.slug, ok, System.currentTimeMillis() - started,
             Regex("\"url\":\"([^\"]*)").find(res)?.groupValues?.get(1) ?: "-",
-            if (ok) "args=$argsJs resultados=${count ?: "?"}" else "args=$argsJs etapa=$stage erro=" + (Regex("\"error\":\"([^\"]*)").find(res)?.groupValues?.get(1) ?: ""))
+            (if (ok) "args=$argsJs resultados=${count ?: "?"}" else "args=$argsJs etapa=$stage erro=" + (Regex("\"error\":\"([^\"]*)").find(res)?.groupValues?.get(1) ?: "")) +
+                (if (dismissed.isNotEmpty()) " intersticiais=" + dismissed.joinToString(" · ") else ""), empty)
         if (!ok) runCatching { dev.fluwy.app.diag.ErrorLog.log("webapi", "${a.slug} falhou na etapa \"$stage\": " + res.take(600), null, a.slug) }
         return res
     }
@@ -204,8 +209,9 @@ object WebApiRunner {
         }.getOrElse { if (f.isFile) f.readText() else null }
     }
 
-    private fun envelope(a: WebApi, args: JsonObject, url: String, data: JsonElement?, ms: Long): String = buildJsonObject {
+    private fun envelope(a: WebApi, args: JsonObject, url: String, data: JsonElement?, ms: Long, dismissed: List<String> = emptyList()): String = buildJsonObject {
         put("api", a.slug); put("ok", true); put("args", args); put("url", url)
+        if (dismissed.isNotEmpty()) put("interstitials_closed", kotlinx.serialization.json.JsonArray(dismissed.map { JsonPrimitive(it) }))
         put("updated_at", java.time.Instant.now().toString()); put("took_ms", ms)
         // Objeto devolvido pelo código entra no nível de cima (results, count, has_more, next_page…); outros tipos em "data".
         if (data is JsonObject) data.forEach { (k, v) -> if (k !in setOf("api", "ok", "args", "url")) put(k, v) }

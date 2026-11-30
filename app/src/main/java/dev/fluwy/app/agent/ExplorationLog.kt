@@ -37,7 +37,7 @@ object ExplorationLog {
     const val PROMPT_CHARS = 1_800
 
     /** Ferramentas cuja chamada conta como exploração. */
-    val TOOLS = setOf("browser_navigate", "web_fetch", "web_search", "webapi_probe", "webapi_test", "browser_js", "browser_read", "browser_network")
+    val TOOLS = setOf("browser_navigate", "web_fetch", "web_search", "webapi_probe", "webapi_test", "browser_js", "browser_read", "browser_network", "webapi_inspect")
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val states = ConcurrentHashMap<String, State>()
@@ -115,7 +115,7 @@ object ExplorationLog {
         val query = if (tool == "web_search") args["query"]?.takeIf { it.isNotBlank() } else null
         val url = when (tool) {
             "web_search" -> null
-            "webapi_test" -> args["url_template"]
+            "webapi_test", "webapi_inspect" -> args["url_template"]?.takeIf { it.isNotBlank() } ?: currentUrl
             "browser_js", "browser_read", "browser_network" -> currentUrl
             else -> args["url"]
         }?.takeIf { it.isNotBlank() }

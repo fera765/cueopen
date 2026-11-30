@@ -13,7 +13,9 @@ O API Hub transforma sites em "APIs" chamáveis pelo agente, por fluxos e por ou
 | `browser/WebApiFs.kt` | Ponte JS `__fluwyFs` (ler/escrever/listar arquivos e emitir chunks) restrita à área de trabalho da chamada. |
 | `browser/WaLocalServer.kt` | Servidor HTTP mínimo em `127.0.0.1:8787` (até 8797) para webhook do WhatsApp e Web APIs. |
 | `browser/WhatsAppHub.kt` | Config (bloqueados/permitidos/sem grupos), escutador WA-JS, disparo de fluxos. |
-| `agent/AgentWebApiTools.kt` | Ferramentas `webapi_list/call/test/save/probe` e bloco de APIs relevantes no prompt. |
+| `agent/AgentWebApiTools.kt` | Ferramentas `webapi_list/call/test/save/probe`. |
+| `agent/AgentWebApiInspect.kt` | `webapi_inspect` e `webapi_promote`. |
+| `agent/AgentSources.kt`, `SourceOrder.kt` | Bloco `<fontes_sugeridas>` e nudge da ordem de fontes. |
 | `data/Models.kt` | `WebApi` (slug, urlTemplate, code, params, waitFor, desktop, inject, sensitive, mode, http, estatísticas). |
 | `browser/WebApiHttp*.kt`, `WebApiModeAdvisor.kt`, `agent/AgentWebApiHttp.kt` | Modo http (sem WebView): segurança, template/mapeamento, motor OkHttp, decisão de modo, ferramentas. |
 
@@ -62,6 +64,13 @@ sequenceDiagram
 - PUT/PATCH/DELETE ou `sensitive=true` → API sensível (`confirmed=true`) e o `webapi_test` só monta e valida (não envia).
 
 Ferramentas: `webapi_probe` anota cada endpoint com `mode=http|browser` (`WebApiModeAdvisor`: JSON 2xx https sem parâmetros assinados/CSRF → http). `webapi_test`/`webapi_save` aceitam `mode="http"` + `http={…}` (salvar exige teste que passou com a mesma especificação). `webapi_call`, fluxos, servidor local e o teste de instalação passam por `execute`. Pacote `.fluwyapi.json` leva `mode` e `http` (ausente = browser).
+
+## Intersticiais, resultado vazio, inspeção e promoção
+
+- **Intersticiais** (`browser/InterstitialClassifier.kt` puro + `InterstitialDismiss.kt`): após carregar, o `WebApiRunner`, o `webapi_inspect` e o `browser_navigate` do agente coletam os botões visíveis e fecham banners "continuar na Web/agora não", consentimento de cookies (rejeitar → só necessários) e login opcional ("não, obrigado"; "fechar" só dentro de diálogo/banner). Regras de texto/aria pt/en/es; nunca clica em comprar/assinar, entrar/cadastrar, aceitar/concordar/permitir, instalar/abrir app, enviar/confirmar. Até 3 rodadas; o que foi fechado vai para o envelope (`interstitials_closed`), o ActivityLog e o resultado do navegador. WhatsApp Web fica de fora.
+- **Vazio explícito** (`WebApiEmptyResult`): `ok:true` com `results` vazio, `count:0` ou `data` nula ganha `empty:true` + `hint` em `WebApiHub.call` (agente, fluxos, HTTP local); `webapi_call` prefixa `VAZIO (empty:true)`. No ActivityLog a chamada aparece como `VAZIO` e o resumo conta "aviso(s): 0 resultados".
+- **`webapi_inspect`** (criador): script de leitura na página da API já carregada (mesma URL, ignorando `#`, = sem recarregar), saída bruta compacta (≤ 6 000 caracteres), não conta como teste; achados entram no exploration log.
+- **`webapi_promote`**: troca uma API browser por mode=http quando um `webapi_test mode=http` passou com a mesma especificação e `WebApiPromotion.compare` confirma os mesmos dados (ambos com resultados, ≥ 60% da quantidade, ≥ 50% dos valores do browser presentes no http). APIs sensíveis ou métodos mutáveis não são promovidos.
 
 ## Resiliência a falta de memória
 

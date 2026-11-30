@@ -122,6 +122,8 @@ internal suspend fun AgentRunner.webApiToolWithPill(sessionId: String, name: Str
         "webapi_test" -> "API Hub · testando" + (slug?.let { ": $it" } ?: "")
         "webapi_save" -> "API Hub · salvando: ${slug ?: "?"}"
         "webapi_probe" -> "API Hub · analisando a rede do site"
+        "webapi_inspect" -> "API Hub · inspecionando a página"
+        "webapi_promote" -> "API Hub · promovendo para http: ${slug ?: "?"}"
         else -> "API Hub · listando APIs"
     }
     val args = when (name) {
@@ -255,6 +257,7 @@ internal suspend fun AgentRunner.webApiTool(sessionId: String, name: String, a1:
     // 10 testes seguidos assim). Com um único .js recente na área de trabalho, usa ele; senão, diz quais existem.
     // Modo http: requisição declarativa, sem code nem WebView.
     if (name in setOf("webapi_test", "webapi_save") && isHttpMode(a1)) return webApiHttpTool(sessionId, name, a1)
+    if (name == "webapi_inspect" || name == "webapi_promote") return webApiExtraTool(sessionId, name, a1)
     var autoNote = ""
     val a0 = if (name in setOf("webapi_test", "webapi_save") && a1["code"]?.jsonPrimitive?.contentOrNull.isNullOrBlank() &&
         a1["code_file"]?.jsonPrimitive?.contentOrNull.isNullOrBlank()) {
@@ -292,7 +295,9 @@ internal suspend fun AgentRunner.webApiToolResolved(sessionId: String, name: Str
             val known = api.params.map { it.name }.toSet() + setOf("confirmed", "file_path", "path", "save_as", "timeout", "page")
             val unknown = args.keys.filter { it !in known && !it.startsWith("__") }
             if (unknown.isNotEmpty() && api.params.isNotEmpty()) return ToolResult("ERRO: argumento(s) desconhecido(s) para ${api.slug}: ${unknown.joinToString()}. Use exatamente estes:\n" + dev.fluwy.app.browser.WebApiHub.doc(api))
-            return ToolResult(webApiCallWithFiles(sessionId, api, args).take(40_000))
+            val out = webApiCallWithFiles(sessionId, api, args)
+            // Vazio explícito (mesmo sinal do FALHOU do webapi_test): o agente não confunde com "não existe".
+            return ToolResult((if (out.contains("\"empty\":true")) dev.fluwy.app.prompts.Prompts.render("webapi.empty_prefix") + "\n" else "") + out.take(40_000))
         }
         "webapi_probe" -> {
             val url = s("url").trim()

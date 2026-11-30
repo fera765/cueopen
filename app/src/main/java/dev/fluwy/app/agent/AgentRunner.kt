@@ -292,11 +292,12 @@ class AgentRunner(
             try {
                 maybeTitle(sessionId, text)
                 // Orquestrador: cada rodada é uma execução registrada (tarefa, objetivo, operações, estado final).
-                ExecutionLedger.begin(sessionId, store.session(sessionId)?.items?.lastOrNull { it is ChatItem.User }?.id ?: "auto", text.take(500))
+                val runStart = ExecutionLedger.begin(sessionId, store.session(sessionId)?.items?.lastOrNull { it is ChatItem.User }?.id ?: "auto", text.take(500)).startedAt
                 try { loop(sessionId) } finally {
                     val st = store.session(sessionId)
+                    // Só respostas produzidas NESTA execução: mensagens de UI anteriores (ex.: boas-vindas do "Ajustar com IA") não são resultado.
                     ExecutionLedger.end(sessionId, st?.status?.name ?: "STOPPED",
-                        (st?.items?.lastOrNull { it is ChatItem.Assistant } as? ChatItem.Assistant)?.text.orEmpty())
+                        (st?.items?.lastOrNull { it is ChatItem.Assistant && it.time >= runStart } as? ChatItem.Assistant)?.text.orEmpty())
                 }
             } catch (c: kotlinx.coroutines.CancellationException) {
                 throw c

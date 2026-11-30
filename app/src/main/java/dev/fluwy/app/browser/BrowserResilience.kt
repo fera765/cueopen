@@ -90,7 +90,7 @@ internal fun BrowserHost.onMemoryPressure(level: Int, now: Long = System.current
     if (MemoryPressurePolicy.shouldPauseHidden(level)) states.filter { it.live && it.id !in park && !it.active && !it.visible && !it.busy }
         .forEach { s -> tabs[s.id]?.webView?.let { pauseHiddenView(it) } }
     if (MemoryPressurePolicy.shouldClearCache(level)) tabs.values.firstNotNullOfOrNull { it.webView }?.let { runCatching { it.clearCache(false) } }
-    if (park.isNotEmpty()) runCatching { dev.fluwy.app.diag.ErrorLog.log("browser", "Pressão de memória (nível $level): ${park.size} aba(s) estacionada(s) na sessão $sessionId") }
+    if (park.isNotEmpty()) runCatching { dev.fluwy.app.diag.ActivityLog.write("browser", "Pressão de memória (nível $level): ${park.size} aba(s) estacionada(s) na sessão $sessionId") }
 }
 
 /** Aba oculta e ociosa: pausa a página (timers/mídia da própria view) e deixa o Android matar o renderer dela primeiro. */

@@ -191,7 +191,7 @@ internal fun AgentRunner.systemPrompt(
     SecretVault.names(sessionId).takeIf { it.isNotEmpty() }?.let { appendLine(dev.fluwy.app.prompts.Prompts.render("agent_system.4", mapOf<String, Any?>("lb" to "{{")) + it.joinToString { n -> "{{secret:$n}}" }) }
     }.removeSuffix("\n")),
                 "last_user" to (if ((!session.webApiBuilder)) (buildString {
-    append(webApiHint(lastUser))
+    append(sourcesHint(sessionId, lastUser))
     }.removeSuffix("\n")) else ""),
                 "catalog" to (if ((session.webApiBuilder)) ((dev.fluwy.app.browser.WebApiHub.catalog(ctx)).toString()) else ""),
                 "max_tests" to (if ((session.scriptBuilder)) (ScriptBuilderPolicy.MAX_TESTS) else ""),
