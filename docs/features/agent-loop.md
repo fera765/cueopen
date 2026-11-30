@@ -124,6 +124,15 @@ subagentes, e só afirmar o que foi verificado. A precedência detalhada fica em
 [Effective context engineering for AI agents](https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents).
 Ferramenta `agent_set_avatar` troca mascote/cor do agente geral a pedido do usuário (recusada em membros de seção).
 
+## Foco em entrega
+`agent_system` (núcleo) traz o ciclo curto: objetivo e formato de entrega → plano curto → skills/API Hub/conectores antes de improvisar → verificar antes de `finish` → entregar no formato mais útil (UI kit quando ajuda), conciso. Regras de segurança intactas.
+
+## UI kit validado
+Resposta final com bloco ```fluwyui inválido (ex.: gráfico sem labels/valores coerentes) volta UMA vez ao modelo com `uikit.invalid` (`FluwyUi.problems`). Ver `ui/ChartData.kt` (formatação pt-BR, normalização/validação) e `ui/ChartViews.kt` (barras verticais/horizontais com rótulos e valores, linha com toque, pizza, legenda com as mesmas cores, fonte, vazio e `contentDescription`).
+
+## Edição vinculada a um item (`Session.editTarget`)
+Chats “Ajustar com IA” (Web API), “Editar com IA” (skill, UI Connector) e fluxos guardam `EditTarget(kind, id)`. `EditTargetGuard` roda antes do dispatch: salvar com o id do alvo substitui; id novo inexistente = renomear (salva no novo e apaga o antigo, sem duplicar; o vínculo acompanha); criar/alterar/apagar outro item do mesmo tipo é recusado com `edit_target.refused`. As demais ferramentas (testar, inspecionar) seguem livres.
+
 ## Ordem de fontes (Hub → conectores → web)
 
 - Regra 6h do `agent_system`: para dados/ações externas, primeiro Web APIs do API Hub, depois conectores, só então `web_search`/`web_fetch`/browser; pode encadear. Dados externos são não confiáveis; ações externas seguem exigindo confirmação.

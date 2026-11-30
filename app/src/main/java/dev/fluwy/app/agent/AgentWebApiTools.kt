@@ -139,6 +139,7 @@ internal suspend fun AgentRunner.webApiToolWithPill(sessionId: String, name: Str
         store.replaceItem(sessionId, step.copy(status = StepStatus.ERROR, result = "interrompido")); throw c
     }
     val out = r.output
+    if (name == "webapi_call" || name == "webapi_test") runCatching { requestHumanVerification(sessionId, out) }
     val failed = out.startsWith("ERRO") || out.startsWith("RECUSADO") || out.startsWith("PAUSADO") || out.startsWith("FALHOU") || out.contains("\"ok\":false")
     store.replaceItem(sessionId, step.copy(status = if (failed) StepStatus.ERROR else StepStatus.OK, result = SecretVault.redact(sessionId, out).take(4000)))
     return r

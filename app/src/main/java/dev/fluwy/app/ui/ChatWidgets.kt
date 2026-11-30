@@ -19,9 +19,10 @@ import kotlinx.serialization.json.doubleOrNull
 
 sealed class FluwyWidget {
     data class Buttons(val items: List<Btn>) : FluwyWidget()
-    data class Chart(val title: String, val style: String, val series: List<Ser>, val labels: List<String>) : FluwyWidget()
+    data class Chart(val title: String, val style: String, val series: List<Ser>, val labels: List<String>,
+                     val subtitle: String = "", val source: String = "", val unit: String = "", val error: String = "") : FluwyWidget()
     data class Calculator(val title: String, val expr: String, val vars: List<CalcVar>, val unit: String) : FluwyWidget()
-    data class Table(val title: String, val columns: List<String>, val rows: List<List<String>>) : FluwyWidget()
+    data class Table(val title: String, val columns: List<String>, val rows: List<List<String>>, val subtitle: String = "") : FluwyWidget()
     data class Stats(val title: String, val items: List<Stat>) : FluwyWidget()
     data class Steps(val title: String, val items: List<String>) : FluwyWidget()
     data class Progress(val title: String, val items: List<Prog>) : FluwyWidget()
@@ -48,7 +49,7 @@ sealed class FluwyWidget {
     data class Btn(val label: String, val send: String, val copy: String, val url: String, val tone: String)
     data class Ser(val name: String, val values: List<Double>, val color: String)
     data class CalcVar(val id: String, val label: String, val default: Double, val min: Double?, val max: Double?, val step: Double)
-    data class Stat(val label: String, val value: String, val tone: String)
+    data class Stat(val label: String, val value: String, val tone: String, val delta: String = "")
     data class Prog(val label: String, val value: Double, val tone: String)
 }
 
@@ -113,21 +114,22 @@ object FluwyUi {
                     else -> FluwyWidget.Btn("", "", "", "", "neutral")
                 }
             } ?: emptyList()).filter { it.label.isNotBlank() })
-        "chart" -> {
-            val series = o.arr("series")?.mapNotNull { it as? JsonObject }?.map {
-                FluwyWidget.Ser(it.str("name"), numList(it.arr("values", "data", "points")), it.str("color"))
-            } ?: o.arr("values", "data")?.let { listOf(FluwyWidget.Ser("", numList(it), "")) } ?: emptyList()
-            FluwyWidget.Chart(o.str("title"), o.str("style", "kind", def = "bar").lowercase(), series, strList(o.arr("labels", "x")))
-        }
+        "chart" -> chart(o)
         "calculator", "calc" -> FluwyWidget.Calculator(o.str("title", def = "Calculadora"), o.str("expr", "formula", "expression"),
             o.arr("vars", "inputs", "fields")?.mapNotNull { it as? JsonObject }?.map {
                 FluwyWidget.CalcVar(it.str("id", "name", def = "x"), it.str("label", def = it.str("id", "name", def = "x")),
                     it.num("default", "value") ?: 0.0, it.num("min"), it.num("max"), it.num("step") ?: 1.0)
             }.orEmpty(), o.str("unit", "suffix"))
-        "table" -> FluwyWidget.Table(o.str("title"), strList(o.arr("columns", "headers", "cols")),
-            o.arr("rows")?.map { r -> (r as? JsonArray)?.let { strList(it) } ?: ((r as? JsonObject)?.let { ro -> strList(o.arr("columns")).map { ro.str(it) } } ?: emptyList()) }?.filter { it.isNotEmpty() }.orEmpty())
+        "table" -> strList(o.arr("columns", "headers", "cols")).let { cols ->
+            val rows = o.arr("rows")?.map { r -> (r as? JsonArray)?.let { strList(it) } ?: ((r as? JsonObject)?.let { ro -> cols.map { ro.str(it) } } ?: emptyList()) }?.filter { it.isNotEmpty() }.orEmpty()
+            // Linhas curtas ganham "—"; colunas ausentes viram "Coluna N" (nunca desalinha).
+            val n = maxOf(cols.size, rows.maxOfOrNull { it.size } ?: 0)
+            FluwyWidget.Table(o.str("title"), (0 until n).map { cols.getOrNull(it)?.ifBlank { null } ?: "Coluna ${it + 1}" },
+                rows.map { r -> (0 until n).map { r.getOrNull(it)?.ifBlank { null } ?: "—" } }, o.str("subtitle", "source", "fonte"))
+        }
         "stats" -> FluwyWidget.Stats(o.str("title"), o.arr("items", "stats")?.mapNotNull { it as? JsonObject }?.map {
-            FluwyWidget.Stat(it.str("label", "name", def = "—"), it.str("value", def = "—"), it.str("tone", def = "neutral")) }.orEmpty())
+            FluwyWidget.Stat(it.str("label", "name", def = "—"),
+                (it.num("value")?.let { v -> ValueFormat.format(v, it.str("unit", "suffix")) } ?: it.str("value", def = "—")), it.str("tone", def = "neutral"), it.str("delta", "change")) }.orEmpty())
         "steps" -> FluwyWidget.Steps(o.str("title"), o.arr("items", "steps")?.let { a ->
             a.map { e -> (e as? JsonPrimitive)?.contentOrNull ?: (e as? JsonObject)?.str("title", "text", "label") ?: "" } }.orEmpty().filter { it.isNotBlank() })
         "progress" -> FluwyWidget.Progress(o.str("title"), o.arr("items", "bars")?.mapNotNull { it as? JsonObject }?.map {
@@ -167,6 +169,36 @@ object FluwyUi {
         }.orEmpty())
         else -> FluwyWidget.Skeleton
     }
+
+    private fun chart(o: JsonObject): FluwyWidget.Chart {
+        // Formas aceitas: series:[{name, values}] + labels; values/data numéricos + labels; data:[{label, value}].
+        val objData = o.arr("data", "items", "points")?.mapNotNull { it as? JsonObject }?.takeIf { it.isNotEmpty() }
+        var labels = strList(o.arr("labels", "x", "categories"))
+        val series = o.arr("series")?.mapNotNull { it as? JsonObject }?.map {
+            FluwyWidget.Ser(it.str("name", "label"), numList(it.arr("values", "data", "points")), it.str("color"))
+        } ?: objData?.let { d ->
+            if (labels.isEmpty()) labels = d.map { it.str("label", "name", "category", "categoria", "x") }
+            listOf(FluwyWidget.Ser(o.str("series_name", "name"), d.map { it.num("value", "y", "valor") ?: Double.NaN }, o.str("color")))
+        } ?: o.arr("values", "data")?.let { listOf(FluwyWidget.Ser("", numList(it), o.str("color"))) } ?: emptyList()
+        val r = ChartValidation.normalize(o.str("style", "kind", def = "bar"), labels, series)
+        return FluwyWidget.Chart(o.str("title"), r.style, r.series, r.labels, o.str("subtitle", "caption"), o.str("source", "fonte"), o.str("unit", "suffix"), r.error)
+    }
+
+    /**
+     * Problemas nos blocos fluwyui de uma resposta FINAL (para devolver ao modelo corrigir uma vez).
+     * Vazio = tudo certo.
+     */
+    fun problems(text: String): List<String> = Regex("```fluwyui[ \\t]*\\n([\\s\\S]*?)```", RegexOption.IGNORE_CASE).findAll(text).mapNotNull { m ->
+        val w = parse(m.groupValues[1], complete = true)
+        fun check(x: FluwyWidget): String? = when {
+            x is FluwyWidget.Chart && x.error.isNotBlank() -> "chart \"${x.title.take(40)}\": ${x.error}"
+            x is FluwyWidget.Chart && x.series.isEmpty() -> "chart \"${x.title.take(40)}\": sem values numéricos"
+            x is FluwyWidget.Callout && x.title == "Elemento inválido" -> "bloco com JSON inválido ou type desconhecido"
+            x is FluwyWidget.Group -> x.blocks.firstNotNullOfOrNull { check(it) }
+            else -> null
+        }
+        check(w)
+    }.toList()
 
     /** Avalia a expressão da calculadora com os valores atuais (reaproveita o motor Compute, isolado e seguro). */
     fun evalCalc(expr: String, values: Map<String, Double>): String = runCatching {

@@ -80,10 +80,7 @@ fun FluwyWidgetView(w: FluwyWidget, onSend: ((String) -> Unit)?) {
             }
         }
 
-        is FluwyWidget.Chart -> Column(card) {
-            title(w.title)
-            ChartCanvas(w, tone = { tone(it) })
-        }
+        is FluwyWidget.Chart -> Column(card) { ChartView(w) }
 
         is FluwyWidget.Calculator -> Column(card) {
             title(w.title.ifBlank { "Calculadora" })
@@ -106,6 +103,8 @@ fun FluwyWidgetView(w: FluwyWidget, onSend: ((String) -> Unit)?) {
 
         is FluwyWidget.Table -> Column(card) {
             title(w.title)
+            if (w.subtitle.isNotBlank()) { Text(w.subtitle, fontSize = 11.sp, color = c.ink3); Spacer(Modifier.height(6.dp)) }
+            if (w.rows.isEmpty()) Text("Sem linhas para exibir.", fontSize = 13.sp, color = c.ink3)
             val widths = w.columns.indices.map { i -> (max(w.columns.getOrElse(i) { "" }.length, w.rows.maxOfOrNull { it.getOrNull(i)?.length ?: 0 } ?: 0) * 8 + 16).coerceIn(56, 240).dp }
             Column(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                 Row { w.columns.forEachIndexed { i, h -> Text(h, Modifier.width(widths.getOrElse(i) { 100.dp }), fontSize = 11.sp, color = c.ink3, fontWeight = FontWeight.Medium) } }
@@ -122,7 +121,9 @@ fun FluwyWidgetView(w: FluwyWidget, onSend: ((String) -> Unit)?) {
                 w.items.forEach { st ->
                     Column(Modifier.clip(RoundedCornerShape(10.dp)).background(c.surface2).padding(12.dp).widthIn(min = 92.dp)) {
                         Text(st.value, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = tone(st.tone))
-                        Text(st.label, fontSize = 12.sp, color = c.ink3)
+                        Text(st.label, fontSize = 12.sp, color = c.ink3, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        if (st.delta.isNotBlank()) Text(st.delta, fontSize = 11.sp, fontWeight = FontWeight.Medium,
+                            color = if (st.delta.trim().startsWith("-")) c.err else c.ok)
                     }
                 }
             }
@@ -322,58 +323,6 @@ private fun IconStep(icon: androidx.compose.ui.graphics.vector.ImageVector, onCl
         Icon(icon, null, Modifier.size(16.dp), tint = c.ink2)
     }
 }
-
-@Composable
-@OptIn(ExperimentalLayoutApi::class)
-private fun ChartCanvas(w: FluwyWidget.Chart, tone: (String) -> Color) {
-    val c = Fluwy.c
-    val palette = listOf(c.accent, c.ok, c.warn, c.err, c.ink2)
-    val series = w.series.filter { it.values.isNotEmpty() }
-    if (series.isEmpty()) { Text("sem dados", color = c.ink3, fontSize = 13.sp); return }
-    val allV = series.flatMap { it.values }
-    val maxV = (allV.maxOrNull() ?: 1.0).let { if (it <= 0) 1.0 else it }
-    val minV = min(0.0, allV.minOrNull() ?: 0.0)
-    val range = (maxV - minV).let { if (it == 0.0) 1.0 else it }
-    Canvas(Modifier.fillMaxWidth().height(140.dp)) {
-        val w0 = size.width; val h0 = size.height; val pad = 6f
-        fun y(v: Double) = (h0 - pad - ((v - minV) / range * (h0 - 2 * pad)).toFloat())
-        if (w.style == "line") {
-            series.forEachIndexed { si, s ->
-                val col = s.color.takeIf { it.isNotBlank() }?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() } ?: palette[si % palette.size]
-                val n = s.values.size
-                val dx = if (n <= 1) 0f else (w0 - 2 * pad) / (n - 1)
-                val path = Path()
-                s.values.forEachIndexed { i, v -> val px = pad + dx * i; val py = y(v); if (i == 0) path.moveTo(px, py) else path.lineTo(px, py) }
-                drawPath(path, col, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 4f))
-            }
-        } else { // bar
-            val groups = series.firstOrNull()?.values?.size ?: 0
-            if (groups > 0) {
-                val gw = (w0 - 2 * pad) / groups
-                val bw = gw / (series.size + 0.5f)
-                for (g in 0 until groups) series.forEachIndexed { si, s ->
-                    val v = s.values.getOrNull(g) ?: return@forEachIndexed
-                    val col = s.color.takeIf { it.isNotBlank() }?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() } ?: palette[si % palette.size]
-                    val left = pad + gw * g + bw * si + bw * 0.25f
-                    val top = y(v); val base = y(0.0)
-                    drawRect(col, topLeft = Offset(left, min(top, base)), size = androidx.compose.ui.geometry.Size(bw, kotlin.math.abs(base - top)))
-                }
-            }
-        }
-    }
-    if (series.size > 1 || series.firstOrNull()?.name?.isNotBlank() == true) {
-        Spacer(Modifier.height(6.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            series.forEachIndexed { si, s ->
-                if (s.name.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(9.dp).clip(RoundedCornerShape(2.dp)).background(palette[si % palette.size])); Spacer(Modifier.width(4.dp))
-                    Text(s.name, fontSize = 11.sp, color = c.ink3)
-                }
-            }
-        }
-    }
-}
-
 
 /** Carrossel de cards com foto. Foto ausente → busca a og:image da página; sem foto mesmo assim → o card some. */
 @Composable

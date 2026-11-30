@@ -91,10 +91,16 @@ object WebApiHub {
         if (missing.isNotEmpty()) return """{"api":"${a.slug}","ok":false,"error":"faltam argumentos: ${missing.joinToString()}"}"""
         // Regras do usuário para o WhatsApp (bloqueados / só permitidos / sem grupos): sempre do app, nunca do modelo.
         val args = if (a.slug.startsWith("whatsapp_")) JsonObject(args0 - "__wa_policy" + ("__wa_policy" to WhatsAppHub.policyJson(ctx))) else args0
-        val out = dryOk(a.slug, execute(ctx, a, args, workspace, onChunk, secrets, dryRun = args["__dry_run"]?.let { (it as? JsonPrimitive)?.content == "true" } == true))
+        val dry = args["__dry_run"]?.let { (it as? JsonPrimitive)?.content == "true" } == true
+        // Leitura repetida com os mesmos args dentro do TTL: devolve do cache (menos requisições → menos bloqueios).
+        val cacheable = !dry && onChunk == null && WebApiRetryPolicy.idempotent(a.slug, a.sensitive) && !a.slug.startsWith("whatsapp_")
+        val ck = WebApiResponseCache.key(a.slug, args)
+        if (cacheable) WebApiResponseCache.get(ck)?.let { return WebApiResponseCache.markCached(it) }
+        val out = dryOk(a.slug, execute(ctx, a, args, workspace, onChunk, secrets, dryRun = dry))
             // ok:true sem dado = resultado vazio EXPLÍCITO (empty:true + dica), não sucesso silencioso.
             .let { WebApiEmptyResult.mark(it, dev.fluwy.app.prompts.Prompts.render("webapi.empty_hint")) }
         val ok = out.contains("\"ok\":true")
+        if (cacheable && !out.contains("\"empty\":true")) WebApiResponseCache.put(ck, out, a.cacheTtlS)
         val store = FluwyApp.instance.store
         val err = if (ok) "" else Regex("\"error\":\"([^\"]*)").find(out)?.groupValues?.get(1).orEmpty()
         val base = store.state.value.webApis.firstOrNull { it.slug == a.slug } ?: a

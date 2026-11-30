@@ -117,6 +117,7 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
     val recentTexts = ArrayDeque<String>()
     // Quantas vezes seguidas o modelo ANUNCIOU uma ação ("vou pesquisar…") sem chamar ferramenta.
     var intentNoActionTurns = 0
+    var widgetChecked = false
     var emptyReplyTurns = 0
     // Supervisão de agente de Seção: rodadas só com ferramentas, sem nenhuma frase de feedback.
     var silentRounds = 0
@@ -321,6 +322,16 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
                 continue
             }
             intentNoActionTurns = 0
+            // UI kit: bloco fluwyui inválido (gráfico sem labels/valores coerentes) volta UMA vez ao modelo para corrigir.
+            if (!widgetChecked && cNow.isNotBlank()) {
+                widgetChecked = true
+                val probs = dev.fluwy.app.ui.FluwyUi.problems(cNow)
+                if (probs.isNotEmpty()) {
+                    store.editSession(sessionId) { it.copy(llm = it.llm + LlmMessage("user",
+                        dev.fluwy.app.prompts.Prompts.render("uikit.invalid", mapOf<String, Any?>("problems" to probs.joinToString("\n") { "- $it" }, "lb" to "{{")))) }
+                    continue
+                }
+            }
             // OpenBot 0.73: turno sem texto e sem ferramenta não é sucesso. Pede a resposta uma vez; se vier vazio
             // de novo, encerra como falha (tarefas agendadas ficam marcadas como "falhou", não "concluída").
             if (cNow.isBlank() && store.session(sessionId)?.continuous != true) {
