@@ -12,6 +12,7 @@ internal fun AgentRunner.editTargetDecision(sessionId: String, tool: String, a: 
     return EditTargetGuard.check(target, tool, args) { id ->
         when (target.kind) {
             EditTargetGuard.WEBAPI -> dev.fluwy.app.browser.WebApiHub.find(ctx, id) != null
+            EditTargetGuard.WEBHOOK -> dev.fluwy.app.webhooks.WebhookHub.find(ctx, id) != null
             else -> false
         }
     }

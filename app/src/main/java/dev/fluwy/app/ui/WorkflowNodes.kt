@@ -269,6 +269,7 @@ internal fun NodeEditor(w: Workflow, node: WfNode, lastStep: WfStep?, nav: NavCo
 
         // Ajudas por tipo de nó.
         when (node.type) {
+            "trigger_hub_webhook" -> HubWebhookNodeHelp(cfg["webhook"].orEmpty()) { commit(cfg + ("webhook" to it)) }
             "agent" -> Text("Roda com o agente geral (Configurações > Agente).", fontSize = 12.sp, color = c.ink2)
             "mcp" -> {
                 val tools = app.store.state.value.connectors.filter { it.enabled }.flatMap { con ->

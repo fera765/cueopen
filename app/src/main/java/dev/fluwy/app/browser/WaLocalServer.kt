@@ -14,6 +14,7 @@ import java.net.Socket
  * Webhook local do WhatsApp: servidor HTTP mínimo em 127.0.0.1 (só este aparelho; nada exposto à rede).
  *   GET  /whatsapp/<token>                    → últimas mensagens (?since=<ms>&limit=N; ?wait=25 espera até chegar algo)
  *   GET  /whatsapp/<token>/schema             → esquema do evento
+ *   POST /hook/<slug>/<token>                 → evento de um webhook do API Hub (origem push; veja WebhookPushEndpoint)
  *   POST /whatsapp/<token>                    → injeta um evento (teste / outro app local) e dispara os fluxos
  * Token errado → 403. Eventos ficam só em memória (últimos 200).
  */
@@ -57,14 +58,19 @@ object WaLocalServer {
         val req = line().split(' ')
         if (req.size < 2) return
         val method = req[0]; val target = req[1]
-        var len = 0
-        while (true) { val h = line(); if (h.isEmpty()) break; if (h.startsWith("content-length:", true)) len = h.substringAfter(':').trim().toIntOrNull() ?: 0 }
-        val body = if (len in 1..1_000_000) ByteArray(len).also { var r = 0; while (r < len) { val n = inp.read(it, r, len - r); if (n < 0) break; r += n } }.decodeToString() else ""
+        var len = 0; var sig: String? = null
+        while (true) { val h = line(); if (h.isEmpty()) break; if (h.startsWith("content-length:", true)) len = h.substringAfter(':').trim().toIntOrNull() ?: 0
+            if (h.startsWith("x-fluwy-signature:", true)) sig = h.substringAfter(':').trim() }
         val path = target.substringBefore('?').trimEnd('/')
+        // Webhooks do API Hub: limite de tamanho ANTES de ler o corpo.
+        if (path.startsWith("/hook/") && len > dev.fluwy.app.webhooks.HubWebhook.MAX_PAYLOAD_BYTES) return send(c, 413, """{"ok":false,"error":"payload grande demais"}""")
+        val bodyBytes = if (len in 1..1_000_000) ByteArray(len).also { var r = 0; while (r < len) { val n = inp.read(it, r, len - r); if (n < 0) break; r += n } } else ByteArray(0)
+        val body = bodyBytes.decodeToString()
         val q = target.substringAfter('?', "").split('&').filter { '=' in it }.associate { it.substringBefore('=') to java.net.URLDecoder.decode(it.substringAfter('='), "UTF-8") }
         val cfg = WhatsAppHub.config(ctx)
         val parts = path.trim('/').split('/')
         if (method == "OPTIONS") return send(c, 204, "")
+        if (parts.size == 3 && parts[0] == "hook") return hubHook(ctx, c, method, parts[1], parts[2], bodyBytes, sig)
         if (parts.size >= 2 && parts[0] == "webapi") return webApi(ctx, c, method, parts, body, cfg)
         if (parts.size < 2 || parts[0] != "whatsapp") return send(c, 404, """{"ok":false,"error":"use /whatsapp/<token> ou /webapi/<token>"}""")
         if (parts[1] != cfg.token) return send(c, 403, """{"ok":false,"error":"token inválido"}""")
@@ -129,6 +135,27 @@ object WaLocalServer {
         ev("result", result)
     }
 
+    /**
+     * Webhook do API Hub (origem push): POST /hook/<slug>/<token> com corpo JSON; GET devolve o formato de saída.
+     * Token comparado em tempo constante; HMAC opcional (X-Fluwy-Signature: sha256=<hex>); limite de tamanho e de taxa.
+     */
+    private fun hubHook(ctx: Context, c: Socket, method: String, slug: String, token: String, body: ByteArray, sig: String?) {
+        val hub = dev.fluwy.app.webhooks.WebhookHub
+        val h = hub.find(ctx, slug)
+        if (method == "GET") {
+            if (h == null || !dev.fluwy.app.webhooks.WebhookSecurity.tokenEquals(h.token, token)) return send(c, 403, """{"ok":false,"error":"token inválido"}""")
+            return send(c, 200, buildJsonObject { put("ok", true); put("slug", h.slug); put("schema", hub.schemaOf(h)); put("example", hub.sampleOf(h)) }.toString())
+        }
+        if (method != "POST") return send(c, 405, """{"ok":false,"error":"use POST"}""")
+        val r = dev.fluwy.app.webhooks.WebhookPushEndpoint.check(h, token, body, sig, hub.limiter, System.currentTimeMillis())
+        if (r.payload == null || h == null) {
+            if (r.code != 403) android.util.Log.w("FluwyWebhook", "push recusado slug=$slug código=${r.code}")
+            return send(c, r.code, r.body)
+        }
+        val res = hub.ingest(ctx, h.slug, r.payload, "push")
+        send(c, if (res.ok) 200 else 409, buildJsonObject { put("ok", res.ok); put("event_id", res.eventId); put("note", res.note) }.toString())
+    }
+
     fun schemaJson() = buildJsonObject {
         put("event", "whatsapp.message")
         put("fields", JsonArray(WhatsAppHub.SCHEMA.map { (k, t, d) -> buildJsonObject { put("name", k); put("type", t); put("description", d) } }))
@@ -136,7 +163,7 @@ object WaLocalServer {
 
     private fun send(c: Socket, code: Int, body: String) {
         val b = body.toByteArray()
-        val status = mapOf(200 to "OK", 204 to "No Content", 400 to "Bad Request", 403 to "Forbidden", 404 to "Not Found", 405 to "Method Not Allowed", 503 to "Service Unavailable")[code] ?: "OK"
+        val status = mapOf(200 to "OK", 204 to "No Content", 400 to "Bad Request", 401 to "Unauthorized", 403 to "Forbidden", 409 to "Conflict", 413 to "Payload Too Large", 429 to "Too Many Requests", 404 to "Not Found", 405 to "Method Not Allowed", 503 to "Service Unavailable")[code] ?: "OK"
         c.getOutputStream().apply {
             write(("HTTP/1.1 $code $status\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: ${b.size}\r\n" +
                 "Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Headers: *\r\nConnection: close\r\n\r\n").toByteArray())

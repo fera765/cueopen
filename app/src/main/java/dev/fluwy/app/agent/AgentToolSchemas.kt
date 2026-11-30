@@ -485,6 +485,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
                 put("instrucao", str("O que fazer quando disparar (ex.: classificar, resumir, preparar resposta e pedir aprovação)"))
                 put("intervalo_min", int("De quanto em quanto tempo verificar (mínimo 15)"))
             }, listOf("nome", "fonte", "instrucao")))
+        WebhookToolSchemas.all().forEach { add(it) }
         add(tool("trigger_list", "Lista os gatilhos desta conversa (estado, última verificação, eventos).", buildJsonObject {}))
         add(tool("trigger_delete", "Remove um gatilho pelo id (veja os ids com trigger_list). A remoção é imediata e o gatilho para de disparar.", buildJsonObject { put("id", str("Id do gatilho")) }, listOf("id")))
     }

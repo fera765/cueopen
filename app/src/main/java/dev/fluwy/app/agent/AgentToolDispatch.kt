@@ -202,6 +202,7 @@ internal suspend fun AgentRunner.runTool(
             return ToolResult("Plano atualizado.")
         }
         "trigger_create", "trigger_list", "trigger_delete" -> return ToolResult(triggerTool(sessionId, call.name, a))
+        in WebhookToolSchemas.NAMES -> return ToolResult(webhookTool(sessionId, call.name, a))
         "cron_add" -> {
             val title = s("title").trim().take(60); val prompt = s("prompt").trim()
             if (title.isBlank() || prompt.isBlank()) return ToolResult("ERRO: informe title e prompt.")

@@ -1,0 +1,188 @@
+package dev.fluwy.app.agent
+
+import dev.fluwy.app.FluwyApp
+import dev.fluwy.app.llm.bool
+import dev.fluwy.app.llm.int
+import dev.fluwy.app.llm.str
+import dev.fluwy.app.llm.tool
+import dev.fluwy.app.prompts.Prompts
+import dev.fluwy.app.webhooks.ChatWebhookTrigger
+import dev.fluwy.app.webhooks.FilterRule
+import dev.fluwy.app.webhooks.HubWebhook
+import dev.fluwy.app.webhooks.WebhookFilter
+import dev.fluwy.app.webhooks.WebhookFilterLogic
+import dev.fluwy.app.webhooks.WebhookHub
+import dev.fluwy.app.webhooks.WebhookPollWorker
+import dev.fluwy.app.webhooks.WebhookSchema
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
+
+/** Ferramentas de webhooks do API Hub para o agente geral. Tokens e segredos HMAC nunca aparecem nas respostas. */
+internal object WebhookToolSchemas {
+    val NAMES = setOf("webhook_list", "webhook_save", "webhook_test", "webhook_delete", "chat_webhook_trigger")
+
+    fun all(): List<JsonObject> = listOf(
+        tool("webhook_list", Prompts.render("webhook.tool_list"), buildJsonObject {}),
+        tool("webhook_save", Prompts.render("webhook.tool_save"), buildJsonObject {
+            put("slug", str("Identificador: minúsculas, números e _ (3-40), ex.: novos_emails_gmail"))
+            put("name", str("Nome curto")); put("description", str("O que o evento representa"))
+            put("origin", enumP("poll", "push"))
+            put("event_schema", str("Formato de saída: JSON Schema (type=object, properties, required) OU um exemplo real do item, como texto JSON"))
+            put("sample", str("Opcional: exemplo de payload (texto JSON) que segue o schema"))
+            put("poll_kind", enumP("connector", "webapi"))
+            put("webapi", str("poll_kind=webapi: slug da Web API do Hub (só leitura)"))
+            put("conector", str("poll_kind=connector: conector, ex.: gmail")); put("acao", str("Ação de LEITURA do conector"))
+            put("campos", buildJsonObject { put("type", "object"); put("description", "Campos da ação/args da Web API (ex.: filtro, limite 20)") })
+            put("conexao", str("Id da conexão (opcional)"))
+            put("intervalo_min", int("poll: de quanto em quanto tempo verificar (mínimo 15)"))
+            put("hmac", bool("push: exigir assinatura HMAC (o segredo é gerado e mostrado só ao usuário na tela)"))
+        }, listOf("slug", "name", "origin", "event_schema")),
+        tool("webhook_test", Prompts.render("webhook.tool_test"), buildJsonObject { put("slug", str("Slug do webhook")); put("check", bool("poll: roda uma verificação real da fonte")) }, listOf("slug")),
+        tool("webhook_delete", Prompts.render("webhook.tool_delete"), buildJsonObject { put("slug", str("Slug do webhook")) }, listOf("slug")),
+        tool("chat_webhook_trigger", Prompts.render("webhook.tool_chat_trigger"), buildJsonObject {
+            put("action", enumP("preview", "create", "list", "pause", "resume", "delete"))
+            put("slug", str("Webhook escolhido pelo usuário")); put("condition", str("Condição em texto, nas palavras do usuário"))
+            put("filter", buildJsonObject {
+                put("type", "object"); put("description", "Filtro estruturado opcional")
+                put("properties", buildJsonObject {
+                    put("rules", buildJsonObject { put("type", "array"); put("items", buildJsonObject { put("type", "object"); put("properties", buildJsonObject {
+                        put("field", str("Campo do formato de saída (a.b)")); put("op", str("eq|neq|contains|not_contains|starts_with|gt|gte|lt|lte|exists")); put("value", str("Valor"))
+                    }) }) })
+                    put("mode", str("all (E) ou any (OU)")); put("text", str("Fallback: palavras que precisam aparecer no evento"))
+                })
+            })
+            put("instruction", str("O que fazer quando disparar")); put("confirmed", bool("create: true só depois que o usuário confirmou o resumo"))
+            put("id", str("pause/resume/delete: id do gatilho"))
+            put("debounce_s", int("Janela de agrupamento em segundos (padrão 60)")); put("max_por_hora", int("Máximo de despertares por hora (padrão 12)"))
+        }, listOf("action")),
+    )
+
+    private fun enumP(vararg v: String) = buildJsonObject { put("type", "string"); put("enum", buildJsonArray { v.forEach { add(JsonPrimitive(it)) } }) }
+}
+
+internal suspend fun AgentRunner.webhookTool(sessionId: String, name: String, a: JsonObject): String {
+    fun s(k: String) = (a[k] as? JsonPrimitive)?.contentOrNull.orEmpty().trim()
+    fun i(k: String) = s(k).toIntOrNull()
+    fun b(k: String) = s(k) == "true"
+    val app = ctx.applicationContext as FluwyApp
+    when (name) {
+        "webhook_list" -> {
+            val hooks = WebhookHub.all(ctx)
+            val mine = WebhookHub.queue(ctx).state().chatTriggers.filter { it.sessionId == sessionId }
+            return (if (hooks.isEmpty()) "Nenhum webhook no Hub." else "Webhooks do API Hub:\n" + hooks.joinToString("\n") { WebhookHub.describeForModel(ctx, it) }) +
+                "\n\nGatilhos de webhook nesta conversa: " + (if (mine.isEmpty()) "nenhum" else "\n" + mine.joinToString("\n") { t ->
+                    "- ${t.id} · ${t.slug} · ${if (t.enabled) "ativo" else "pausado"} · ${WebhookFilterLogic.summary(t.filter)} · disparos: ${t.fired}" })
+        }
+        "webhook_save" -> {
+            val slug = s("slug")
+            if (!Regex("^[a-z][a-z0-9_]{2,39}$").matches(slug)) return "ERRO: slug inválido (minúsculas, números e _, 3 a 40)."
+            if (slug == HubWebhook.WHATSAPP_SLUG) return "ERRO: o webhook do WhatsApp é nativo; ajuste em API Hub › WhatsApp."
+            val origin = s("origin").ifBlank { HubWebhook.ORIGIN_POLL }
+            if (origin !in setOf(HubWebhook.ORIGIN_POLL, HubWebhook.ORIGIN_PUSH)) return "ERRO: origin deve ser poll ou push."
+            val schemaText = s("event_schema").ifBlank { (a["event_schema"] as? JsonObject)?.toString().orEmpty() }
+            val schema = WebhookSchema.normalize(schemaText) ?: return "ERRO: event_schema precisa ser um objeto JSON (JSON Schema ou exemplo do item)."
+            if (WebhookSchema.fields(schema).isEmpty()) return "ERRO: o formato de saída não tem campos."
+            val sampleText = s("sample").ifBlank { (a["sample"] as? JsonObject)?.toString().orEmpty() }
+            if (sampleText.isNotBlank()) {
+                val so = WebhookSchema.parse(sampleText) ?: return "ERRO: sample precisa ser um objeto JSON."
+                val errs = WebhookSchema.validate(schema, so)
+                if (errs.isNotEmpty()) return "ERRO: o exemplo não segue o formato de saída:\n" + errs.take(8).joinToString("\n") { "• $it" }
+            }
+            val campos = dev.fluwy.app.connectors.HubConnectors.fields(a["campos"]) ?: return "ERRO: campos precisa ser objeto JSON."
+            val pollKind = s("poll_kind").ifBlank { if (s("webapi").isNotBlank()) "webapi" else "connector" }
+            if (origin == HubWebhook.ORIGIN_POLL) {
+                if (pollKind == "webapi") {
+                    val api = dev.fluwy.app.browser.WebApiHub.find(ctx, s("webapi")) ?: return "ERRO: Web API ${s("webapi")} não existe no Hub."
+                    if (api.sensitive) return "ERRO: ${api.slug} é ação externa; a origem poll só aceita leitura."
+                } else if (s("conector").isBlank() || s("acao").isBlank()) return "ERRO: poll de conector precisa de conector e acao (de leitura)."
+            }
+            val old = WebhookHub.find(ctx, slug)
+            val h = (old ?: HubWebhook(slug = slug, name = s("name"), eventSchema = schemaText)).copy(
+                name = s("name").take(60), description = s("description").take(400), origin = origin, eventSchema = schemaText, sample = sampleText,
+                pollKind = if (origin == HubWebhook.ORIGIN_POLL) pollKind else "", webApiSlug = s("webapi"), piece = s("conector"), action = s("acao"),
+                input = campos.toString(), connection = s("conexao"), intervalMinutes = (i("intervalo_min") ?: old?.intervalMinutes ?: 15).coerceIn(15, 1440),
+                hmacSecret = if (b("hmac")) old?.hmacSecret?.ifBlank { null } ?: dev.fluwy.app.webhooks.WebhookSecurity.newToken() else "",
+                // Mudou a fonte: nova linha de base.
+                baselineDone = old != null && old.piece == s("conector") && old.action == s("acao") && old.webApiSlug == s("webapi") && old.baselineDone,
+                seen = if (old != null && old.piece == s("conector") && old.action == s("acao") && old.webApiSlug == s("webapi")) old.seen else emptyList(),
+                lastError = "")
+            WebhookHub.save(ctx, h)
+            val first = if (origin == HubWebhook.ORIGIN_POLL && !h.baselineDone) WebhookPollWorker.poll(app, slug) else ""
+            return "OK: webhook \"${h.name}\" ($slug) salvo · origem $origin" + (if (first.isNotBlank()) " · 1ª verificação: $first" else "") +
+                (if (origin == HubWebhook.ORIGIN_PUSH) " · endereço local /hook/$slug/<token> (o token aparece só na tela do Hub)" else "") +
+                "\nFormato de saída:\n" + WebhookSchema.describe(schema) + "\nPróximo passo: webhook_test slug=$slug."
+        }
+        "webhook_test" -> {
+            val h = WebhookHub.find(ctx, s("slug")) ?: return "ERRO: webhook não existe (veja webhook_list)."
+            if (b("check") && h.origin == HubWebhook.ORIGIN_POLL) return "Verificação real: " + WebhookPollWorker.poll(app, h.slug)
+            val ex = WebhookHub.sampleOf(h)
+            val errs = WebhookSchema.validate(WebhookHub.schemaOf(h), ex)
+            val r = WebhookHub.test(ctx, h.slug)
+            return (if (r.ok) "OK: evento de teste aceito (${r.note})." else "ERRO: ${r.note}") +
+                (if (errs.isEmpty()) " Exemplo válido contra o formato de saída." else " Exemplo fora do formato:\n" + errs.joinToString("\n") { "• $it" })
+        }
+        "webhook_delete" -> {
+            val h = WebhookHub.find(ctx, s("slug")) ?: return "ERRO: webhook não existe."
+            if (h.origin == HubWebhook.ORIGIN_WHATSAPP) return "ERRO: o webhook do WhatsApp é nativo e não pode ser removido (pode ser pausado na tela)."
+            WebhookHub.remove(ctx, h.slug); return "Webhook ${h.slug} removido."
+        }
+        "chat_webhook_trigger" -> return chatWebhookTrigger(sessionId, a, ::s, ::i, ::b)
+    }
+    return "ERRO: ferramenta desconhecida."
+}
+
+private fun AgentRunner.chatWebhookTrigger(sessionId: String, a: JsonObject, s: (String) -> String, i: (String) -> Int?, b: (String) -> Boolean): String {
+    val q = WebhookHub.queue(ctx)
+    fun mine(id: String) = q.state().chatTriggers.firstOrNull { it.id == id && it.sessionId == sessionId }
+    when (s("action")) {
+        "list" -> {
+            val l = q.state().chatTriggers.filter { it.sessionId == sessionId }
+            return if (l.isEmpty()) "Nenhum gatilho de webhook nesta conversa." else l.joinToString("\n") { t ->
+                "- ${t.id} · ${t.slug} · ${if (t.enabled) "ativo" else "pausado"} · quando: ${WebhookFilterLogic.summary(t.filter)} · disparos: ${t.fired}" }
+        }
+        "pause", "resume" -> {
+            val t = mine(s("id")) ?: return "ERRO: gatilho não encontrado nesta conversa (veja action=list)."
+            q.upsertChatTrigger(t.copy(enabled = s("action") == "resume")); WebhookHub.kick()
+            return "Gatilho ${t.id} ${if (s("action") == "resume") "reativado" else "pausado"}."
+        }
+        "delete" -> {
+            val t = mine(s("id")) ?: return "ERRO: gatilho não encontrado nesta conversa."
+            q.removeChatTrigger(t.id); return "Gatilho ${t.id} removido."
+        }
+        "preview", "create" -> {
+            val h = WebhookHub.find(ctx, s("slug")) ?: return "ERRO: webhook não existe. Liste com webhook_list e pergunte ao usuário qual usar (ou crie um com webhook_save)."
+            val fields = WebhookSchema.fields(WebhookHub.schemaOf(h)).map { it.first }
+            val given = (a["filter"] as? JsonObject)?.let(::parseFilter)
+            val f = given?.takeIf { it.rules.isNotEmpty() || it.text.isNotBlank() } ?: WebhookFilterLogic.parse(s("condition"), fields)
+            val problems = WebhookFilterLogic.check(f, fields)
+            if (problems.isNotEmpty()) return "ERRO no filtro:\n" + problems.joinToString("\n") { "• $it" } + "\nCampos disponíveis: " + fields.joinToString()
+            val summary = "Webhook: ${h.name} (${h.slug})\nQuando: ${WebhookFilterLogic.summary(f)}\nFazer: ${s("instruction").ifBlank { s("condition") }}\n" +
+                "Limites: agrupa eventos em ${(i("debounce_s") ?: 60)} s, no máximo ${(i("max_por_hora") ?: 12)} despertares/hora"
+            val sampleHit = WebhookFilterLogic.matches(f, WebhookHub.sampleOf(h))
+            if (s("action") == "preview" || !b("confirmed"))
+                return "PRÉVIA (nada salvo). Mostre ao usuário e peça confirmação; depois chame action=create com confirmed=true e o MESMO filtro.\n$summary\n" +
+                    "Filtro estruturado: " + filterJson(f) + "\nO evento de exemplo " + (if (sampleHit) "casa" else "não casa") + " com o filtro."
+            val t = ChatWebhookTrigger(sessionId = sessionId, slug = h.slug, condition = s("condition").take(300), filter = f,
+                instruction = s("instruction").take(800), debounceSeconds = (i("debounce_s") ?: 60).coerceIn(0, 3600), maxPerHour = (i("max_por_hora") ?: 12).coerceIn(1, 120))
+            q.upsertChatTrigger(t)
+            return "OK: gatilho ${t.id} ativo nesta conversa.\n$summary\nO usuário vê e pausa/remove em Agenda › Gatilhos ou pedindo aqui."
+        }
+    }
+    return "ERRO: action inválida (preview, create, list, pause, resume, delete)."
+}
+
+private fun parseFilter(o: JsonObject): WebhookFilter = WebhookFilter(
+    rules = (o["rules"] as? JsonArray).orEmpty().mapNotNull { r ->
+        val ro = r as? JsonObject ?: return@mapNotNull null
+        fun v(k: String) = (ro[k] as? JsonPrimitive)?.contentOrNull.orEmpty().trim()
+        FilterRule(v("field"), v("op").lowercase(), v("value")).takeIf { it.field.isNotEmpty() }
+    },
+    mode = (o["mode"] as? JsonPrimitive)?.contentOrNull?.takeIf { it == "any" } ?: "all",
+    text = (o["text"] as? JsonPrimitive)?.contentOrNull.orEmpty().take(200))
+
+private fun filterJson(f: WebhookFilter): String = kotlinx.serialization.json.Json.encodeToString(WebhookFilter.serializer(), f)

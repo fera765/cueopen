@@ -114,6 +114,10 @@ flowchart TD
 - **WhatsApp**: `WhatsAppHub.fireFlows` → `start(trigger="whatsapp", payload)` para `trigger_whatsapp` cujo filtro casa.
 - **Manual**: botão Executar. **Erro**: ver fluxo de erro.
 
+### Webhook do API Hub (`trigger_hub_webhook`)
+
+Config `webhook=<slug>` (+ `filter` opcional por palavras). A saída do nó **é o payload** do evento (item n8n `{json: payload}` + `_webhook`), então use `{{ $json.campo }}`; o editor lista os webhooks e as expressões a partir do schema. Como os demais gatilhos de evento, o fluxo fica ativo ao salvar válido. Entregas vêm da outbox do `WebhookHub` (retry se o fluxo estiver em execução).
+
 ## Compatibilidade e migração
 
 - `WfMigration.CURRENT = 2`. Arquivos sem `version` chegam como 1 e são migrados ao carregar/salvar: `http.onError=continue` → `settings.continueOnFail` (também aplicado em v2, pois o agente ainda pode mandar `onError`); portas desconhecidas viram `main`. Expressões antigas não são reescritas (continuam funcionando).

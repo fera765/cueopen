@@ -45,6 +45,16 @@ internal suspend fun nodeTrigger(c: WfCall): NodeResult {
             }.toString())
 }
 
+/** Gatilho "Webhook do API Hub": a saída É o payload do evento (item n8n-style: {{ $json.campo }}). */
+internal suspend fun nodeHubWebhookTrigger(c: WfCall): NodeResult {
+    val raw = WorkflowEngine.payloads[c.run.id] ?: run {
+        val h = dev.fluwy.app.webhooks.WebhookHub.find(FluwyApp.instance, c.node.config["webhook"].orEmpty())
+        if (h == null) "{}" else dev.fluwy.app.webhooks.WebhookHub.sampleOf(h).toString()
+    }
+    val o = runCatching { Json.parseToJsonElement(raw) as? JsonObject }.getOrNull() ?: JsonObject(emptyMap())
+    return NodeResult(JsonObject(o + ("_webhook" to buildJsonObject { put("slug", c.node.config["webhook"].orEmpty()); put("trigger", c.run.trigger) })).toString())
+}
+
 internal fun sampleFor(node: WfNode): String {
     if (node.type == "trigger_error") return "{\"workflow\": {\"id\": \"exemplo\", \"name\": \"Fluxo de exemplo\"}, \"execution\": {\"id\": \"teste\", \"error\": \"Erro de teste\", \"lastNode\": \"Nó de exemplo\", \"mode\": \"test\"}}"
     val base = node.config["sample"]?.takeIf { it.isNotBlank() } ?: WfCatalog.of(node.type).fields.firstOrNull { it.key == "sample" }?.default.orEmpty()
