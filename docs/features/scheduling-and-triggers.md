@@ -115,3 +115,15 @@ Ao chegar um evento que casa: a entrega `chat:<id>` entra na outbox; `StormGuard
 - Gatilho de site dispara com qualquer mudança (anúncios, horários na página).
 - Sem a permissão de alarme exato, o Android pode atrasar disparos alguns minutos; alarmes são religados no boot e a cada 15 min.
 - O agente (`cron_add`) ainda não define cron, fuso ou janela; isso é feito no editor.
+
+## Modal "Novo gatilho" (Agenda › Gatilhos)
+Etapas: 1) nome; 2) origem — seletor segmentado (Webhook do Hub · Web API · Conector · Página web) e lista vertical
+com busca; no conector, ação de leitura em dropdown e campos gerados do schema (`props`) da ação, JSON só em "Avançado";
+3) condição em texto livre com prévia do filtro; 4) conversa a acordar e instrução; 5) intervalo por chips.
+Webhook → gatilho de chat direto (dispara na chegada). Web API/conector → webhook de poll contínuo (`gat_<id>`, 1/5/15/60 min)
++ gatilho de chat. Página web → gatilho clássico (WorkManager, mínimo 15 min). Lógica pura em `triggers/NewTriggerLogic.kt`.
+
+## chat_webhook_trigger: argumentos tolerantes
+O webhook vai em `webhook` (aliases: slug, webhook_id, id, name, hook, source, inclusive aninhados). Vazio com 1 webhook → usa-o;
+com vários → o app mostra o cartão de escolha (ask_question) em vez de erro; sem condição → pede a condição.
+Em grupos do WhatsApp (`@g.us`), filtro por número compara também o `author` (participante). Ver `agent/WebhookTriggerArgs.kt`.

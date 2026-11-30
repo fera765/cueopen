@@ -46,7 +46,7 @@ internal object WebhookToolSchemas {
         tool("webhook_delete", Prompts.render("webhook.tool_delete"), buildJsonObject { put("slug", str("Slug do webhook")) }, listOf("slug")),
         tool("chat_webhook_trigger", Prompts.render("webhook.tool_chat_trigger"), buildJsonObject {
             put("action", enumP("preview", "create", "list", "pause", "resume", "delete"))
-            put("slug", str("Webhook escolhido pelo usuário")); put("condition", str("Condição em texto, nas palavras do usuário"))
+            put("webhook", str("preview/create: slug do webhook escolhido, exatamente como em webhook_list (ex.: \"whatsapp\"). Aceita também slug.")); put("condition", str("Condição em texto, nas palavras do usuário (ex.: \"mensagem do número 5511999990000\")"))
             put("filter", buildJsonObject {
                 put("type", "object"); put("description", "Filtro estruturado opcional")
                 put("properties", buildJsonObject {
@@ -156,29 +156,37 @@ private fun AgentRunner.chatWebhookTrigger(sessionId: String, a: JsonObject, s: 
             q.removeChatTrigger(t.id); return "Gatilho ${t.id} removido."
         }
         "preview", "create" -> {
-            val key = s("slug").ifBlank { s("webhook") }
-            val h = WebhookHub.resolve(ctx, key) ?: return "ERRO: webhook \"$key\" não existe. Use em slug um destes (slug · nome): " +
-                WebhookHub.all(ctx).joinToString("; ") { "${it.slug} · ${it.name}" }.ifBlank { "nenhum — crie com webhook_save" } + "."
+            val hooks = WebhookHub.all(ctx)
+            val key = WebhookTriggerArgs.webhookKey(a, hooks.flatMap { listOf(it.slug, it.name) })
+            val h = when (val p = WebhookTriggerArgs.pick(key, hooks.map { it.slug to it.name }, WebhookHub.resolve(ctx, key)?.slug)) {
+                is WebhookTriggerArgs.Pick.Use -> WebhookHub.find(ctx, p.slug)!!
+                WebhookTriggerArgs.Pick.None -> return Prompts.render("webhook.trigger_none")
+                is WebhookTriggerArgs.Pick.Ask -> return Prompts.render("webhook.trigger_pick", mapOf("list" to p.options.joinToString("; ") { "${it.first} · ${it.second}" }))
+                is WebhookTriggerArgs.Pick.Unknown -> return Prompts.render("webhook.trigger_unknown", mapOf("key" to p.key, "list" to hooks.joinToString("; ") { "${it.slug} · ${it.name}" }))
+            }
+            val cond = WebhookTriggerArgs.condition(a)
+            if (cond.isBlank() && (a["filter"] as? JsonObject).isNullOrEmpty())
+                return Prompts.render("webhook.trigger_need_condition", mapOf("slug" to h.slug, "name" to h.name))
             val typed = WebhookSchema.fields(WebhookHub.schemaOf(h))
             val fields = typed.map { it.first }
             val given = (a["filter"] as? JsonObject)?.let(::parseFilter)
-            val f = given?.takeIf { it.rules.isNotEmpty() || it.text.isNotBlank() } ?: WebhookFilterLogic.parse(s("condition"), fields)
+            val f = given?.takeIf { it.rules.isNotEmpty() || it.text.isNotBlank() } ?: WebhookFilterLogic.parse(cond, fields)
             val recent = WebhookHub.queue(ctx).events(h.slug).take(30).mapNotNull { runCatching { kotlinx.serialization.json.Json.parseToJsonElement(it.payload) }.getOrNull() }
             val pv = WebhookFilterLogic.preview(f, fields, typed.toMap(), WebhookHub.sampleOf(h), recent)
             val problems = pv.problems
             if (problems.isNotEmpty()) return "ERRO no filtro:\n" + problems.joinToString("\n") { "• $it" } + "\nCampos disponíveis: " + fields.joinToString()
-            val summary = "Webhook: ${h.name} (${h.slug})\nQuando: ${WebhookFilterLogic.summary(f)}\nFazer: ${s("instruction").ifBlank { s("condition") }}\n" +
+            val summary = "Webhook: ${h.name} (${h.slug})\nQuando: ${WebhookFilterLogic.summary(f)}\nFazer: ${s("instruction").ifBlank { cond }}\n" +
                 "Limites: agrupa eventos em ${(i("debounce_s") ?: 60)} s, no máximo ${(i("max_por_hora") ?: 12)} despertares/hora"
             val sampleHit = pv.sampleMatches
             if (s("action") == "preview" || !b("confirmed"))
                 return "PRÉVIA (nada salvo). Mostre ao usuário e peça confirmação; depois chame action=create com confirmed=true e o MESMO filtro.\n$summary\n" +
                     "Filtro estruturado: " + filterJson(f) + "\nO evento de exemplo " + (if (sampleHit) "casa" else "não casa") + " com o filtro; ${pv.matched} de ${pv.total} evento(s) recente(s) casam."
-            val t = ChatWebhookTrigger(sessionId = sessionId, slug = h.slug, condition = s("condition").take(300), filter = f,
+            val t = ChatWebhookTrigger(sessionId = sessionId, slug = h.slug, condition = cond.take(300), filter = f,
                 instruction = s("instruction").take(800), debounceSeconds = (i("debounce_s") ?: 60).coerceIn(0, 3600), maxPerHour = (i("max_por_hora") ?: 12).coerceIn(1, 120))
             q.upsertChatTrigger(t)
             dev.fluwy.app.webhooks.WebhookAudit.log("gatilho de chat criado id=${t.id} slug=${t.slug} sess=${sessionId.take(8)} quando: ${WebhookFilterLogic.summary(f)}")
             if (h.slug == HubWebhook.WHATSAPP_SLUG) runCatching { dev.fluwy.app.browser.WhatsAppHub.start(ctx) }
-            return "OK: gatilho ${t.id} ativo nesta conversa.\n$summary\nO usuário vê e pausa/remove em Agenda › Gatilhos ou pedindo aqui."
+            return "OK: gatilho ${t.id} ativo nesta conversa (webhook ${t.slug}; destinos do webhook agora incluem este chat).\n$summary\nO usuário vê e pausa/remove em Agenda › Gatilhos ou pedindo aqui."
         }
     }
     return "ERRO: action inválida (preview, create, list, pause, resume, delete)."
@@ -194,3 +202,16 @@ private fun parseFilter(o: JsonObject): WebhookFilter = WebhookFilter(
     text = (o["text"] as? JsonPrimitive)?.contentOrNull.orEmpty().take(200))
 
 private fun filterJson(f: WebhookFilter): String = kotlinx.serialization.json.Json.encodeToString(WebhookFilter.serializer(), f)
+
+/** chat_webhook_trigger sem webhook e com vários no Hub: mostra o cartão de escolha em vez de erro. */
+internal fun AgentRunner.chatWebhookAskCard(sessionId: String, a: JsonObject): AgentRunner.ToolResult? {
+    val action = (a["action"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+    if (action !in setOf("preview", "create")) return null
+    val hooks = WebhookHub.all(ctx)
+    val key = WebhookTriggerArgs.webhookKey(a, hooks.flatMap { listOf(it.slug, it.name) })
+    val p = WebhookTriggerArgs.pick(key, hooks.map { it.slug to it.name }, WebhookHub.resolve(ctx, key)?.slug) as? WebhookTriggerArgs.Pick.Ask ?: return null
+    val opts = p.options.map { dev.fluwy.app.data.QuestionOption(it.second.take(80), it.first) } + dev.fluwy.app.data.QuestionOption("Criar novo webhook", "webhook_save")
+    val q = dev.fluwy.app.data.QuestionSpec(Prompts.render("webhook.trigger_pick_question"), "Webhook", opts.take(4))
+    store.addItem(sessionId, dev.fluwy.app.data.ChatItem.Question(questions = listOf(q)))
+    return AgentRunner.ToolResult(Prompts.render("webhook.trigger_pick_shown"), dev.fluwy.app.data.SessionStatus.WAITING_USER)
+}
