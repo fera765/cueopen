@@ -51,4 +51,15 @@ class MentionSuggestTest {
         assertTrue(Mentions.find("@CONECTOR:mcp_gmailx", listOf(gmail)).isEmpty())
         assertEquals("clima", Mentions.find("@APIHUB:clima hoje", all).single().target.id)
     }
+
+    @Test fun `contas do activepieces aparecem com icone e levam conector e conexao`() {
+        val id = MentionSuggest.hubTargetId("@activepieces/piece-gmail", "conn_123")
+        val t = Mentions.Target("CONECTOR:" + MentionSuggest.connectorKey(id), Mentions.Kind.CONNECTOR, id, "Gmail · eu@x.com", "https://logo/gmail.png")
+        val s = MentionSuggest.suggest("@CONECTOR:gma", listOf(t), emptyList())
+        assertEquals("@conectores: Gmail · eu@x.com", s.single().label)
+        assertEquals("https://logo/gmail.png", s.single().iconUrl)
+        val hit = Mentions.find(s.single().insert + "manda um email", listOf(t)).single()
+        assertEquals("@activepieces/piece-gmail" to "conn_123", MentionSuggest.parseHubTarget(hit.target.id))
+        assertEquals(null, MentionSuggest.parseHubTarget("mcp:gmail"))
+    }
 }

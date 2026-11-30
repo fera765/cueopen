@@ -9,7 +9,7 @@ package dev.fluwy.app.agent
 object Mentions {
     enum class Kind { SKILL, CONNECTOR, AGENT, COMMAND, WEBAPI }
     /** [displayName]: nome legível quando o rótulo é um token técnico (ex.: CONECTOR:mcp_gmail → "Gmail"). */
-    data class Target(val label: String, val kind: Kind, val id: String, val displayName: String? = null)
+    data class Target(val label: String, val kind: Kind, val id: String, val displayName: String? = null, val iconUrl: String? = null)
     data class Hit(val start: Int, val end: Int, val target: Target)
 
     fun find(text: String, targets: Collection<Target>): List<Hit> {

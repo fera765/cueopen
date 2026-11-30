@@ -1000,6 +1000,18 @@ class AgentRunner(
         runCatching { dev.fluwy.app.FluwyApp.instance.uiConnectors.connectors }.getOrNull().orEmpty().forEach {
             connector(it.spec.name, "connector:" + it.spec.id)
         }
+        // Contas ativas do Activepieces ("Seus apps conectados": Gmail, Google Drive…): @ entrega conector+conexao.
+        val hubOn = runCatching { dev.fluwy.app.connectors.HubConnectors.available(store) }.getOrDefault(false)
+        val known = dev.fluwy.app.connectors.HubConnectors.lastKnown()
+        if (hubOn && known == null) kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { runCatching { dev.fluwy.app.connectors.HubConnectors.connections(store) } }
+        known.orEmpty().filter { it.status == "ACTIVE" }.forEach { c ->
+            val app = dev.fluwy.app.connectors.HubConnectors.appName(c.pieceName)
+            val id = MentionSuggest.hubTargetId(c.pieceName, c.externalId)
+            val logo = dev.fluwy.app.connectors.HubApi.catalogPiece(c.pieceName)?.logoUrl?.ifBlank { null }
+                ?: ("https://cdn.activepieces.com/pieces/" + c.pieceName.substringAfterLast("piece-") + ".png")
+            val name = if (c.displayName.isBlank() || c.displayName.equals(app, true)) app else "$app · ${c.displayName}"
+            out += Mentions.Target(MentionSuggest.CONNECTOR_PREFIX + MentionSuggest.connectorKey(id), Mentions.Kind.CONNECTOR, id, name, logo)
+        }
         // @APIHUB e @APIHUB:<slug> (Web API escolhida pelo usuário).
         out += Mentions.Target("APIHUB", Mentions.Kind.WEBAPI, "")
         runCatching { dev.fluwy.app.browser.WebApiHub.enabled(ctx) }.getOrDefault(emptyList()).forEach { out += Mentions.Target("APIHUB:" + it.slug, Mentions.Kind.WEBAPI, it.slug) }

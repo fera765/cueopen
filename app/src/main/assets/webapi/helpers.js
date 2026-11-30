@@ -220,6 +220,18 @@ api.waSend = async (fn, chatId, ...rest) => {
     return await fn(alt, ...rest);
   }
 };
+/** Número/ids da conta conectada (wid @c.us e LID), para reconhecer a conversa "Você". */
+api.waMe = () => {
+  const ids = []; let phone = '';
+  try { const w = WPP.conn.getMyUserId(); const s = w && (w._serialized || String(w)); if (s) { ids.push(s); phone = s.split('@')[0].split(':')[0]; } } catch (x) {}
+  try { const l = WPP.conn.getMyUserLid && WPP.conn.getMyUserLid(); const s = l && (l._serialized || String(l)); if (s) ids.push(s); } catch (x) {}
+  try { const me = window.Store && Store.Me; const s = me && me.wid && (me.wid._serialized || String(me.wid)); if (s && ids.indexOf(s) < 0) { ids.push(s); if (!phone) phone = s.split('@')[0].split(':')[0]; } } catch (x) {}
+  return { ids: ids.map(i => i.replace(/:\d+@/, '@')), phone: phone.replace(/\D/g, '') };
+};
+api.waMarkSelf = (e) => {
+  try { const me = api.waMe(); if (me.ids.indexOf(e.chat) >= 0) { e.self_chat = true; e.from_me = true; e.my_phone = me.phone; e.phone = me.phone; if (me.phone) e.from = me.phone + '@c.us'; if (!e.chat_name) e.chat_name = 'Você'; } } catch (x) {}
+  return e;
+};
 /* ───────────── Webhook: mensagens recebidas em tempo real ───────────── */
 api.waWatch = () => {
   if (window.__fluwyWaWatch) return 'ok';
@@ -232,6 +244,7 @@ api.waWatch = () => {
       try { const c = WPP.chat.get(chat); const cc = c && (c.then ? null : c); if (cc) e.chat_name = cc.name || cc.formattedTitle || ''; } catch (x) {}
       e.has_media = !!(m.isMedia || m.mediaData || /image|video|audio|ptt|document|sticker/.test(m.type || ''));
       if (m.type === 'location') { e.lat = m.lat; e.lng = m.lng; }
+      api.waMarkSelf(e);
       window.__fluwyInbox.push(e);
       if (window.__fluwyInbox.length > 500) window.__fluwyInbox.splice(0, window.__fluwyInbox.length - 500);
     } catch (x) {}
@@ -254,7 +267,7 @@ api.waCatchUp = async (since) => {
         if (!m || !m.t || m.t < since) continue;
         const e = api.waMsg(m); e.chat = id; e.is_group = id.endsWith('@g.us'); e.chat_name = c.name || c.formattedTitle || '';
         e.has_media = !!(m.isMedia || m.mediaData || /image|video|audio|ptt|document|sticker/.test(m.type || '')); e.catch_up = true;
-        out.push(e);
+        out.push(api.waMarkSelf(e));
       }
     }
   } catch (x) {}

@@ -31,7 +31,26 @@ object WebApiRunner {
     internal val lock = Mutex()
     private val waLock = Mutex()
     private fun keyFor(url: String) = if (url.contains("web.whatsapp.com")) WA_KEY else KEY
-    private fun lockFor(key: String) = if (key == WA_KEY) waLock else lock
+    private fun lockFor(key: String) = if (key == WA_KEY) waLock else if (key == KEY) lock else poolLocks.getOrPut(key) { Mutex() }
+
+    // ---- Pool pequeno de WebViews físicas (ver WebApiPool); WhatsApp fica fora, na dele. ----
+    private val poolLocks = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
+    private val slots = ArrayList<WebApiPool.Slot>()
+    fun poolSize(): Int = synchronized(slots) { slots.size }
+    private fun ensureSlots() = synchronized(slots) {
+        if (slots.isNotEmpty()) return@synchronized
+        val mc = runCatching { (FluwyApp.instance.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).memoryClass }.getOrDefault(256)
+        repeat(WebApiPool.sizeFor(mc)) { slots += WebApiPool.Slot(WebApiPool.keyAt(it)) }
+    }
+    private fun pick(url: String): String = synchronized(slots) {
+        ensureSlots()
+        val o = WebApiPool.origin(url)
+        val i = WebApiPool.choose(slots, o)
+        slots[i] = slots[i].copy(busy = true, lastUsed = System.currentTimeMillis()); slots[i].key
+    }
+    private fun release(key: String, origin: String) = synchronized(slots) {
+        val i = slots.indexOfFirst { it.key == key }; if (i >= 0) slots[i] = slots[i].copy(busy = false, origin = origin.ifEmpty { slots[i].origin })
+    }
     private val json = Json { ignoreUnknownKeys = true }
     @Volatile private var helpersJs: String? = null
     internal fun helpers(ctx: Context): String = helpersJs ?: ctx.assets.open("webapi/helpers.js").bufferedReader().readText().also { helpersJs = it }
@@ -42,8 +61,11 @@ object WebApiRunner {
 
     /** Executa a API. Devolve o JSON final (texto) ou {"ok":false,"error":…}. */
     suspend fun run(ctx: Context, a: WebApi, args: JsonObject, timeoutMs0: Long = 100_000, workspace: java.io.File? = null, onChunk: ((String) -> Unit)? = null): String {
-        val key = keyFor(a.urlTemplate)
-        return lockFor(key).withLock {
+        val key = keyFor(a.urlTemplate).let { if (it == WA_KEY) it else pick(a.urlTemplate) }
+        val lite = if (key != WA_KEY && WebApiLitePolicy.eligible(a.code, a.urlTemplate)) WebApiLitePolicy.Settings() else null
+        var landed = ""
+        try { return lockFor(key).withLock {
+            WebApiLitePolicy.activate(key, lite)
             // Arquivos (api.saveFile…) e stream (api.emit): na área de trabalho do chat que chamou, com token de uso único.
             val fsTok = WebApiFs.begin(workspace ?: defaultWorkspace(), onChunk)
             val h = host(key)
@@ -58,8 +80,12 @@ object WebApiRunner {
                     runLocked(ctx, a, args, timeoutMs0, fsTok, host(key)).let { r -> if (r.contains("\"ok\":true")) r.replaceFirst("{", "{\"retried\":true,") else r }
                 }
                 withRetryAfter(res)
-            } finally { WebApiFs.end(fsTok); h.busyCalls.decrementAndGet(); h.touchActive() }
-        }
+            } finally {
+                WebApiFs.end(fsTok); h.busyCalls.decrementAndGet(); h.touchActive()
+                // Aba oculta: Page Lifecycle "freeze" + mídia pausada até a próxima chamada.
+                if (key != WA_KEY) { landed = runCatching { WebApiPool.origin(h.currentUrl()) }.getOrDefault(""); runCatching { h.runJsQuiet(WebApiLitePolicy.FREEZE_JS) } }
+            }
+        } } finally { if (key != WA_KEY) release(key, landed); runCatching { WebViewMemory.maybeLog(ctx) } }
     }
 
     /** Falta de memória: acrescenta retry_after_s para quem chama (fluxo, HTTP local, agente) saber quando tentar. */
@@ -100,11 +126,16 @@ object WebApiRunner {
             // Mesma página já aberta (ex.: WhatsApp Web carregado): não recarrega — chamadas seguidas ficam instantâneas.
             val here = h.currentUrl()
             fun base(u: String) = u.substringBefore('#').substringBefore('?').trimEnd('/')
+            val vt = !url.contains("web.whatsapp.com")
             if (base(here) != base(url) || here.isBlank()) {
                 stage = "carregar $url"
+                // Aba virtual: guarda o sessionStorage da origem que sai e restaura o da que entra.
+                val from = WebApiPool.origin(here); val to = WebApiPool.origin(url)
+                if (vt && from.isNotEmpty() && from != to) runCatching { WebApiPool.saveState(from, h.runJsQuiet(WebApiPool.SNAPSHOT_JS)) }
                 val nav = h.navigate(url)
                 if (nav.startsWith("ERROR")) return@withTimeoutOrNull err(a, full, nav.lineSequence().first().take(300), url)
-            }
+                if (vt && from != to) WebApiPool.stateFor(to)?.let { st -> if (h.runJsQuiet(WebApiPool.restoreJs(st)) == "1") h.navigate(url) }
+            } else if (vt) h.runJsQuiet(WebApiLitePolicy.RESUME_JS)
             // Bibliotecas (ex.: WA-JS): baixadas uma vez pelo app e injetadas só se ainda não estão na página.
             suspend fun injectAll(): String? {
                 for (lib in a.inject) {

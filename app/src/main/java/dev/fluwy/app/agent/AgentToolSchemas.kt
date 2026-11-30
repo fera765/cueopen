@@ -333,7 +333,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
     val web = agent?.useBrowser != false && allowMultiAgent
     // Pages: sempre numa seção (time compartilha quadro/relatórios) e quando o planner carrega o grupo "pages".
     val pagesEnabled = allowMultiAgent
-    add(tool("update_plan", "Cria ou atualiza o plano da tarefa, dividido em fases. O usuário acompanha o progresso por ele.", buildJsonObject {
+    add(tool("update_plan", dev.fluwy.app.prompts.Prompts.render("tool.update_plan"), buildJsonObject {
         put("goal", str("Objetivo em uma frase"))
         put("phases", strArray("Fases em ordem"))
         put("done_count", int("Quantas fases já estão concluídas"))
@@ -719,7 +719,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
             put("valor", str("Valor em reais, ex.: 25,90. Vazio = valor livre (quem paga digita)."))
             put("descricao", str("Descrição curta (opcional, até 40 caracteres)"))
         }))
-    add(tool("tools_load", "Carrega ferramentas que estão fora do contexto (listadas em 'Ferramentas sob demanda'): grupos (ex.: wallet, device, web_dev, agents, schedule), connector:<id> ou mcp:<servidor>. Elas ficam disponíveis a partir da sua próxima resposta e até o fim da tarefa.",
+    add(tool("tools_load", dev.fluwy.app.prompts.Prompts.render("tool.tools_load"),
         buildJsonObject { put("names", strArray("Nomes a carregar, ex.: [\"wallet\", \"connector:iqoption\"]")) }, listOf("names")))
     if (allowMultiAgent) add(tool("ask_user", "Faz uma pergunta aberta ao usuário e pausa a tarefa até ele responder. Quando a resposta for uma escolha entre opções, prefira ask_question.", buildJsonObject { put("question", str("Pergunta clara e completa")) }, listOf("question")))
     fun objArr(desc: String, props: JsonObject, required: List<String>) = buildJsonObject {
@@ -759,7 +759,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
                 put("hint", str("Dica ou placeholder opcional, ex.: começa com sk_"))
             }, listOf("name", "label")))
         }, listOf("fields")))
-    add(tool("finish", "Conclui a tarefa com um resumo do resultado e a lista de entregáveis. Chame depois de conferir que o resultado existe e funciona.", buildJsonObject {
+    add(tool("finish", dev.fluwy.app.prompts.Prompts.render("tool.finish"), buildJsonObject {
         put("summary", str("Resumo do resultado: o que foi feito e o que o usuário recebe")); put("files", strArray("Caminhos dos arquivos entregues"))
     }, listOf("summary")))
 }

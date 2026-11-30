@@ -19,6 +19,7 @@ Caixa de mensagem do chat (`ui/Composer.kt`) com duas caixas de sugestão: `@` p
 1. Ao digitar `@`, a caixa mostra **só duas opções**: **Conectores** e **API Hub** (texto parcial filtra, ex.: `@con`).
 2. Escolher uma insere `@CONECTOR:` ou `@APIHUB:` e abre a segunda caixa, filtrada pelo texto após os dois-pontos:
    - Conectores: conectores MCP conectados e UI Conectores, exibidos como `@conectores: Nome`.
+   - Também as contas ativas do Activepieces ("Seus apps conectados", ex.: Gmail, Google Drive), com o logo do app; alvo `ap:<conector>:<conexao>` e o prompt `agent_system.connector_mention_hub` entrega `conector`+`conexao` ao agente (lista vem do cache de `HubConnectors.connections`, recarregado em segundo plano).
    - API Hub: Web APIs ativas.
 3. Tokens inseridos: `@CONECTOR:<chave>` (chave = id do conector com `:` e símbolos trocados por `_`, ex.: `mcp_gmail`, `connector_iqoption`) e `@APIHUB:<slug>`.
 

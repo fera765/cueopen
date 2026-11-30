@@ -28,7 +28,7 @@ import dev.fluwy.app.data.AgentProfile
 import dev.fluwy.app.ui.theme.Fluwy
 
 /** Uma linha da caixa de sugestões. [replaceAll]: substitui o texto todo (comandos) em vez do último token. */
-data class ComposerSuggestion(val label: String, val description: String, val insert: String, val icon: ImageVector, val replaceAll: Boolean = false, val header: String? = null)
+data class ComposerSuggestion(val label: String, val description: String, val insert: String, val icon: ImageVector, val replaceAll: Boolean = false, val header: String? = null, val iconUrl: String? = null)
 
 /** Monta as sugestões do Composer a partir do texto atual. */
 fun composerSuggestions(text: String, token: String, skills: List<dev.fluwy.app.skills.SkillPackage>, agents: List<AgentProfile>, targets: List<Mentions.Target>): List<ComposerSuggestion> {
@@ -51,7 +51,7 @@ fun composerSuggestions(text: String, token: String, skills: List<dev.fluwy.app.
         listOf(ComposerSuggestion("@skill-creator", "Cria, testa e instala uma skill nova", "@skill-creator ", Icons.Rounded.AutoAwesome, replaceAll = true)) else emptyList()
     val names: (String) -> String = { slug -> runCatching { dev.fluwy.app.browser.WebApiHub.find(FluwyApp.instance, slug)?.name }.getOrNull() ?: "" }
     return creator + MentionSuggest.suggest(token, targets, targets, names).map {
-        ComposerSuggestion(it.label, it.description, it.insert, if (it.kind == Mentions.Kind.WEBAPI) Icons.Rounded.Api else Icons.Rounded.Cable)
+        ComposerSuggestion(it.label, it.description, it.insert, if (it.kind == Mentions.Kind.WEBAPI) Icons.Rounded.Api else Icons.Rounded.Cable, iconUrl = it.iconUrl)
     }
 }
 
@@ -63,7 +63,8 @@ fun ComposerSuggestionBox(items: List<ComposerSuggestion>, onPick: (ComposerSugg
         items.forEach { sg ->
             sg.header?.let { Text(it.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = c.ink3, modifier = Modifier.padding(start = 14.dp, top = 8.dp)) }
             Row(Modifier.fillMaxWidth().clickable { onPick(sg) }.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(sg.icon, null, Modifier.size(18.dp), tint = c.accent)
+                if (sg.iconUrl != null) coil.compose.AsyncImage(sg.iconUrl, null, Modifier.size(18.dp).clip(RoundedCornerShape(4.dp)))
+                else Icon(sg.icon, null, Modifier.size(18.dp), tint = c.accent)
                 Spacer(Modifier.width(10.dp))
                 Text(sg.label, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1)
                 Spacer(Modifier.width(8.dp))

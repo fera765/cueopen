@@ -147,6 +147,7 @@ internal fun AgentRunner.systemPrompt(
             "agent_system",
             mapOf<String, Any?>(
                 "fluwy" to (agent?.name ?: "Fluwy"),
+                "work_loop" to dev.fluwy.app.prompts.Prompts.render("agent_system.work_loop"),
                 "date" to (date),
                 "zone" to (LocalClock.zone()),
                 "informado" to (st.settings.userName.ifBlank { "não informado" }),
@@ -163,7 +164,10 @@ internal fun AgentRunner.systemPrompt(
                 val mentioned = Mentions.find(lastUserText(session), mentionTargets()).map { h ->
                     when (h.target.kind) {
                         Mentions.Kind.SKILL -> "skill ${h.target.label} (skill_load)"
-                        Mentions.Kind.CONNECTOR -> dev.fluwy.app.prompts.Prompts.render("agent_system.connector_mention", mapOf<String, Any?>(
+                        Mentions.Kind.CONNECTOR -> MentionSuggest.parseHubTarget(h.target.id)?.let { (piece, conn) ->
+                            dev.fluwy.app.prompts.Prompts.render("agent_system.connector_mention_hub", mapOf<String, Any?>(
+                                "name" to (h.target.displayName ?: piece), "conector" to piece, "conexao" to conn, "lb" to "{{"))
+                        } ?: dev.fluwy.app.prompts.Prompts.render("agent_system.connector_mention", mapOf<String, Any?>(
                             "name" to (h.target.displayName ?: h.target.label),
                             "tools" to (if (h.target.id.startsWith("mcp:")) "mcp_" + h.target.id.removePrefix("mcp:") + "*" else "do UI Conector " + h.target.id.removePrefix("connector:")),
                             "lb" to "{{"))
