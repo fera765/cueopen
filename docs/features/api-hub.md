@@ -127,8 +127,8 @@ Token errado → 403. Eventos só em memória (últimos 200). Token gerado como 
 Item do Hub do tipo **webhook**: fonte de eventos com **formato de saída** obrigatório (`event_schema`: JSON Schema ou exemplo; o schema é inferido do exemplo). Entidade `HubWebhook` (irmã de `WebApi`), persistida em `files/webhooks/webhooks.json` por `WebhookQueue` (gravação atômica).
 
 Origens:
-- **push** — `POST http://127.0.0.1:<porta>/hook/<slug>/<token>` (corpo JSON; `GET` devolve schema e exemplo). Só 127.0.0.1: serviços na internet **não** alcançam o celular (precisaria de túnel, fora do escopo).
-- **poll** — `WebhookPollWorker` (WorkManager, ≥ 15 min) roda uma Web API de leitura do Hub ou uma ação de leitura de conector (ex.: Gmail) e gera 1 evento por item **novo** (`TriggerLogic.diff`; a 1ª verificação só registra a linha de base).
+- **push** — `POST http://127.0.0.1:<porta>/hook/<slug>/<token>` (corpo JSON; `GET` devolve schema e exemplo). Da internet, só com o **túnel opcional** (abaixo).
+- **poll** — `WebhookPollLoop`: uma corrotina por webhook no processo mantido pelo serviço em primeiro plano (`SandboxService`, o mesmo do WhatsApp/browser; o loop o inicia com "Webhooks ativos"). Roda uma Web API de leitura do Hub ou uma ação de leitura de conector e gera 1 evento por item **novo** (`TriggerLogic.diff`; a 1ª verificação só registra a linha de base).
 - **whatsapp** — o webhook existente vira o item `whatsapp` (o `WhatsAppHub.dispatch` continua igual e também chama `WebhookHub.ingest`).
 
 ```mermaid
@@ -141,9 +141,51 @@ flowchart LR
   Q -->|StormGuard: agrupa + teto/hora| C[Chats: gatilho de webhook → sendOrQueue]
 ```
 
+### Loop de poll (`WebhookPollLoop`, `WebhookPollPolicy`, `WebhookPollWorker`)
+
+- Intervalo por webhook `intervalSeconds` (padrão 60 s, mínimo 15 s, máx. 24 h); UI com 15 s/30 s/1/5/15/60 min e "Verificar agora"; agente: `webhook_save intervalo_s`.
+- Erro → backoff exponencial (intervalo × 2^(n-1), teto 30 min) com jitter ±20 %. Limite da fonte (`retry_after_s`, `Retry-After: N`, 429/"rate limit"/quota → 60 s) → espera `max(Retry-After, backoff)` (teto 6 h); "Verificar agora" não fura o Retry-After.
+- Economia de bateria: só pausa se o usuário ligar "Pausar em economia de bateria" no cartão (`PowerManager.isPowerSaveMode`; não há API pública para o modo "extremo").
+- Estado persistido no webhook (`lastPollAt`, `nextPollAt`, `failures`, `retryUntil`, `pollStatus`, `cursorSec`) via `WebhookQueue.updateHook` (atualização sobre o estado atual, sem perder contadores do ingest). Cartão: "Última verificação / próxima (em N s)", situação e falhas seguidas.
+- Retomada: `WebhookHub.start` (abrir o app, `BootReceiver`/BOOT_COMPLETED, reinício do processo) religa os loops. `WebhookPollWorker` virou **watchdog** único (`hubhook-watchdog`, 15 min, só com poll ativo): religa o hub/loop e roda direto os webhooks atrasados (`overdue`: 2 intervalos + 2 min). Os workers antigos por webhook são cancelados.
+- Gmail incremental: o conector (Activepieces) não expõe `historyId`; se o input tem campo de busca (`q`/`query`/`search`/`search_query`) e já houve verificação, o app acrescenta `after:<cursor − 10 min>` (sem duplicar `after:`/`newer_than:`). Sem campo de busca: diff por id.
+
+### Túnel opcional (`WebhookTunnel`, `WebhookTunnelPolicy`)
+
+Desligado por padrão; só o usuário liga em API Hub › Webhooks › "Receber da internet (túnel)", com a própria conta, após confirmar os avisos de exposição (`acknowledgedAt`). Não há ferramenta do agente. Após reinício religa apenas se o usuário o deixou ligado.
+- **Cloudflare Tunnel**: token do túnel + hostname público configurado no painel apontando para `http://localhost:8780`. Roda `cloudflared tunnel run` (token via `TUNNEL_TOKEN`).
+- **ngrok**: authtoken (via `NGROK_AUTHTOKEN`), domínio reservado opcional; URL lida do log JSON.
+- Binário instalado no Linux do app (Alpine: `apk`, ou download oficial cloudflared/ngrok) em `/opt/fluwy-hooks/bin`; requer o sandbox instalado.
+- O túnel aponta para um **portão** (`WaLocalServer.startGate`, 127.0.0.1:8780–8786) que só atende `/hook/<slug>/<token>`; `/webapi` e `/whatsapp` nunca ficam expostos. Token na URL continua obrigatório; HMAC opcional; rate limit igual.
+- Token do provedor no cofre cifrado (`CredentialVault`, Android Keystore), nunca em linha de comando, log, modelo ou ferramentas (`redact`). Cartão do webhook push mostra a URL pública (oculta, com copiar) e aviso.
+
+### Falhas definitivas (dead-letter)
+
+Cartão › "Falhas definitivas (N)": por entrega, destino (fluxo/chat), tentativas, erro e payload; Reenviar, Descartar, Reenviar todos, Descartar todos (`WebhookQueue.retryOne/discard/retryDead(slug)/discardDead`). Eventos com entrega pendente/dead-letter não saem da janela de 50 (payload preservado para reenvio).
+
+### Filtros
+
+Um só avaliador (`WebhookFilterLogic`) para gatilhos de chat e o nó de fluxo. Operadores: `eq neq contains not_contains starts_with ends_with gt gte lt lte exists not_exists in not_in regex before after` (`a|b` em contains/in; números aceitam `R$ 1.234,56`).
+- Datas (`WebhookDates`): ISO, DD/MM/AAAA [HH:mm], RFC 1123 (Gmail), epoch s/ms, `hoje/ontem/amanhã/agora`, `7d/2h/30min/há 3 dias`.
+- Regex segura (`SafeRegex`): ≤ 200 caracteres, sem referência para trás nem quantificador aninhado, entrada ≤ 10 000 caracteres, prazo de 50 ms.
+- Texto → filtro (`WebhookFilterParser`): sinônimos pt-BR (acima de, mais de, pelo menos, no máximo, até, inclui, tem, sem, termina com, é um de, diferente de, não é, antes/depois de, desde, existe, está vazio…), "ou" → modo any, campos por sinônimo (assunto, remetente, texto, data, valor). Sempre validado contra o schema (`check`: campo, operador, valor, tipo numérico, data, regex) com **prévia** (`preview`: casa com o exemplo? quantos dos 30 eventos recentes casam).
+- Nó "Webhook do API Hub": `filter_json` (estruturado) ou `filter` (texto convertido pelo parser). Editor na UI (`WebhookFilterEditor`: campo/operador/valor, E/OU, converter texto, prévia) e via agente (config `filter_json`); validado em `WfQuality.structural`.
+
+### Servidor global, WhatsApp e auditoria
+
+- **Servidor único** (`WaLocalServer`, 127.0.0.1:8787…): todas as rotas (`/hook/<slug>/<token>`, `/whatsapp/<token>`, `/webapi/<token>`); sobe ao abrir o app e `WebhookServerHealth` verifica a cada 30 s (socket fechado ou sem aceitar conexão → reinicia).
+- **WhatsApp → webhook**: o escutador (`WhatsAppHub`) também liga quando há gatilho de chat ou fluxo ativo usando o item `whatsapp` (`WebhookHub.wantsWhatsApp`), mesmo com o "webhook do WhatsApp" desligado. Toda mensagem aceita (escutador ou catch-up) vira evento do item `whatsapp`.
+- **Telefone**: op `phone` (e fallback em `contains`) compara os 8 últimos dígitos ignorando +, espaços, parênteses, hífens e `@c.us`/`@s.whatsapp.net` (tolera DDI/DDD ausentes e o 9º dígito); procura também em `from/author/sender/phone…`. "mensagem do número +55 (11) 9…" vira `chat phone <dígitos>`. Chats `@lid` não têm número no id.
+- **Auditoria** (`WebhookAudit` → ActivityLog/diagnóstico, sem payload nem tokens): mensagem do WhatsApp recebida/ignorada e por quê, evento recebido, para cada gatilho de chat/fluxo "CASOU" ou "não casou — <regra> (valor: …)", duplicado, adiado (agrupamento/teto), sessão acordada.
+- Agente: `chat_webhook_trigger`/`webhook_test`/`webhook_delete` aceitam slug, id ou nome (sem diferenciar maiúsculas); o erro lista os slugs válidos.
+
+### Rate limit
+
+`WebhookRateLimiter` persistido em `files/webhooks/rate.txt` (janela deslizante de 1 min; sobrevive a reinício).
+
 Garantias: evento + entregas gravados numa escrita antes de entregar (sobrevive a reinício; `WebhookHub.start` retoma a outbox); idempotência por id do evento (últimos 2000 ids); últimos 50 eventos por webhook; campos extras tolerados, fora do formato vira aviso (`warnings`) e estado "erro". Token (`wh_` + 192 bits) e segredo HMAC nunca vão ao modelo, às ferramentas ou aos logs (`redacted()`, `WebhookSecurity.redact`); slug inexistente e token errado dão a mesma resposta 403. Payload no prompt do chat entra por `PromptContextPolicy.untrustedBlock`.
 
-UI (API Hub › Webhooks): estado, endereço com copiar, token oculto/mostrar/regenerar, segredo HMAC, formato de saída + exemplo copiáveis, últimos eventos, Testar, Editar com IA (`EditTargetGuard.WEBHOOK`), Pausar/Ativar, Remover, e "Criar webhook com IA" (prompt `webhook.create_ai`). Ferramentas do agente: `webhook_list`, `webhook_save`, `webhook_test`, `webhook_delete`, `chat_webhook_trigger`.
+UI: cada webhook aparece DENTRO do grupo da sua API (`WebhookGrouping`: whatsapp → WhatsApp; poll de Web API `gmail_*` ou conector gmail → Gmail; sem grupo → grupo pela origem/nome), como bloco compacto "Webhook" (status, copiar endereço, detalhes expansíveis, ações no menu ⋮). Não há mais lista avulsa de webhooks nem card duplicado do WhatsApp; o topo da aba tem só "Webhooks" (túnel + Criar com IA). Antes (API Hub › Webhooks): estado, endereço com copiar, token oculto/mostrar/regenerar, segredo HMAC, formato de saída + exemplo copiáveis, últimos eventos, Testar, Editar com IA (`EditTargetGuard.WEBHOOK`), Pausar/Ativar, Remover, e "Criar webhook com IA" (prompt `webhook.create_ai`). Ferramentas do agente: `webhook_list`, `webhook_save`, `webhook_test`, `webhook_delete`, `chat_webhook_trigger`.
 
 ## Como estender
 
@@ -157,5 +199,6 @@ UI (API Hub › Webhooks): estado, endereço com copiar, token oculto/mostrar/re
 - O WhatsApp ainda divide o renderer com as outras abas (veja a decisão sobre processo separado em browser.md).
 - Erro/sucesso detectado por busca textual (`"ok":true`) no JSON.
 - Modo http: com proxy HTTP configurado o DNS é resolvido pelo proxy, então só vale a checagem de IP literal/nomes locais; sem transformação JS (use browser).
-- Webhooks push só recebem de apps do próprio aparelho; poll tem intervalo mínimo de 15 min (WorkManager).
+- Poll contínuo depende do serviço em primeiro plano; fabricantes com gerência agressiva de bateria podem matar o processo (o watchdog do WorkManager religa em até ~15 min). Sem "historyId" do Gmail (o conector não expõe): incremental por `after:` só com campo de busca.
+- Túnel exige o Linux do app instalado e rede para baixar o binário; Cloudflare exige domínio na conta do usuário. O binário não vai no APK: é baixado sob demanda.
 - O servidor HTTP é minimalista (parsing manual, thread por conexão).

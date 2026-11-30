@@ -31,7 +31,22 @@ data class HubWebhook(
     val action: String = "",
     val input: String = "{}",
     val connection: String = "",
+    /** Legado (WorkManager ≥ 15 min); o loop usa [intervalSeconds]. */
     val intervalMinutes: Int = 15,
+    /** Poll: intervalo do loop em segundos (padrão 60, mínimo 15). */
+    val intervalSeconds: Int = 60,
+    /** Próxima verificação agendada pelo loop (UI: "próximo"). */
+    val nextPollAt: Long? = null,
+    /** Falhas seguidas (backoff exponencial com jitter). */
+    val failures: Int = 0,
+    /** Fonte pediu para esperar (429/Retry-After) até este instante. */
+    val retryUntil: Long = 0,
+    /** Pausar o poll quando o aparelho estiver em economia de bateria (só se o usuário ligar). */
+    val pauseOnPowerSave: Boolean = false,
+    /** Cursor incremental (epoch s da última verificação OK) para consultas "after:" (Gmail). */
+    val cursorSec: Long = 0,
+    /** Situação do loop para a UI: "verificando", "aguardando", "recuo", "limite da fonte", "pausado (bateria)". */
+    val pollStatus: String = "",
     val baselineDone: Boolean = false,
     val seen: List<String> = emptyList(),
     /** Máximo de eventos aceitos por minuto (rate limit por webhook). */

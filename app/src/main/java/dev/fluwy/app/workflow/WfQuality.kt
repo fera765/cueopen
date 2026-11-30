@@ -33,6 +33,9 @@ object WfQuality {
     }
 
     /** Problemas de estrutura (antes de testar/publicar). */
+    /** Campos (caminho → tipo) do formato de saída de um webhook do Hub; ligado por WebhookHub.start (vazio em testes). */
+    @Volatile var hubWebhookFields: (String) -> List<Pair<String, String>> = { emptyList() }
+
     fun structural(w: Workflow): List<String> {
         val out = mutableListOf<String>()
         w.nodes.forEach { n ->
@@ -55,6 +58,10 @@ object WfQuality {
                 if (!Regex("^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$").matches(repo)) out += "$lb: informe o repositório no formato dono/repo."
                 if ((n.config["issue"]?.toIntOrNull() ?: 0) < 1) out += "$lb: informe o número da issue que recebe as chamadas."
                 if (n.config["secret"].orEmpty().trim().length < 12) out += "$lb: o segredo precisa de pelo menos 12 caracteres."
+            }
+            if (n.type == "trigger_hub_webhook") {
+                val f = hubWebhookFields(n.config["webhook"].orEmpty().trim())
+                dev.fluwy.app.webhooks.WebhookFlowFilter.validate(n.config, f.map { it.first }, f.toMap()).forEach { out += "$lb: filtro — $it" }
             }
             if (n.type == "notify" && n.config["text"].orEmpty().isBlank() && n.config["detail"].orEmpty().isBlank())
                 out += "$lb: escreva o texto da notificação."

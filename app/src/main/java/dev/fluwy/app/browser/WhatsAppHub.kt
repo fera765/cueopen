@@ -121,7 +121,7 @@ object WhatsAppHub {
 
     /** Liga o escutador (idempotente). Roda enquanto o processo do app vive; o serviço em primeiro plano o mantém. */
     fun start(ctx: Context) {
-        if (!config(ctx).webhook) return
+        if (!config(ctx).webhook && !hubWants(ctx)) return
         runCatching { dev.fluwy.app.sandbox.SandboxService.start(ctx, "Webhook do WhatsApp ativo") }
         WaLocalServer.start(ctx)
         if (started) return
@@ -129,7 +129,7 @@ object WhatsAppHub {
         scope.launch {
             while (true) {
                 val c = config(ctx)
-                if (!c.webhook) { _status.value = "desligado"; delay(5_000); continue }
+                if (!c.webhook && !hubWants(ctx)) { _status.value = "desligado"; delay(5_000); continue }
                 runCatching { tick(ctx, c) }.onFailure { _status.value = "erro: " + (it.message ?: it.toString()).take(120) }
                 delay(3_000)
             }
@@ -182,12 +182,20 @@ object WhatsAppHub {
     /** Processa uma mensagem recebida (também usado pelo teste do webhook na tela). */
     fun dispatch(ctx: Context, c: Config, m0: JsonObject) {
         val fromMe = s(m0, "from_me") == "true"
-        if (fromMe && !c.includeFromMe) return
         val chat = s(m0, "chat"); val name = s(m0, "chat_name").ifBlank { s(m0, "sender_name") }
-        // Ruído do protocolo: status (stories), avisos de criptografia/grupo e mensagens ainda não decifradas.
-        if (chat == "status@broadcast" || chat.isBlank() || s(m0, "type") in NOISE) return
-        if (s(m0, "text").endsWith(BOT_MARK)) return  // resposta do próprio atendente
-        if (!allowed(c, chat, name)) return
+        val drop = when {
+            fromMe && !c.includeFromMe -> "enviada por você"
+            // Ruído do protocolo: status (stories), avisos de criptografia/grupo e mensagens ainda não decifradas.
+            chat == "status@broadcast" || chat.isBlank() || s(m0, "type") in NOISE -> null
+            s(m0, "text").endsWith(BOT_MARK) -> "resposta do próprio atendente"
+            !allowed(c, chat, name) -> "conversa bloqueada/fora da lista permitida (API Hub › WhatsApp)"
+            else -> ""
+        }
+        if (drop != "") {
+            if (drop != null) dev.fluwy.app.webhooks.WebhookAudit.log("whatsapp: mensagem ignorada chat=${chat.takeLast(18)} tipo=${s(m0, "type")}: $drop")
+            return
+        }
+        dev.fluwy.app.webhooks.WebhookAudit.log("whatsapp: mensagem recebida chat=${chat.takeLast(18)} tipo=${s(m0, "type")}")
         val m = JsonObject(m0 + mapOf("event" to JsonPrimitive("whatsapp.message"), "webhook" to JsonPrimitive("http://127.0.0.1:${WaLocalServer.port}/whatsapp/" + c.token),
             "received_at" to JsonPrimitive(java.time.Instant.now().toString())))
         _recent.value = (listOf(m) + _recent.value).take(30)
@@ -198,6 +206,8 @@ object WhatsAppHub {
     }
 
     /** Filtro do gatilho "Mensagem no WhatsApp": conversa, tipo (privada/grupo), palavra-chave. */
+    private fun hubWants(ctx: Context) = runCatching { dev.fluwy.app.webhooks.WebhookHub.wantsWhatsApp(ctx) }.getOrDefault(false)
+
     fun nodeMatches(cfg: Map<String, String>, m: JsonObject): Boolean {
         val chat = s(m, "chat"); val name = s(m, "chat_name"); val sender = s(m, "sender_name"); val text = s(m, "text")
         val isGroup = chat.endsWith("@g.us")

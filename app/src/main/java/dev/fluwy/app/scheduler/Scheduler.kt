@@ -148,6 +148,8 @@ class BootReceiver : android.content.BroadcastReceiver() {
         runCatching { Scheduler.syncAll(context) }
         // Fluxos: religa os alarmes dos gatilhos de horário (o sistema apaga alarmes ao reiniciar).
         runCatching { dev.fluwy.app.workflow.WorkflowStore.init(context.filesDir); dev.fluwy.app.workflow.WorkflowScheduler.syncAll(context) }
+        // Webhooks do API Hub: retoma o loop de poll, a fila e (se o usuário deixou ligado) o túnel.
+        runCatching { dev.fluwy.app.webhooks.WebhookHub.start(context) }
     }
 }
 

@@ -14,13 +14,13 @@ import dev.fluwy.app.prompts.Prompts
 internal object WebhookChatWake {
     fun deliver(ctx: Context, qq: WebhookQueue, triggerId: String, list: List<WebhookDelivery>, now: Long) {
         val t = qq.state().chatTriggers.firstOrNull { it.id == triggerId }
-        if (t == null || !t.enabled) { list.forEach(qq::done); return }
+        if (t == null || !t.enabled) { WebhookAudit.log("chat: gatilho $triggerId ausente/pausado; ${list.size} entrega(s) descartada(s)"); list.forEach(qq::done); return }
         when (val d = StormGuard.decide(t, now)) {
-            is StormGuard.Decision.Defer -> { qq.defer(list, d.atMs); return }
+            is StormGuard.Decision.Defer -> { WebhookAudit.log("chat: gatilho ${t.id} adiado ${(d.atMs - now) / 1000} s (agrupamento/teto por hora)"); qq.defer(list, d.atMs); return }
             StormGuard.Decision.FireNow -> Unit
         }
         val app = ctx.applicationContext as FluwyApp
-        if (app.store.session(t.sessionId) == null) { qq.removeChatTrigger(t.id); return }
+        if (app.store.session(t.sessionId) == null) { WebhookAudit.log("chat: sessão ${t.sessionId.take(8)} não existe mais; gatilho ${t.id} removido"); qq.removeChatTrigger(t.id); return }
         val events = list.mapNotNull { qq.event(it.slug, it.eventId) }.sortedBy { it.receivedAt }
         if (events.isEmpty()) { list.forEach(qq::done); return }
         val hook = qq.hook(t.slug)
@@ -32,7 +32,9 @@ internal object WebhookChatWake {
             "more" to (if (events.size > 10) "\n… e mais ${events.size - 10} evento(s)." else "")))
         // Grava a entrega ANTES de enviar: se o envio falhar, o erro volta para a fila (retry); se der certo, não repete.
         qq.upsertChatTrigger(StormGuard.record(t, now))
+        runCatching { dev.fluwy.app.sandbox.SandboxService.start(app, "Webhook acordou uma conversa") }
         app.agent.sendOrQueue(t.sessionId, msg)
+        WebhookAudit.log("chat: sessão ${t.sessionId.take(8)} acordada pelo gatilho ${t.id} com ${events.size} evento(s)")
         list.forEach(qq::done)
         android.util.Log.i("FluwyWebhook", "chat acordado gatilho=${t.id} slug=${t.slug} eventos=${events.size}")
         NotificationCenter.post("⚡ ${hook?.name ?: t.slug}", "${events.size} evento(s) acordaram a conversa", NotificationCenter.Priority.LOW,
