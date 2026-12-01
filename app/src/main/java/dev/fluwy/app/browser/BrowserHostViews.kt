@@ -288,6 +288,16 @@ internal fun BrowserHost.createView(ctx: Context, tab: BrowserTab): WebView {
             if (tab.id == activeTabId) _ui.value = _ui.value.copy(progress = newProgress)
         }
         override fun onReceivedTitle(view: WebView, title: String?) { sync(view) }
+        // Diálogos JS sem janela (palco off-screen) travavam a página: evaluateJavascript não respondia em 15 s
+        // e o beforeunload (Gmail) prendia a aba na origem antiga. Resolve na hora pela escolha segura (JsDialogPolicy).
+        override fun onJsAlert(view: WebView, url: String?, message: String?, result: android.webkit.JsResult): Boolean =
+            JsDialogPolicy.resolve(JsDialogPolicy.Kind.ALERT, result, message) { tab.diag.add(it) }
+        override fun onJsConfirm(view: WebView, url: String?, message: String?, result: android.webkit.JsResult): Boolean =
+            JsDialogPolicy.resolve(JsDialogPolicy.Kind.CONFIRM, result, message) { tab.diag.add(it) }
+        override fun onJsPrompt(view: WebView, url: String?, message: String?, defaultValue: String?, result: android.webkit.JsPromptResult): Boolean =
+            JsDialogPolicy.resolve(JsDialogPolicy.Kind.PROMPT, result, message) { tab.diag.add(it) }
+        override fun onJsBeforeUnload(view: WebView, url: String?, message: String?, result: android.webkit.JsResult): Boolean =
+            JsDialogPolicy.resolve(JsDialogPolicy.Kind.BEFORE_UNLOAD, result, message) { tab.diag.add(it) }
         // Recursos do aparelho pedidos pelo site: o usuário decide (e o Android concede, se preciso).
         override fun onPermissionRequest(request: android.webkit.PermissionRequest) = BrowserPermissions.onWebPermission(appCtx, request)
         override fun onGeolocationPermissionsShowPrompt(origin: String, callback: android.webkit.GeolocationPermissions.Callback) =

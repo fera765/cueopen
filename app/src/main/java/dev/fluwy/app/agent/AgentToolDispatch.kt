@@ -475,9 +475,9 @@ internal suspend fun AgentRunner.runTool(
         return ToolResult(toolOutput)
     }
     val out = SecretVault.redact(sessionId, out0)
-    val commandFailed = Regex("""\[exit ([1-9]\d*)\]""").containsMatchIn(out)
+    val shellCmd = if (call.name == "shell") runCatching { kotlinx.serialization.json.Json.parseToJsonElement(call.argsJson).jsonObject["command"]?.jsonPrimitive?.contentOrNull }.getOrNull().orEmpty() else ""
     // Classificador único (mesmo do guard, do advisor e do bloqueio por assinatura) sobre o resultado bruto.
-    val isError = ToolFailureClassifier.isError(call.name, out) || commandFailed
+    val isError = ToolFailureClassifier.isError(call.name, out, shellCmd)
     // Marcadores de falha específicos de ferramentas (não começam com ERRO:) também viram log.
     // Só na 1ª linha e fora de ferramentas que devolvem conteúdo de terceiros (busca, página, arquivo): ali a palavra é dado, não falha.
     val contentTool = call.name.startsWith("web_") || call.name in setOf("file_read", "notes_read", "memory_search", "knowledge_search")
@@ -491,14 +491,13 @@ internal suspend fun AgentRunner.runTool(
     logActivity(sessionId, call.name, step, isError || markerError, safeExecutionOutput)
     // Saídas esperadas de testes do terminal (grep sem achado, `test` falso, curl checando se um servidor já está de pé)
     // não são falhas do app: não entram no log de erros.
-    val benignProbe = call.name == "shell" && Regex("""\[exit (1|7|22)\]""").containsMatchIn(out) &&
-        out.length < 260 && !Regex("(?i)error|erro|traceback|fatal|exception|denied|not found").containsMatchIn(out)
+    val benignProbe = ToolFailureClassifier.benignShellProbe(call.name, out, shellCmd)
     if ((isError || markerError) && !benignProbe) {
         val safeLog = if (accessibilityTool) "Falha de ferramenta Android; conteúdo de tela omitido por privacidade."
             else if (call.name.startsWith("browser_") && isError && !out.contains("não vale mais"))  // índice velho já se recupera sozinho
                 // Falha de browser: grava o diagnóstico completo para a próxima correção ser certeira.
                 out.take(900) + "\n\n" + runCatching { browserFor(sessionId).diagnostics() }.getOrDefault("(diagnóstico indisponível)")
-            else if (call.name == "shell") ShellErrorSummary.summarize(runCatching { kotlinx.serialization.json.Json.parseToJsonElement(call.argsJson).jsonObject["command"]?.jsonPrimitive?.contentOrNull }.getOrNull().orEmpty(), out)
+            else if (call.name == "shell") ShellErrorSummary.summarize(shellCmd, out)
             else out.take(1000)
         runCatching { dev.fluwy.app.diag.ErrorLog.log(errorSource(call.name), safeLog, sessionId, call.name) }
     }

@@ -119,10 +119,11 @@ object WebApiRunner {
             // 1) URL pelo template (precisa de uma página qualquer para rodar JS).
             // Template fixo (ex.: WhatsApp): sem ida e volta ao WebView.
             val url = if (!a.urlTemplate.contains("\${")) a.urlTemplate.trim() else {
-                if (h.runJsQuiet("1").startsWith("ERROR")) h.navigate("about:blank")
-                h.runJsQuiet("(function(){$helpers;const args=$argsJs;return `${a.urlTemplate}`})()").trim()
+                val tpl = "(function(){$helpers;const args=$argsJs;return `${a.urlTemplate}`})()"
+                // Página anterior pesada/travada (Gmail) não respondia em 15 s: em falha, monta numa página em branco.
+                h.runJsQuiet(tpl).trim().takeIf { WebApiRetryPolicy.isHttpUrl(it) } ?: run { h.navigate("about:blank"); h.runJsQuiet(tpl).trim() }
             }
-            if (!Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(url))
+            if (!WebApiRetryPolicy.isHttpUrl(url))
                 return@withTimeoutOrNull err(a, full, "URL inválida a partir do template: ${url.take(200)}")
             // 2) Carrega com a espera completa do browser do app (redirecionamentos, SPA, conteúdo estável).
             // Mesma página já aberta (ex.: WhatsApp Web carregado): não recarrega — chamadas seguidas ficam instantâneas.
@@ -137,6 +138,11 @@ object WebApiRunner {
                 val nav = h.navigate(url)
                 if (nav.startsWith("ERROR")) return@withTimeoutOrNull err(a, full, nav.lineSequence().first().take(300), url)
                 if (vt && from != to) WebApiPool.stateFor(to)?.let { st -> if (h.runJsQuiet(WebApiPool.restoreJs(st)) == "1") h.navigate(url) }
+                // A aba precisa estar na origem pedida: sem isso o código rodava na página anterior (ex.: duck.ai no Gmail).
+                if (!WebApiPool.sameOrigin(h.currentUrl(), url)) {
+                    runCatching { h.runJsQuiet("window.onbeforeunload=null;1") }; h.navigate(url)
+                    if (!WebApiPool.sameOrigin(h.currentUrl(), url)) return@withTimeoutOrNull err(a, full, "a aba não saiu de ${WebApiPool.origin(h.currentUrl())} para $to; nada foi executado. Tente de novo em ~30 s.", h.currentUrl())
+                }
             } else if (vt) h.runJsQuiet(WebApiLitePolicy.RESUME_JS)
             // Bibliotecas (ex.: WA-JS): baixadas uma vez pelo app e injetadas só se ainda não estão na página.
             suspend fun injectAll(): String? {
@@ -187,7 +193,7 @@ object WebApiRunner {
                 while (n++ < 40 && h.runJsQuiet("!!document.querySelector($sel)") != "true") kotlinx.coroutines.delay(250)
             }
             // 4) Código da API — runJs aguarda a Promise e devolve o erro real.
-            stage = "rodar o código (algum await não terminou: confira api.wait/fetch/seletores)"
+            stage = WebApiRetryPolicy.RUN_STAGE
             val r = h.runJsQuiet("(async()=>{$helpers;const args=$argsJs;api.__tok='$fsTok';try{const r=await (async function(args,api){\n${a.code}\n})(args,api);" +
                 "return JSON.stringify({ok:true,url:location.href,data:r===undefined?null:r})}catch(e){return JSON.stringify({ok:false,url:location.href,error:String(e&&e.message||e)})}})()", promiseTimeoutMs = (timeoutMs - 10_000).coerceAtLeast(30_000))
             val o = runCatching { json.parseToJsonElement(r).jsonObject }.getOrNull()
@@ -195,7 +201,7 @@ object WebApiRunner {
             if (o["ok"]?.jsonPrimitive?.contentOrNull != "true") return@withTimeoutOrNull err(a, full, o["error"]?.jsonPrimitive?.contentOrNull ?: "erro no código", o["url"]?.jsonPrimitive?.contentOrNull)
             envelope(a, full, o["url"]?.jsonPrimitive?.contentOrNull.orEmpty(), o["data"], System.currentTimeMillis() - started, dismissed)
         }
-        val res = out ?: err(a, full, "tempo esgotado (${timeoutMs / 1000}s) na etapa: $stage")
+        val res = out ?: err(a, full, "tempo esgotado (${timeoutMs / 1000}s) na etapa: " + WebApiRetryPolicy.stageLabel(stage, timedOut = true))
         val ok = res.contains("\"ok\":true")
         val count = runCatching { (Json.parseToJsonElement(res).jsonObject["results"] as? kotlinx.serialization.json.JsonArray)?.size?.toString() }.getOrNull()
             ?: Regex("\"count\":(\\d+)").find(res)?.groupValues?.get(1) ?: "sem campo results"
@@ -204,7 +210,7 @@ object WebApiRunner {
             Regex("\"url\":\"([^\"]*)").find(res)?.groupValues?.get(1) ?: "-",
             (if (ok) "args=$argsJs resultados=${count ?: "?"}" else "args=$argsJs etapa=$stage erro=" + (Regex("\"error\":\"([^\"]*)").find(res)?.groupValues?.get(1) ?: "")) +
                 (if (dismissed.isNotEmpty()) " intersticiais=" + dismissed.joinToString(" · ") else ""), empty)
-        if (!ok) runCatching { dev.fluwy.app.diag.ErrorLog.log("webapi", "${a.slug} falhou na etapa \"$stage\": " + res.take(600), null, a.slug) }
+        if (!ok) runCatching { dev.fluwy.app.diag.ErrorLog.log("webapi", "${a.slug} falhou na etapa \"${WebApiRetryPolicy.stageLabel(stage, out == null || res.contains("timeout"))}\": " + res.take(600), null, a.slug) }
         return res
     }
 

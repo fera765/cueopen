@@ -203,3 +203,10 @@ UI: cada webhook aparece DENTRO do grupo da sua API (`WebhookGrouping`: whatsapp
 - Poll contínuo depende do serviço em primeiro plano; fabricantes com gerência agressiva de bateria podem matar o processo (o watchdog do WorkManager religa em até ~15 min). Sem "historyId" do Gmail (o conector não expõe): incremental por `after:` só com campo de busca.
 - Túnel exige o Linux do app instalado e rede para baixar o binário; Cloudflare exige domínio na conta do usuário. O binário não vai no APK: é baixado sob demanda.
 - O servidor HTTP é minimalista (parsing manual, thread por conexão).
+
+### Robustez (diag 01/12)
+- A aba precisa estar no site pedido antes de rodar o código (`WebApiPool.sameOrigin`); senão a chamada falha sem executar nada.
+- Template de URL que não responde na página anterior é montado numa página em branco.
+- 429/rate limit vira `RATE_LIMIT`: sem repetição automática e com `retry_after_s: 120`.
+- A dica "algum await não terminou" só aparece quando a etapa realmente esgotou o tempo.
+- Webhooks de poll sem gatilho/fluxo ficam "em espera" e não ocupam a aba das Web APIs; a linha de base é refeita quando surgir um consumidor.

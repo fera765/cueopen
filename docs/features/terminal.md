@@ -90,3 +90,5 @@ Retornam imediatamente "Iniciado em segundo plano. Log: …/bg_ID.log" com as pr
 - Um comando por vez por sessão (`agentLock`).
 - PTY não sobrevive à morte do processo Android; apenas cwd/transcript são recuperados.
 - Detecção de servidor e de pergunta é por regex.
+
+- `exit 1` cujo último comando da cadeia é `grep`/`test`/`[`/`diff`/`cmp`/`head`/`wc`, sem erro nas últimas linhas, não conta como falha (`ToolFailureClassifier.lastIsProbe`). Com exit conhecido, a captura espera até 10 s antes de reiniciar o terminal.

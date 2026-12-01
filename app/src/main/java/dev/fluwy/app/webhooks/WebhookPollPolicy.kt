@@ -52,6 +52,9 @@ object WebhookPollPolicy {
     }
 
     /** Pausa por bateria só se o usuário configurou (pauseOnPowerSave) e o aparelho está em economia. */
+    const val IDLE_STATUS = "em espera (nenhum gatilho usa)"
+    fun idle(hasConsumers: Boolean) = !hasConsumers
+
     fun pausedByBattery(h: HubWebhook, powerSave: Boolean) = h.pauseOnPowerSave && powerSave
 
     /** Atrasado o bastante para o watchdog (WorkManager) agir: 2 intervalos + 2 min sem verificar. */
