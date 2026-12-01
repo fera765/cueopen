@@ -242,9 +242,13 @@ internal suspend fun AgentRunner.workspaceTools(inv: ToolInvocation): String? = 
                     "RECUSADO: este arquivo é um snapshot ANTIGO do browser (capturado há $staleMin min) e a página pode ter mudado. " +
                         "Para o estado atual, use browser_read (ou browser_navigate, se precisar reabrir). " +
                         "Só releia este snapshot se o usuário ou o coordenador pediu exatamente esse conteúdo antigo — nesse caso repita com stale_ok=true."
-                else readCache(sessionId, target, i("offset") ?: 1, i("limit") ?: 250) ?: (if (staleMin != null && staleMin >= STALE_SNAPSHOT_MINUTES) "[Snapshot antigo do browser, capturado há $staleMin min — pode não refletir a página atual]\n" else "") +
-                    readFileChunk(target, path, i("offset") ?: 1, i("limit") ?: 250) +
-                    (if (reread == FileRereadGuard.Verdict.WARN) "\n\n" + dev.fluwy.app.prompts.Prompts.render("guard.file_reread_warn", mapOf("path" to path)) else "")
+                else readCache(sessionId, target, i("offset") ?: 1, i("limit") ?: 250) ?: run {
+                    val chunk = readFileChunk(target, path, i("offset") ?: 1, i("limit") ?: 250)
+                    // Mesmo conteúdo já lido nesta tarefa (ainda que regravado): devolve só "inalterado desde a leitura #N".
+                    (if (target.isFile && !ContextArchive.isArchivePath(path)) readHash.check(sessionId, taskKey(sessionId) + ":" + (store.session(sessionId)?.compactions ?: 0) + ":" + ctxMgr.clearEpochOf(sessionId), path, i("offset") ?: 1, i("limit") ?: 250, chunk) else null)
+                        ?: ((if (staleMin != null && staleMin >= STALE_SNAPSHOT_MINUTES) "[Snapshot antigo do browser, capturado há $staleMin min — pode não refletir a página atual]\n" else "") + chunk +
+                            (if (reread == FileRereadGuard.Verdict.WARN) "\n\n" + dev.fluwy.app.prompts.Prompts.render("guard.file_reread_warn", mapOf("path" to path)) else ""))
+                }
             }
         }
         "file_search" -> {

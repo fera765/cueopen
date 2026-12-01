@@ -156,3 +156,9 @@ Mensagens "do usuário" montadas pelo app (seleção de card, acordar por webhoo
 - Linhas internas (`[Execução agendada…]`, `[ORDEM DO USUÁRIO…]`, `[Nova mensagem do usuário recebida…]`…), blocos `<system-reminder>` e blocos não confiáveis (`<tag_com_sublinhado>…</…>`) são removidos; mensagem só interna fica oculta.
 - O passo "Contexto compactado" mostra uma nota amigável, não o resumo cru.
 Aplicado em: chat (`ChatSteps`), prévia/histórico (`SessionDrawer.previewOf`, `PagesScreen`), exportação (`sessionMarkdown`) e notificações (`NotificationCenter.post`). Testes: `ChatVisibilityTest`.
+
+## Economia de tokens (auditoria)
+Já existiam: `readCache` (mesmo trecho com mesma data/tamanho), cobertura de linhas lidas, `FileRereadGuard`, `ArchiveReadGuard` (.fluwy/out), `ToolOutputShaper`/`ContextPruner` (resumo/poda de saídas grandes), `ToolContextPlanner` (só grupos de ferramentas relevantes por turno; demais via `tools_load`), `ExactToolCallMemo`. Novo:
+- **Cache por hash** (`ReadHashCache`): o mesmo conteúdo relido na mesma tarefa (mesmo regravado igual) devolve só `economy.read_unchanged` ("Inalterado desde a leitura #N"). A chave inclui tarefa, nº de compactações e limpezas de contexto (após compactar, lê de novo).
+- **Prefixo estável** (`PromptCacheLayout.stabilize`, aplicado em `AgentLoop`): seções voláteis (Knowledge, Conversas anteriores, Memória recuperada, Lições do feedback, Resumo, Anotações) vão para o fim em ordem fixa; skills escolhidas por relevância passam a sair em ordem alfabética.
+- Medição (`TokenEconomySimTest`, contagem simulada a 3,2 chars/token): 10 turnos de prompt de sistema → tokens não cacheados caem mais de 3×; 4 leituras do mesmo trecho → mais de 3× menos tokens.

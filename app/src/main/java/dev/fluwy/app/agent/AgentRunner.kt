@@ -966,6 +966,7 @@ class AgentRunner(
 
     internal val archiveReads = ArchiveReadGuard()
     internal val rereadGuard = FileRereadGuard()
+    internal val readHash = ReadHashCache()
 
     /** Mesma leitura (arquivo, offset, limite) sem o arquivo ter mudado e sem compactação no meio: devolve um aviso curto em vez do trecho de novo. */
     internal val fileReadSeen = java.util.concurrent.ConcurrentHashMap<String, String>()
