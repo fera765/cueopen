@@ -29,10 +29,10 @@ object CardMapping {
     }
 
     /** Valida o mapeamento antes de rodar: campos desconhecidos e `title` obrigatório. */
-    fun problems(mapping: Map<String, String>, sample: JsonObject?): List<String> {
+    fun problems(mapping: Map<String, String>, sample: JsonObject?, firstRow: JsonObject? = null, checkTitle: Boolean = true): List<String> {
         val out = mutableListOf<String>()
         mapping.keys.filter { it !in FIELDS }.forEach { out += "campo desconhecido '$it' (use: ${FIELDS.joinToString()})" }
-        if (mapping["title"].isNullOrBlank() && sample?.get("title") == null) out += "falta mapear 'title'"
+        if (checkTitle && mapping["title"].isNullOrBlank() && sample?.get("title") == null && firstRow?.get("title") == null) out += "falta mapear 'title'"
         val ctx = WfExprCtx(item = WfItem(sample ?: JsonObject(emptyMap())), input = emptyList())
         mapping.forEach { (f, tpl) ->
             val t = if (tpl.trimStart().startsWith("$") && !tpl.contains("{{")) "{{ $tpl }}" else tpl

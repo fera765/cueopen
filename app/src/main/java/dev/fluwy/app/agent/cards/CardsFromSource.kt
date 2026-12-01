@@ -26,9 +26,11 @@ object CardsFromSource {
         }
         val mapping = mappingOf(args["mapping"])
         val sample = sampleOf(args["items"])
-        val problems = CardMapping.problems(mapping, sample)
-        if (problems.isNotEmpty()) error("mapeamento inválido: " + problems.take(4).joinToString("; "))
+        val syntax = CardMapping.problems(mapping, sample, checkTitle = false)
+        if (syntax.isNotEmpty()) error("mapeamento inválido: " + syntax.take(4).joinToString("; "))
         val rows = CardSourceLoader.loadFile(workspace, path, itemsPath).getOrThrow()
+        val title = CardMapping.problems(mapping, sample, rows.firstOrNull())
+        if (title.isNotEmpty()) error("mapeamento inválido: " + title.take(4).joinToString("; ") + " (campos da fonte: " + rows.first().keys.take(12).joinToString() + ")")
         val out = CardMapping.run(rows, mapping, sample)
         if (out.items.isEmpty()) error("nenhum card válido gerado (${out.summary()}). Confira o mapeamento com uma linha da fonte.")
         val base = ResultCardsParser.parse(kind, title, JsonArray(listOf(JsonObject(mapOf("title" to JsonPrimitive("x")))))).getOrThrow()
