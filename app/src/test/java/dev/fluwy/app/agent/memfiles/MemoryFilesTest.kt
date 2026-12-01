@@ -14,7 +14,7 @@ class MemoryFilesTest {
     @Test fun comandosDaMemoryTool() {
         val m = mf()
         assertTrue(MemoryFilesTool.run(m, "create", "/memories/preferencias.md", fileText = "# Preferências\n- Respostas curtas").startsWith("Arquivo"))
-        assertTrue(m.view("/memories").contains("/memories/preferencias.md — Preferências"))
+        m.view("/memories").let { assertTrue(it, it.contains("/memories/preferencias.md (") && it.contains("— Preferências")) }
         assertTrue(MemoryFilesTool.run(m, "str_replace", "/memories/preferencias.md", oldStr = "curtas", newStr = "curtas e em pt-BR").startsWith("Trecho"))
         assertTrue(MemoryFilesTool.run(m, "insert", "/memories/preferencias.md", insertLine = 1, insertText = "- Usa Android").startsWith("Inserido"))
         assertEquals("   2\t- Usa Android", m.view("/memories/preferencias.md", 2, 2))
