@@ -17,5 +17,12 @@ Arquivos existentes (caminho — 1ª linha). Antes de tarefas sobre estes tópic
         p("feedback.section", "Memória", "Prompt de sistema · lições do feedback 👍/👎",
             """## Lições do feedback (tipo de tarefa: {{type}}; sinais do usuário, use para ajustar a resposta)
 {{lessons}}"""),
+        p("schedule.tool_add", "Agendamento", "Ferramenta cron_add · descrição",
+            """Agenda uma tarefa para rodar sozinha (numa conversa nova e isolada) e enviar o resultado como notificação, guardado no histórico da tarefa. Use para pedidos como "todo dia às 8h me mande as notícias de X". Passe title, prompt (instrução autossuficiente) e when em linguagem natural (uma vez, diária, semanal, mensal, dias úteis ou cron). Fluxo obrigatório: chame SEM confirmed → o app devolve o entendimento (regra e próximas execuções); mostre ao usuário e peça confirmação (ask_question com Confirmar/Ajustar); só então chame de novo com confirmed=true. Para repetir por intervalo dentro desta mesma conversa, use set_schedule."""),
+        p("schedule.confirm_needed", "Agendamento", "Agendamento · confirmar antes de criar",
+            """[Ainda NÃO agendado] Entendi assim: {{summary}}
+Mostre este entendimento ao usuário em uma frase e pergunte se confirma (ask_question: Confirmar / Ajustar). Só depois da confirmação chame a ferramenta de novo com os mesmos dados e confirmed=true."""),
+        p("schedule.created", "Agendamento", "Agendamento · criado",
+            """Tarefa agendada (id {{id}}): {{summary}}. Cada execução roda numa conversa nova, envia o resultado como notificação e fica no histórico da tarefa (Agenda › Agendadas). Pausar/editar: cron_update; remover: cron_remove. O Android pode atrasar alguns minutos por economia de bateria."""),
     )
 }

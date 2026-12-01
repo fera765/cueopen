@@ -568,6 +568,8 @@ data class ScheduledRun(
     val error: String = "",
     val sessionId: String? = null,
     val manual: Boolean = false,
+    /** Resultado da execução (resposta final, sem partes internas) — o feed da tarefa. */
+    val summary: String = "",
 )
 
 @Serializable

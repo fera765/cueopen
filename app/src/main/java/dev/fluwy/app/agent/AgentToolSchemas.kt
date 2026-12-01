@@ -497,14 +497,21 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
         add(tool("trigger_list", "Lista os gatilhos desta conversa (estado, última verificação, eventos).", buildJsonObject {}))
         add(tool("trigger_delete", "Remove um gatilho pelo id (veja os ids com trigger_list). A remoção é imediata e o gatilho para de disparar.", buildJsonObject { put("id", str("Id do gatilho")) }, listOf("id")))
     }
-    if (allowMultiAgent) add(tool("cron_add",
-        "Agenda uma tarefa para rodar sozinha num horário exato, em uma conversa nova e isolada (não mexe nesta). Use quando o usuário pedir algo com hora marcada: \"todo dia às 8h\", \"amanhã às 15:30\", \"toda segunda\". Para repetir por intervalo dentro desta mesma conversa, use set_schedule.",
+    if (allowMultiAgent) add(tool("cron_add", dev.fluwy.app.prompts.Prompts.render("schedule.tool_add"),
         buildJsonObject {
             put("title", str("Nome curto da tarefa"))
             put("prompt", str("Instrução completa e autossuficiente que será executada a cada disparo (a conversa nova não vê este chat)"))
-            put("at", str("Primeiro disparo, no horário local do aparelho: \"HH:mm\" (próxima ocorrência) ou \"yyyy-MM-dd HH:mm\""))
-            put("repeat", str("once | half_hour | hourly | daily | weekly (padrão: daily)"))
-        }, listOf("title", "prompt", "at")))
+            put("when", str("Quando, em linguagem natural: \"todo dia às 8h\", \"toda segunda às 9h30\", \"dias úteis às 7h\", \"todo mês dia 5 às 10h\", \"amanhã às 15h\", \"dia 10/12 às 9h\", \"a cada hora\" ou \"cron: 0 8 * * 1\""))
+            put("cron", str("Opcional: expressão cron de 5 campos (minuto hora dia mês dia-da-semana)"))
+            put("at", str("Legado: \"HH:mm\" ou \"yyyy-MM-dd HH:mm\" (prefira when)"))
+            put("repeat", str("Legado com at: once | half_hour | hourly | daily | weekly"))
+            put("confirmed", bool("true só depois de mostrar o entendimento ao usuário e ele confirmar"))
+        }, listOf("title", "prompt")))
+    if (allowMultiAgent) add(tool("cron_update", "Pausa (enabled=false), retoma (enabled=true) ou edita (title/prompt/when) uma tarefa agendada pelo id de cron_list. Edição de regra ou texto mostra a prévia e só salva com confirmed=true.",
+        buildJsonObject {
+            put("id", str("Id da tarefa")); put("enabled", bool("false = pausar; true = retomar")); put("title", str("Novo título")); put("prompt", str("Nova instrução"))
+            put("when", str("Nova regra em linguagem natural")); put("confirmed", bool("true depois de o usuário confirmar a edição"))
+        }, listOf("id")))
     if (allowMultiAgent) add(tool("cron_list", "Lista as tarefas agendadas por horário (id, título, repetição, próximo/último disparo, ligada ou não).", buildJsonObject {}))
     if (allowMultiAgent) add(tool("cron_remove", "Remove uma tarefa agendada, pelo id devolvido por cron_list ou cron_add.", buildJsonObject { put("id", str("Id da tarefa agendada")) }, listOf("id")))
     if (allowMultiAgent) add(tool("set_schedule", "Faz este agente trabalhar de forma autônoma e recorrente: o Android o acorda no intervalo definido, mesmo com o app fechado. Chame quando o usuário pedir para monitorar, acompanhar ou repetir algo ao longo do tempo. minutes é o intervalo entre os ciclos (ex.: 20; 1440 = uma vez por dia); minutes=0 desliga a autonomia.", buildJsonObject {

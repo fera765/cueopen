@@ -29,7 +29,7 @@ object ToolContextPlanner {
         "agents" to setOf("multi_agents"),
         "build" to setOf("build_team"),
         "workflow" to setOf("workflow_manage"),
-        "schedule" to setOf("sleep", "set_schedule", "cron_add", "cron_list", "cron_remove", "trigger_create", "trigger_list", "trigger_delete", "chat_webhook_trigger", "webhook_list"),
+        "schedule" to setOf("sleep", "set_schedule", "cron_add", "cron_update", "cron_list", "cron_remove", "trigger_create", "trigger_list", "trigger_delete", "chat_webhook_trigger", "webhook_list"),
         "webhooks" to setOf("webhook_list", "webhook_save", "webhook_test", "webhook_delete", "chat_webhook_trigger"),
         "channels" to setOf("send_file"),
         "cofre" to setOf("cofre_listar", "pix_qr"),

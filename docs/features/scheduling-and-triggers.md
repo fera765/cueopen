@@ -53,6 +53,13 @@ flowchart TD
 - Agente cria via `cron_add` (`once`, `half_hour`, `hourly`, `daily`, `weekly`); `cron_list` mostra regra, próximo disparo, último resultado e estado.
 - Migração: agendas antigas (WorkManager periódico `sched_<id>`) são canceladas e passam ao alarme no primeiro `syncAll`; campos novos têm padrão, então dados existentes continuam válidos.
 
+## Tarefas agendadas pelo chat (estilo Grok)
+- "todo dia às 8h me mande as notícias de X": o agente chama `cron_add` com `title`, `prompt` e `when` em linguagem natural. `scheduler/NaturalSchedule.kt` entende uma vez ("amanhã às 15h", "dia 10/12 às 9h", "às 9h"), diária, semanal ("toda segunda às 9h30", várias: "segundas, quartas e sextas"), dias úteis, fins de semana, mensal ("todo mês dia 5 às 10h") e `cron: …`; semanais/mensais viram cron.
+- **Confirmação obrigatória** (`ScheduleDraft` em `agent/AgentScheduleTools.kt`): sem `confirmed=true` nada é salvo; o app devolve `schedule.confirm_needed` com a regra e as 3 próximas execuções para o agente mostrar e perguntar (Confirmar/Ajustar). Com `confirmed=true` salva e agenda (`schedule.created`).
+- `cron_update`: pausa/retoma (`enabled`) ou edita título/instrução/regra (com prévia e confirmação). `cron_list` mostra próxima execução e o último resultado; `cron_remove` exclui.
+- **Resultados**: cada execução guarda `ScheduledRun.summary` (resposta final sem partes internas, `ScheduleFeed`) e envia notificação "⏰ título" com o resultado (sem novidades = silenciosa; falha = alta). A lista mostra a próxima execução e o último resultado; o editor mostra o feed "Resultados e histórico".
+- Testes: `NaturalScheduleTest`.
+
 ## Gatilhos (TriggerEngine)
 
 ```mermaid
@@ -114,7 +121,7 @@ Ao chegar um evento que casa: a entrega `chat:<id>` entra na outbox; `StormGuard
 - WorkManager impõe mínimo de 15 min para trabalhos periódicos (gatilhos forçam `coerceAtLeast(15)`); `HALF_HOUR` funciona, intervalos menores não.
 - Gatilho de site dispara com qualquer mudança (anúncios, horários na página).
 - Sem a permissão de alarme exato, o Android pode atrasar disparos alguns minutos; alarmes são religados no boot e a cada 15 min.
-- O agente (`cron_add`) ainda não define cron, fuso ou janela; isso é feito no editor.
+- O agente não define fuso nem janela sem execução; isso é feito no editor.
 
 ## Modal "Novo gatilho" (Agenda › Gatilhos)
 Etapas: 1) nome; 2) origem — seletor segmentado (Webhook do Hub · Web API · Conector · Página web) e lista vertical

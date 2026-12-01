@@ -65,6 +65,7 @@ fun ScheduledScreen(nav: NavController) {
                             last?.let { r ->
                                 Text("Última: ${ScheduleText.at(r.startedAt, zone)} · ${ScheduleText.status(r.status)}",
                                     fontSize = 12.sp, color = if (r.status == RunStatus.FAILED) c.err else c.ink3)
+                                if (r.summary.isNotBlank()) Text(r.summary, fontSize = 12.sp, color = c.ink2, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                         }
                         Switch(t.enabled, { on -> Scheduler.setEnabled(ctx, t.id, on) },
@@ -191,13 +192,14 @@ fun ScheduledEditScreen(nav: NavController, id: String) {
             }
 
             if (existing != null && existing.runs.isNotEmpty()) {
-                SectionLabel("Histórico")
+                SectionLabel("Resultados e histórico")
                 existing.runs.forEach { r ->
                     FluwyCard(onClick = r.sessionId?.let { sid -> { nav.navigate("chat/$sid") } }) {
                         Text("${ScheduleText.at(r.startedAt, zone)} · ${ScheduleText.status(r.status)}" +
                             (if (r.durationMs > 0) " · ${ScheduleText.duration(r.durationMs)}" else "") + (if (r.manual) " · manual" else ""),
                             fontSize = 13.sp, fontWeight = FontWeight.Medium, color = if (r.status == RunStatus.FAILED) c.err else c.ink)
                         if (r.error.isNotBlank()) Text(r.error, fontSize = 12.sp, color = c.ink3, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        if (r.summary.isNotBlank()) Text(r.summary, fontSize = 13.sp, color = c.ink2, maxLines = 8, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
