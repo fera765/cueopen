@@ -1,0 +1,116 @@
+package dev.fluwy.app.agent.cards
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import java.io.File
+
+/**
+ * Lê as linhas de uma fonte de cards (arquivo do workspace: JSON, JSONL ou CSV; ou texto já em memória, como a
+ * saída de uma Web API/ferramenta). Puro e testável: [workspace] limita o caminho (sem escapar com `..`).
+ */
+object CardSourceLoader {
+    const val MAX_BYTES = 8L * 1024 * 1024
+    const val MAX_ROWS = 1000
+
+    /** Resolve [path] dentro do workspace; null se sair dele. */
+    fun resolve(workspace: File, path: String): File? {
+        val p = path.trim().removePrefix("./")
+        if (p.isBlank()) return null
+        val f = (if (File(p).isAbsolute) File(p) else File(workspace, p)).canonicalFile
+        val root = workspace.canonicalFile
+        return f.takeIf { it.path == root.path || it.path.startsWith(root.path + File.separator) }
+    }
+
+    fun loadFile(workspace: File, path: String, itemsPath: String = ""): Result<List<JsonObject>> = runCatching {
+        val f = resolve(workspace, path) ?: error("fonte fora do workspace: $path")
+        if (!f.isFile) error("arquivo não encontrado: $path")
+        if (f.length() > MAX_BYTES) error("arquivo grande demais (${f.length() / 1024} KB; máx. ${MAX_BYTES / 1024 / 1024} MB)")
+        parseText(f.readText(), itemsPath, csvHint = f.name.endsWith(".csv", true) || f.name.endsWith(".tsv", true)).getOrThrow()
+    }
+
+    /** Texto (JSON array/objeto, JSONL ou CSV) → linhas. [itemsPath] = caminho até a lista (ex.: `data.results`). */
+    fun parseText(text: String, itemsPath: String = "", csvHint: Boolean = false): Result<List<JsonObject>> = runCatching {
+        val t = text.trim().removePrefix("﻿")
+        if (t.isEmpty()) error("fonte vazia")
+        val rows: List<JsonElement> = when {
+            !csvHint && (t.startsWith("[") || t.startsWith("{")) -> {
+                val el = runCatching { Json.parseToJsonElement(t) }.getOrNull()
+                if (el == null && t.startsWith("{")) jsonLines(t) else {
+                    val at = el?.let { walk(it, itemsPath) } ?: error("JSON inválido")
+                    when (at) {
+                        is JsonArray -> at.toList()
+                        is JsonObject -> firstArray(at)?.toList() ?: listOf(at)
+                        else -> error("o caminho '$itemsPath' não aponta para uma lista")
+                    }
+                }
+            }
+            else -> CsvRows.parse(t)
+        }
+        val objs = rows.mapNotNull { it as? JsonObject }
+        if (objs.isEmpty()) error("nenhuma linha de objeto na fonte")
+        objs.take(MAX_ROWS)
+    }
+
+    private fun jsonLines(t: String): List<JsonElement> = t.lines().filter { it.isNotBlank() }.map {
+        runCatching { Json.parseToJsonElement(it) }.getOrElse { error("JSONL inválido: ${it.take(60)}") }
+    }
+
+    private fun walk(el: JsonElement, path: String): JsonElement? {
+        var cur: JsonElement? = el
+        path.split('.').filter { it.isNotBlank() }.forEach { k ->
+            cur = when (val c = cur) {
+                is JsonObject -> c[k]
+                is JsonArray -> k.toIntOrNull()?.let { c.getOrNull(it) }
+                else -> null
+            }
+        }
+        return cur
+    }
+
+    /** Objeto sem caminho explícito: usa a primeira lista de objetos (ex.: `{results: [...]}`). */
+    private fun firstArray(o: JsonObject): JsonArray? =
+        o.values.firstOrNull { it is JsonArray && it.isNotEmpty() && it.first() is JsonObject } as? JsonArray
+
+    internal fun prim(s: String) = JsonPrimitive(s)
+}
+
+/** CSV mínimo (aspas, vírgula/ponto e vírgula/tab detectados pelo cabeçalho). */
+object CsvRows {
+    fun parse(text: String): List<JsonObject> {
+        val lines = records(text)
+        if (lines.size < 2) error("CSV precisa de cabeçalho e ao menos uma linha")
+        val header = lines.first().map { it.trim() }
+        return lines.drop(1).filter { r -> r.any { it.isNotBlank() } }.map { r ->
+            JsonObject(header.mapIndexed { i, h -> h to JsonPrimitive(r.getOrElse(i) { "" }) }.toMap())
+        }
+    }
+
+    private fun records(text: String): List<List<String>> {
+        val first = text.lineSequence().first()
+        val sep = listOf('\t', ';', ',').maxBy { c -> first.count { it == c } }
+        val out = mutableListOf<List<String>>()
+        var row = mutableListOf<String>()
+        val cell = StringBuilder()
+        var quoted = false
+        var i = 0
+        while (i < text.length) {
+            val ch = text[i]
+            when {
+                quoted && ch == '"' && text.getOrNull(i + 1) == '"' -> { cell.append('"'); i++ }
+                ch == '"' -> quoted = !quoted
+                !quoted && ch == sep -> { row += cell.toString(); cell.clear() }
+                !quoted && (ch == '\n' || ch == '\r') -> {
+                    if (ch == '\r' && text.getOrNull(i + 1) == '\n') i++
+                    row += cell.toString(); cell.clear(); out += row; row = mutableListOf()
+                }
+                else -> cell.append(ch)
+            }
+            i++
+        }
+        if (cell.isNotEmpty() || row.isNotEmpty()) { row += cell.toString(); out += row }
+        return out
+    }
+}

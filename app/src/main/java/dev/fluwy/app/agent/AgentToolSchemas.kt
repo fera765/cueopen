@@ -694,7 +694,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
             put("title", str("Título curto")); put("text", str("Mensagem objetiva (o que houve e o que fazer)"))
             put("priority", buildJsonObject { put("type", "string"); put("enum", buildJsonArray { listOf("silent", "low", "normal", "high", "critical").forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }) })
         }, listOf("title", "text", "priority")))
-    add(tool("show_cards", "Mostra resultados como cards visuais no chat (produtos, notícias, sites, resultados de busca, serviços). Use depois de coletar os dados de verdade (browser, web, conector): cada campo precisa ter vindo da fonte — nunca invente preço, nota, imagem ou link. SEMPRE mande 'image' (URL da foto do item como aparece na página/resultado; no browser use browser_js para ler o src das imagens se precisar) e 'url' do item — sem image, o app tenta buscar a foto pela url. 'badge' (ex.: Menor preço, Melhor avaliação) só quando comprovado entre os itens mostrados. Em produtos, o usuário pode tocar num card para escolher; a escolha chega como mensagem [Seleção].",
+    add(tool("show_cards", "Mostra resultados como cards visuais no chat (produtos, notícias, sites, resultados de busca, serviços). Use depois de coletar os dados de verdade (browser, web, conector): cada campo precisa ter vindo da fonte — nunca invente preço, nota, imagem ou link. SEMPRE mande 'image' (URL da foto do item como aparece na página/resultado; no browser use browser_js para ler o src das imagens se precisar) e 'url' do item — sem image, o app tenta buscar a foto pela url. 'badge' (ex.: Menor preço, Melhor avaliação) só quando comprovado entre os itens mostrados. Em produtos, o usuário pode tocar num card para escolher; a escolha chega como mensagem [Seleção]. MUITOS itens (mais de 12): NÃO mande todos — salve os dados num arquivo do workspace (JSON/JSONL/CSV, ou use a saída arquivada em .fluwy/out) e mande 'source' (caminho), 'items_path' (se a lista estiver dentro do JSON), 'mapping' (campo do card → template {{ ${'$'}json.campo }}) e 'items' com 1 item de exemplo; o app gera todos os cards e devolve erros curtos.",
         buildJsonObject {
             put("kind", buildJsonObject { put("type", "string"); put("enum", buildJsonArray { listOf("product", "news", "website", "search", "service").forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }); put("description", "Tipo dos cards") })
             put("title", str("Título curto acima dos cards (opcional)"))
@@ -710,6 +710,9 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
                     put("required", buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive("title")) })
                 })
             })
+            put("source", str("Opcional, para muitos itens: caminho de arquivo do workspace com os dados (JSON, JSONL ou CSV)"))
+            put("items_path", str("Opcional: caminho até a lista dentro do JSON (ex.: data.results)"))
+            put("mapping", buildJsonObject { put("type", "object"); put("description", "Com source: campo do card → template, ex.: {\"title\":\"{{ ${'$'}json.name }}\",\"price\":\"R$ {{ ${'$'}json.price.toFixed(2) }}\",\"url\":\"{{ ${'$'}json.link }}\"}") })
         }, listOf("kind", "items")))
     // Cofre: o agente vê só apelidos e gera QR Pix que o APP desenha no chat — chave, código e cartões nunca chegam à IA.
     add(tool("cofre_listar", "Lista o Cofre do usuário: chaves Pix (id e apelido) e cartões (só apelido e bandeira). Nenhum dado sensível é mostrado a você.", buildJsonObject {}))

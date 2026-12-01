@@ -134,12 +134,15 @@ internal suspend fun AgentRunner.extraOutputTool(sessionId: String, name: String
             if (p == dev.fluwy.app.notify.NotificationCenter.Priority.SILENT) "Registrado no histórico de avisos (sem interromper o usuário)." else "Aviso enviado (${p.name.lowercase()})."
         }
         "show_cards" -> {
-            val parsed = ResultCardsParser.parse(s("kind"), s("title"), a["items"])
+            // Muitos itens: o modelo manda 1 exemplo + fonte + mapeamento; o app gera todos os cards localmente.
+            val fromSource = a["source"] != null && a["source"] !is kotlinx.serialization.json.JsonNull
+            val built = if (fromSource) dev.fluwy.app.agent.cards.CardsFromSource.build(s("kind"), s("title"), a, sandbox.workspaceFor(sessionId)) else null
+            val parsed = built?.map { it.cards } ?: ResultCardsParser.parse(s("kind"), s("title"), a["items"])
             if (parsed.isFailure) "ERRO: ${parsed.exceptionOrNull()?.message}" else {
-                // Card sem foto: o app busca a imagem principal da página do item (og:image) antes de mostrar.
-                val item = CardImages.fill(parsed.getOrThrow()) { url -> dev.fluwy.app.web.WebTools.pageImage(url) }
+                // Card sem foto: o app busca a imagem principal da página do item (og:image) antes de mostrar (só nos poucos inline).
+                val item = if (fromSource) parsed.getOrThrow() else CardImages.fill(parsed.getOrThrow()) { url -> dev.fluwy.app.web.WebTools.pageImage(url) }
                 store.addItem(sessionId, item)
-                "Mostrei ${item.items.size} card(s) no chat" + (item.items.count { it.image.isBlank() }.takeIf { it > 0 }?.let { " ($it sem imagem: na próxima, mande 'image' com a URL da foto que aparece no resultado)" } ?: "") + ". Não repita a lista em texto: escreva no máximo 2 frases (sua recomendação e o próximo passo)." +
+                (built?.getOrNull()?.report?.let { "Fonte: $it. " } ?: "") + "Mostrei ${item.items.size} card(s) no chat" + (item.items.count { it.image.isBlank() }.takeIf { it > 0 }?.let { " ($it sem imagem: na próxima, mande 'image' com a URL da foto que aparece no resultado)" } ?: "") + ". Não repita a lista em texto: escreva no máximo 2 frases (sua recomendação e o próximo passo)." +
                     (if (item.kind == "product") " Se o usuário tocar num card, a escolha chega como [Seleção]." else "")
             }
         }
