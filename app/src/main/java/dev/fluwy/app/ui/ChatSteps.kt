@@ -350,14 +350,15 @@ internal fun InfoRow(icon: ImageVector, text: String, tint: Color = Fluwy.c.ink2
 }
 
 @Composable
-internal fun DoneRow(onCopy: () -> Unit, onShare: () -> Unit) {
+internal fun DoneRow(onCopy: () -> Unit, onShare: () -> Unit, session: Session? = null) {
     val c = Fluwy.c
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         listOf(Icons.Rounded.ContentCopy to onCopy, Icons.Rounded.IosShare to onShare).forEach { (ic, fn) ->
             Box(Modifier.size(30.dp).clip(CircleShape).clickable(onClick = fn), contentAlignment = Alignment.Center) {
                 Icon(ic, null, Modifier.size(16.dp), tint = c.ink3)
             }
         }
+        if (session != null) FeedbackButtons(session)
     }
 }
 

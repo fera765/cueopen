@@ -99,3 +99,15 @@ Arestas explícitas (`links` + `[[wikilinks]]`) e automáticas (tags e palavras 
 - Relevância é lexical (palavras normalizadas), sem embeddings.
 - Dedup lexical pode fundir fatos parecidos porém distintos (o texto mais completo é mantido e a UI permite editar).
 - `notes_read` mostra só os últimos 12 000 caracteres de NOTES.md (e avisa quando corta).
+
+## Memória em arquivos (/memories) — estilo "memory tool" da Anthropic
+- Ferramenta `memory` (grupo core) com os comandos da memory tool: `view` (lista ou mostra com nº de linha, `view_range`), `create`, `str_replace` (trecho único), `insert`, `delete`, `rename`. Arquivos `.md`/`.txt` por tópico em `filesDir/memories`, expostos como `/memories/...` (`agent/memfiles/MemoryFiles.kt`, `MemoryFilesTool.kt`).
+- O prompt de sistema traz o índice (caminho + 1ª linha) em "Diretório de memória" (`memory_files.section`): o agente lê o arquivo do tópico no início de tarefas relevantes e grava aprendizados duráveis (descrição da ferramenta em `memory_files.tool`).
+- Segurança: só dentro de `/memories` (sem `..`), `SensitiveText.blockReason` recusa cartão (Luhn), CPF/CNPJ, senha/token/código e chaves de API; e-mail/telefone são mascarados por `scrub` onde o texto é livre (feedback).
+- Curadoria (`MemoryFilesCurator`, junto do `MemoryCurator` de fatos): roda ao abrir o agente e após cada escrita — apaga arquivos com `expira: AAAA-MM-DD` vencido ou sem uso há 365 dias, remove linhas iguais/quase iguais (mesma similaridade de `MemoryCurator`; votos 👍/👎 só se idênticos), corta arquivos acima de 8 KB mantendo título e linhas mais novas; limites: 200 arquivos, 200 KB no total.
+- Testes: `MemoryFilesTest`.
+
+## Feedback 👍/👎 (`agent/feedback/`)
+- Botões ao lado de copiar/compartilhar na resposta final (`ui/FeedbackButtons.kt`); estado por mensagem em `feedback.json` (`FeedbackStore`); tocar de novo desfaz; 👎 abre "O que faltou?" (opcional).
+- Cada voto vira uma linha em `/memories/feedback/<tipo>.md` (tipos: compras, pesquisa, codigo, escrita, arquivos, agenda, automacao, geral — `FeedbackLessons.taskType`), com pedido e nota passados por `SensitiveText.scrub`.
+- Nas próximas respostas do mesmo tipo entra um bloco compacto "Lições do feedback" (contagem + até 3 👎 e 2 👍, ≤ 600 chars), no fim do prompt (seção volátil do `PromptCacheLayout`). Testes: `FeedbackStoreTest`.

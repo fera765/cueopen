@@ -604,6 +604,13 @@ internal suspend fun AgentRunner.executeTool(
                     .ifBlank { "Nada relevante para \"$q\" na base de conhecimento. Tente sinônimos ou termos mais gerais." }
             }
         }
+        "memory" -> {
+            val r = a["view_range"]?.let { runCatching { it.jsonArray.map { x -> x.jsonPrimitive.content.toInt() } }.getOrNull() }
+            val out = dev.fluwy.app.agent.memfiles.MemoryFilesTool.run(memFiles, s("command"), s("path"), s("file_text"), s("old_str"), s("new_str"),
+                i("insert_line"), s("insert_text"), s("new_path"), r)
+            if (s("command") != "view" && !out.startsWith("ERRO") && !out.startsWith("RECUSADO")) runCatching { dev.fluwy.app.agent.memfiles.MemoryFilesCurator.curate(memFiles) }
+            out
+        }
         "memory_search" -> {
             val q = s("query").trim()
             if (q.isBlank()) "ERRO: informe query com palavras-chave (nome, projeto, tema)."

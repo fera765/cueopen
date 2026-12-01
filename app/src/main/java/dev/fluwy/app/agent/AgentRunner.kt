@@ -967,6 +967,10 @@ class AgentRunner(
     internal val archiveReads = ArchiveReadGuard()
     internal val rereadGuard = FileRereadGuard()
     internal val readHash = ReadHashCache()
+    /** Memória em arquivos por tópico (/memories), estilo memory tool da Anthropic. */
+    internal val memFiles by lazy { dev.fluwy.app.agent.memfiles.MemoryFiles(java.io.File(ctx.filesDir, "memories")).also { m -> runCatching { dev.fluwy.app.agent.memfiles.MemoryFilesCurator.curate(m) } } }
+    /** 👍/👎 por mensagem; vira lição em /memories/feedback e bloco compacto no prompt. */
+    val feedback by lazy { dev.fluwy.app.agent.feedback.FeedbackStore(java.io.File(ctx.filesDir, "feedback.json"), memFiles) }
 
     /** Mesma leitura (arquivo, offset, limite) sem o arquivo ter mudado e sem compactação no meio: devolve um aviso curto em vez do trecho de novo. */
     internal val fileReadSeen = java.util.concurrent.ConcurrentHashMap<String, String>()

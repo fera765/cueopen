@@ -431,6 +431,13 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
         put("query", str("O que procurar, em poucas palavras (ex.: política de troca, preço do plano anual)"))
         put("limit", int("Quantos documentos devolver (1 a 8; padrão 4)"))
     }, listOf("query")))
+    add(tool("memory", dev.fluwy.app.prompts.Prompts.render("memory_files.tool"), buildJsonObject {
+        put("command", buildJsonObject { put("type", "string"); put("enum", buildJsonArray { listOf("view", "create", "str_replace", "insert", "delete", "rename").forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }) })
+        put("path", str("Caminho dentro de /memories (ex.: /memories/preferencias.md ou /memories para listar)"))
+        put("file_text", str("create: conteúdo completo do arquivo")); put("old_str", str("str_replace: trecho exato (único)")); put("new_str", str("str_replace: novo trecho"))
+        put("insert_line", int("insert: inserir depois desta linha (0 = topo)")); put("insert_text", str("insert: texto a inserir"))
+        put("new_path", str("rename: novo caminho")); put("view_range", buildJsonObject { put("type", "array"); put("items", buildJsonObject { put("type", "integer") }); put("description", "view: [linha inicial, linha final]") })
+    }, listOf("command", "path")))
     add(tool("memory_search", "Busca fatos na memória de longo prazo, do mais ao menos relevante. Cada linha traz id, título, categoria e notas ligadas (→ [[…]]). Use palavras-chave (nomes, projetos, temas), não frases longas.", buildJsonObject { put("query", str("O que procurar")) }, listOf("query")))
     add(tool("skill_load",
         "Carrega uma skill listada em <available_skills> no prompt: devolve as instruções do SKILL.md e a árvore de arquivos da skill com caminhos completos em /root/skills/<nome>/. " +
