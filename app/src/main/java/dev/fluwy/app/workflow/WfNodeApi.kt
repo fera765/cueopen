@@ -34,6 +34,8 @@ class WfNodeCtx(
     val node: WfNode,
     val expr: WfExprCtx,
     val setStatus: (String) -> Unit = {},
+    /** Itens por entrada (uma lista por nó de origem, na ordem das ligações) — usado pelo Merge. */
+    val inputs: List<List<WfItem>> = emptyList(),
 ) {
     val isTest: Boolean get() = run.trigger == "test"
     fun cfg(key: String): String = node.config[key] ?: WfCatalog.of(node.type).fields.firstOrNull { it.key == key }?.default.orEmpty()

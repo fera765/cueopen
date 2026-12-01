@@ -10,7 +10,7 @@ import kotlinx.serialization.json.JsonPrimitive
  * Item de dados que circula entre nós, como no n8n (`{json: {...}}`). [raw] guarda o texto original quando o item veio
  * de uma saída de texto/JSON de um nó (mantém o formato exato para os modelos antigos `{{prev}}`).
  */
-data class WfItem(val json: JsonObject, val raw: String? = null) {
+data class WfItem(val json: JsonObject, val raw: String? = null, val binary: JsonObject? = null) {
     /** Texto do item: o original, ou `text` de um item só de texto, ou o JSON. */
     fun text(): String = raw ?: (json.keys.singleOrNull()?.takeIf { it == TEXT }?.let { (json[TEXT] as? JsonPrimitive)?.content } ?: json.toString())
 
@@ -56,9 +56,10 @@ object WfItems {
         return list.map { e ->
             val o = e as? JsonObject ?: return@map WfItem(JsonObject(mapOf(WfItem.TEXT to e)))
             val inner = o["json"] as? JsonObject
-            if (inner != null && o.size == 1) WfItem(inner) else WfItem(o)
+            val bin = o["binary"] as? JsonObject
+            if (inner != null && (o.size == 1 || (o.size == 2 && bin != null))) WfItem(inner, binary = bin) else WfItem(o)
         }
     }
 
-    fun pinText(items: List<WfItem>): String = JsonArray(items.map { it.json }).toString()
+    fun pinText(items: List<WfItem>): String = JsonArray(items.map { if (it.binary == null) it.json else JsonObject(mapOf("json" to it.json, "binary" to it.binary)) }).toString()
 }

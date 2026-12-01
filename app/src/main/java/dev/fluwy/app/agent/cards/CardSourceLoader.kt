@@ -54,8 +54,8 @@ object CardSourceLoader {
         objs.take(MAX_ROWS)
     }
 
-    private fun jsonLines(t: String): List<JsonElement> = t.lines().filter { it.isNotBlank() }.map {
-        runCatching { Json.parseToJsonElement(it) }.getOrElse { error("JSONL inválido: ${it.take(60)}") }
+    private fun jsonLines(t: String): List<JsonElement> = t.lines().filter { it.isNotBlank() }.map { line ->
+        runCatching { Json.parseToJsonElement(line) }.getOrElse { error("JSONL inválido: ${line.take(60)}") }
     }
 
     private fun walk(el: JsonElement, path: String): JsonElement? {

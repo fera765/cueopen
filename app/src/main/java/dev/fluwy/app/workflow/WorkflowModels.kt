@@ -226,7 +226,8 @@ object WfCatalog {
                 WfField("timeout", "Tempo máximo (segundos)", WfField.Kind.NUMBER, default = "120"),
             )),
         WfNodeType("set", "Definir dados", CAT_LOGIC, "Monta campos novos a partir das saídas anteriores.", 0xFFB57BFF, "set",
-            fields = listOf(WfField("values", "Campos (um por linha: nome = valor)", WfField.Kind.MULTILINE, TEMPLATE_HINT, required = true))),
+            fields = listOf(WfField("values", "Campos (um por linha: nome = valor)", WfField.Kind.MULTILINE, TEMPLATE_HINT, required = true),
+                WfField("include", "Manter os outros campos do item", WfField.Kind.SELECT, options = listOf("none" to "Não (só os definidos)", "all" to "Sim (todos + definidos)"), default = "none"))),
         WfNodeType("if", "Condição (IF)", CAT_LOGIC, "Segue pelo caminho Verdadeiro ou Falso.", 0xFFFF5C8A, "branch",
             fields = listOf(
                 WfField("left", "Valor", WfField.Kind.TEXT, TEMPLATE_HINT, default = "{{prev}}"),
@@ -274,7 +275,7 @@ object WfCatalog {
                 WfField("layout", "Visual do quadro/página", WfField.Kind.SELECT, options = listOf("auto" to "Cartões (UI kit)", "markdown" to "Texto formatado"), default = "auto"),
                 WfField("open", "Ao tocar na notificação", WfField.Kind.SELECT, options = listOf("modal" to "Quadro com o conteúdo", "page" to "Página com o conteúdo", "chat" to "Chat do fluxo (conversa com o conteúdo)", "flow" to "Abrir o fluxo", "none" to "Só abrir o app"), default = "modal"),
             )),
-    )
+    ) + WfFlowTypes.all
 
     fun of(type: String): WfNodeType = TYPES.firstOrNull { it.type == type } ?: TYPES.first()
 

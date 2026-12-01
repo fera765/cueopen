@@ -9,8 +9,9 @@ import kotlinx.serialization.json.put
 
 // Família Lógica e dados (sem Android, testável na JVM): Definir dados, Condição, Se for novo, Esperar, Separar e Juntar itens.
 
-/** Definir dados: um item novo por item recebido, com os campos "nome = valor". */
+/** Definir dados: um item novo por item recebido, com os campos "nome = valor" (opcional: mantém os outros campos, como no n8n). */
 internal suspend fun nodeSet(c: WfCall): NodeResult = NodeResult(buildJsonObject {
+    if (c.ctx.cfg("include") == "all") c.item.json.forEach { (k, v) -> put(k, v) }
     c.r("values").lines().map { it.trim() }.filter { it.isNotEmpty() && it.contains('=') }.forEach { line ->
         put(line.substringBefore('=').trim(), line.substringAfter('=').trim())
     }

@@ -225,7 +225,13 @@ object WfExpr {
 
         fun variable(name: String): Any? = when (name) {
             "\$json" -> ctx.item.json
-            "\$binary" -> JsonObject(emptyMap())
+            "\$binary" -> ctx.item.binary ?: JsonObject(emptyMap())
+            "\$items" -> {
+                // $items() = itens de entrada; $items("Nome") = itens de saída do nó (lista de {json, binary?}).
+                val a = if (peek("(")) args() else emptyList()
+                val list = if (a.isEmpty()) ctx.input else node(stringify(a.first())).items
+                JsonArray(list.map { JsonObject(listOfNotNull("json" to it.json, it.binary?.let { b -> "binary" to b }).toMap()) })
+            }
             "\$input" -> ItemsRef(ctx.input, ctx.item)
             "\$item" -> ctx.item
             "\$itemIndex" -> JsonPrimitive(ctx.itemIndex)
@@ -265,7 +271,7 @@ object WfExpr {
                 "length" -> JsonPrimitive(v.items.size)
                 else -> throw WfExprError("Propriedade desconhecida: $name")
             }
-            is WfItem -> if (name == "json") v.json else v.json[name]
+            is WfItem -> when (name) { "json" -> v.json; "binary" -> v.binary ?: JsonObject(emptyMap()); else -> v.json[name] }
             is JsonObject -> v[name]
             is JsonArray -> if (name == "length") JsonPrimitive(v.size) else null
             is JsonPrimitive -> if (name == "length" && v.isString) JsonPrimitive(v.content.length) else null

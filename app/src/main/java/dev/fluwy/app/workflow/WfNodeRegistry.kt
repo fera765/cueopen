@@ -16,6 +16,7 @@ object WfNodeRegistry {
         item("ai", ::nodeAi), item("ai_decide", ::nodeAiDecide), item("agent", ::nodeAgent), item("atendente", ::nodeAtendente),
         item("connector", ::nodeConnector), item("mcp", ::nodeMcp), item("webapi", ::nodeWebApi), item("http", ::nodeHttp), item("shell", ::nodeShell),
         item("set", ::nodeSet), item("if", ::nodeIf), item("if_new", ::nodeIfNew), WfDelayNode(), WfSplitNode(), WfAggregateNode(),
+        WfSwitchNode(), WfMergeNode(), WfBatchesNode(), WfWaitNode(), WfCodeNode(),
         item("approval", ::nodeApproval), item("review", ::nodeReview), item("notify", ::nodeNotify),
     ).associateBy { it.type }
 
