@@ -148,3 +148,11 @@ Chats “Ajustar com IA” (Web API), “Editar com IA” (skill, UI Connector) 
 
 ## Ciclo reunir → agir → verificar (práticas Anthropic)
 `prompts/DefaultsAgenteLoop.kt` (`agent_system.work_loop`, injetado em `agent_system` via `{{work_loop}}`): contexto just-in-time, plano curto com critério de pronto, escolha de skill/ferramenta pela descrição (progressive disclosure; `tools_load` sob demanda), chamadas independentes em paralelo, verificação após cada ação, critérios de parada, notas para compactação e auto-checagem antes de `finish`. Descrições de `finish`, `tools_load`, `update_plan` com exemplos (`tool.*`). Ferramenta desconhecida devolve erro acionável com nomes parecidos (`ToolErrorHints`). Fontes: anthropic.com/engineering (Building effective agents, Writing effective tools for agents, Effective context engineering, Agent Skills, multi-agent research system, Claude Code best practices).
+
+## O que o usuário vê × o que vai ao modelo (`data/ChatVisibility.kt`)
+Mensagens "do usuário" montadas pelo app (seleção de card, acordar por webhook/gatilho, execução agendada, diretivas de parar, avisos de fila) guardam o texto completo para o modelo, mas passam por um filtro central antes de aparecer:
+- `[Seleção] …` → chip "Selecionado: X" (`SelectionChip`).
+- `[Gatilho de webhook · …]` → card do evento só com origem, remetente e mensagem capturada (ex.: "WhatsApp · Fulano: oi"), lidos do payload em `<webhook_events>`; `[Gatilho · …]` e `[WhatsApp · …]` idem (`EventCard`).
+- Linhas internas (`[Execução agendada…]`, `[ORDEM DO USUÁRIO…]`, `[Nova mensagem do usuário recebida…]`…), blocos `<system-reminder>` e blocos não confiáveis (`<tag_com_sublinhado>…</…>`) são removidos; mensagem só interna fica oculta.
+- O passo "Contexto compactado" mostra uma nota amigável, não o resumo cru.
+Aplicado em: chat (`ChatSteps`), prévia/histórico (`SessionDrawer.previewOf`, `PagesScreen`), exportação (`sessionMarkdown`) e notificações (`NotificationCenter.post`). Testes: `ChatVisibilityTest`.

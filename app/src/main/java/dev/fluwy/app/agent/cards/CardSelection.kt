@@ -14,11 +14,6 @@ object CardSelection {
             "\nSiga com este item. Antes de qualquer compra, pagamento ou ação irreversível, peça minha confirmação."
 
     /** Título escolhido a partir da mensagem (null se não for uma seleção). */
-    fun chosenTitle(text: String): String? {
-        val t = text.trimStart()
-        if (!t.startsWith(TAG) && !t.startsWith("[SELECAO", true) && !t.startsWith("[Selecao", true)) return null
-        val first = t.lineSequence().first()
-        val afterColon = first.substringAfter("\": ", "").ifBlank { first.substringAfter("]").substringAfter(":", first.substringAfter("]")) }
-        return afterColon.substringBefore(" — ").trim().ifBlank { "item" }
-    }
+    fun chosenTitle(text: String): String? =
+        (dev.fluwy.app.data.ChatVisibility.view(text) as? dev.fluwy.app.data.ChatVisibility.View.Chip)?.label?.removePrefix("Selecionado: ")
 }
