@@ -985,9 +985,14 @@ class AgentRunner(
         "para Web APIs, salve o código num arquivo e chame webapi_test/webapi_save com code_file=<caminho> em vez de colar o código inteiro; " +
         "pense menos e aja em passos curtos. Continue a tarefa de onde parou."
     internal val repeatCounts = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    /** Última saída de cada chamada contada em [repeatCounts] (vai junto no aviso de repetição). */
+    internal val repeatLastOutput = java.util.concurrent.ConcurrentHashMap<String, String>()
     /** Última versão de Web API que passou no teste, por sessão (salvar exige teste aprovado do mesmo código). */
     internal val webApiPassed = java.util.concurrent.ConcurrentHashMap<String, Int>()
     internal val webApiTests = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    /** url_template do último webapi_test que PASSOU e do último usado, por sessão (herança e mensagens de erro). */
+    internal val webApiPassedTemplate = java.util.concurrent.ConcurrentHashMap<String, String>()
+    internal val webApiLastTemplate = java.util.concurrent.ConcurrentHashMap<String, String>()
     /** Falhas repetidas por sessão (ver RepeatedToolFailureGuard). */
     internal val failureGuards = java.util.concurrent.ConcurrentHashMap<String, RepeatedToolFailureGuard>()
     /** Tudo o que pode ser marcado com @: conectores (MCP e UI), Web APIs e, via /skill e /agent, skills e agents. */
@@ -1024,7 +1029,8 @@ class AgentRunner(
         return out
     }
 
-    data class ToolResult(val output: String, val stop: SessionStatus? = null, val sleepSeconds: Int? = null)
+    /** [isError] = falha estruturada; null = calcular do resultado bruto com ToolFailureClassifier. */
+    data class ToolResult(val output: String, val stop: SessionStatus? = null, val sleepSeconds: Int? = null, val isError: Boolean? = null)
 
     /** Ferramentas do criador de UI Connectors (só em sessões abertas pelo editor de conectores). */
     /** Atestado da última definição YAML aprovada no dry-run offline, por sessão do criador. */

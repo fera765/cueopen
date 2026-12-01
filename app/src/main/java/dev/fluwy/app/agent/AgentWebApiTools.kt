@@ -140,9 +140,9 @@ internal suspend fun AgentRunner.webApiToolWithPill(sessionId: String, name: Str
     }
     val out = r.output
     if (name == "webapi_call" || name == "webapi_test") runCatching { requestHumanVerification(sessionId, out) }
-    val failed = out.startsWith("ERRO") || out.startsWith("RECUSADO") || out.startsWith("PAUSADO") || out.startsWith("FALHOU") || out.contains("\"ok\":false")
+    val failed = r.failed(name)
     store.replaceItem(sessionId, step.copy(status = if (failed) StepStatus.ERROR else StepStatus.OK, result = SecretVault.redact(sessionId, out).take(4000)))
-    return r
+    return r.copy(isError = failed)
 }
 
 /**
@@ -155,7 +155,9 @@ internal fun AgentRunner.repeatGuard(sessionId: String, call: dev.fluwy.app.llm.
     val key = sessionId + "\u0000" + call.name + "\u0000" + normArgs(call.argsJson)
     val n = repeatCounts.merge(key, 1, Int::plus) ?: 1
     if (repeatCounts.size > 5000) repeatCounts.clear()
-    return if (n >= 3) ToolResult("REPETIDO (não executado): ${call.name} já rodou ${n - 1}× nesta tarefa com exatamente estes argumentos. Use o resultado que você já recebeu, mude os argumentos (ex.: outra página, max_results maior) ou avance para a entrega.") else null
+    if (n < 3) return null
+    val last = repeatLastOutput[key].orEmpty().take(600)
+    return ToolResult(dev.fluwy.app.prompts.Prompts.render("tool_fail.repeated", mapOf("tool" to call.name, "n" to (n - 1), "last" to last), mapOf("last" to last.isNotBlank())), isError = true)
 }
 
 /** Ferramentas do Web API Hub (fora do runTool: o método já está no limite de tamanho da JVM). */
@@ -260,17 +262,27 @@ internal suspend fun AgentRunner.webApiTool(sessionId: String, name: String, a1:
     if (name in setOf("webapi_test", "webapi_save") && isHttpMode(a1)) return webApiHttpTool(sessionId, name, a1)
     if (name == "webapi_inspect" || name == "webapi_promote") return webApiExtraTool(sessionId, name, a1)
     var autoNote = ""
-    val a0 = if (name in setOf("webapi_test", "webapi_save") && a1["code"]?.jsonPrimitive?.contentOrNull.isNullOrBlank() &&
+    // url_template primeiro: é o campo obrigatório do modo browser que o modelo mais esquece (log: 23 testes iguais sem ele).
+    val aT = if (name in setOf("webapi_test", "webapi_save") && a1["url_template"]?.jsonPrimitive?.contentOrNull.isNullOrBlank()) {
+        when (val r = inheritUrlTemplate(sessionId, name, a1)) {
+            is UrlTemplateInherit.Missing -> return ToolResult(r.error, isError = true)
+            is UrlTemplateInherit.Inherited -> { autoNote += r.note; JsonObject(a1 + ("url_template" to JsonPrimitive(r.url))) }
+        }
+    } else a1
+    a1["url_template"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let { webApiLastTemplate[sessionId] = it }
+    val a0 = if (name in setOf("webapi_test", "webapi_save") && aT["code"]?.jsonPrimitive?.contentOrNull.isNullOrBlank() &&
         a1["code_file"]?.jsonPrimitive?.contentOrNull.isNullOrBlank()) {
         val ws = workspace(sessionId)
         val recent = WebApiCodeFiles.recentJs(ws, System.currentTimeMillis())
-        if (recent.size != 1) return ToolResult(WebApiCodeFiles.missingCodeError(name, recent.map { it.relativeTo(ws).path }))
+        if (recent.size != 1) return ToolResult(WebApiCodeFiles.missingCodeError(name, recent.map { it.relativeTo(ws).path }), isError = true)
         val rel = recent.single().relativeTo(ws).path
-        autoNote = "(code e code_file não foram enviados: usei code_file=\"$rel\", o .js escrito há pouco. Nas próximas chamadas, passe code_file explicitamente.)\n"
-        JsonObject(a1 + ("code_file" to JsonPrimitive(rel)))
-    } else a1
+        autoNote += (if (autoNote.isEmpty()) "" else "\n") + dev.fluwy.app.prompts.Prompts.render("webapi.code_file_inherited", mapOf("path" to rel))
+        JsonObject(aT + ("code_file" to JsonPrimitive(rel)))
+    } else aT
     val res = webApiToolResolved(sessionId, name, a0)
-    return if (autoNote.isEmpty()) res else res.copy(output = autoNote + res.output)
+    if (name == "webapi_test" && res.output.startsWith("PASSOU")) a0["url_template"]?.jsonPrimitive?.contentOrNull?.let { webApiPassedTemplate[sessionId] = it }
+    // Notas informativas sempre DEPOIS do resultado: a 1ª linha continua sendo o ERRO/PASSOU real.
+    return if (autoNote.isEmpty()) res else res.copy(output = res.output + "\n\n" + autoNote, isError = res.isError ?: ToolFailureClassifier.isError(name, res.output))
 }
 
 internal suspend fun AgentRunner.webApiToolResolved(sessionId: String, name: String, a0: JsonObject): ToolResult {
@@ -278,12 +290,13 @@ internal suspend fun AgentRunner.webApiToolResolved(sessionId: String, name: Str
     val a = a0["code_file"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() && a0["code"]?.jsonPrimitive?.contentOrNull.isNullOrBlank() }?.let { cf ->
         val ws = workspace(sessionId).canonicalFile
         val f = File(ws, cf.removePrefix("/root/workspace/").trimStart('/')).canonicalFile
-        if (!f.path.startsWith(ws.path) || !f.isFile) return ToolResult("ERRO: code_file não encontrado na área de trabalho: $cf")
+        if (!f.path.startsWith(ws.path) || !f.isFile) return ToolResult("ERRO: code_file não encontrado na área de trabalho: $cf. Mude: use um caminho relativo que exista (veja file_list) ou grave o código antes com file_write path=\"$cf\".")
         JsonObject(a0 + ("code" to JsonPrimitive(f.readText())))
     } ?: a0
     fun s(k: String) = a[k]?.jsonPrimitive?.contentOrNull.orEmpty()
     when (name) {
-        "webapi_list" -> return ToolResult("Web APIs do hub (chame com webapi_call(api, args); * = obrigatório):\n" + dev.fluwy.app.browser.WebApiHub.catalog(ctx))
+        "webapi_list" -> return ToolResult("Web APIs do hub (chame com webapi_call(api, args); * = obrigatório):\n" + dev.fluwy.app.browser.WebApiHub.catalog(ctx) +
+            "\n\n" + dev.fluwy.app.prompts.Prompts.render("webapi.schema_get"))
         "webapi_call" -> {
             val api = dev.fluwy.app.browser.WebApiHub.find(ctx, s("api"))?.takeIf { it.enabled }
                 ?: return ToolResult("ERRO: API \"${s("api")}\" não existe ou está desligada. Disponíveis:\n" + dev.fluwy.app.browser.WebApiHub.catalog(ctx))
@@ -302,14 +315,14 @@ internal suspend fun AgentRunner.webApiToolResolved(sessionId: String, name: Str
         }
         "webapi_probe" -> {
             val url = s("url").trim()
-            if (!Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(url)) return ToolResult("ERRO: url precisa começar com https://")
+            if (!Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(url)) return ToolResult("ERRO: url precisa começar com https://. Mude: envie a URL completa, ex.: https://site.com/busca?q=tenis")
             val r = dev.fluwy.app.browser.WebApiRunner.probe(url, s("pattern"), a["desktop"]?.jsonPrimitive?.booleanOrNull ?: false)
             val advice = dev.fluwy.app.browser.WebApiModeAdvisor.annotateProbe(r)
             return ToolResult("Descoberta em $url (use as URLs de dados com api.replay a partir da própria página; estados embutidos se leem direto no código):\n" + r.take(14_000) +
                 (if (advice.isEmpty()) "" else "\n\n" + dev.fluwy.app.prompts.Prompts.render("webapi.probe_modes", mapOf("lines" to advice.joinToString("\n")))))
         }
         "webapi_test" -> {
-            val args = webApiArgs(a["args"]) ?: return ToolResult("ERRO: args precisa ser um objeto JSON.")
+            val args = webApiArgs(a["args"]) ?: return ToolResult("ERRO: args precisa ser um objeto JSON. Mude: envie args como objeto, ex.: {\"query\":\"tênis\",\"page\":1}.")
             if (s("url_template").isBlank()) return ToolResult("ERRO: informe url_template (modo browser) ou mode=\"http\" com a especificação http.")
             // Teste às cegas em série (o log mostrou 15 seguidos, até em example.com): limite e orientação.
             // Limite contra teste às cegas: 12 testes SEGUIDOS sem passar. Zera quando um teste passa, ao salvar e a cada
@@ -444,7 +457,7 @@ internal fun AgentRunner.hubBrowserGuard(sessionId: String, url: String): String
     val items = store.session(sessionId)?.items.orEmpty()
     val sinceUser = items.drop(items.indexOfLast { it is ChatItem.User }.coerceAtLeast(0))
     val hubSteps = sinceUser.filterIsInstance<ChatItem.Step>().filter { it.tool in dev.fluwy.app.connectors.HubConnectors.TOOLS }
-    val failures = hubSteps.count { it.status == StepStatus.ERROR || it.result.startsWith("ERRO") || it.result.startsWith("Falha") || it.result.contains("❌") }
+    val failures = hubSteps.count { it.status == StepStatus.ERROR || ToolFailureClassifier.isError(it.tool, it.result) }
     return ConnectorRouting.browserGuard(url, true, hubSteps.size, failures, hub.inventory)
 }
 

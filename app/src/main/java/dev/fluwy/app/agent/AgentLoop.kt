@@ -383,8 +383,8 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
         val awaitingApproval = round.awaitingApproval
         val resultLong = round.resultLong
         if (repeatedToolFailure != null && repeatedFileFailure == null) {
-            runCatching { dev.fluwy.app.diag.ErrorLog.log("agent", "A mesma chamada de $repeatedToolFailure falhou 5 vezes igual; turno encerrado. Último erro: ${round.repeatedToolError}", sessionId, repeatedToolFailure) }
-            store.addItemUnique(sessionId, ChatItem.Error(text = "Parei: a ferramenta $repeatedToolFailure falhou 5 vezes do mesmo jeito (último erro: ${round.repeatedToolError.lineSequence().firstOrNull().orEmpty().take(160)}). Ajuste o pedido ou troque de modelo e envie continuar."))
+            runCatching { dev.fluwy.app.diag.ErrorLog.log("agent", "A mesma chamada de $repeatedToolFailure foi repetida depois de falhar; turno encerrado. Último erro: ${round.repeatedToolError}", sessionId, repeatedToolFailure) }
+            store.addItemUnique(sessionId, ChatItem.Error(text = "Parei: o agente repetiu $repeatedToolFailure com os mesmos argumentos de uma chamada que já falhou (último erro: ${round.repeatedToolError.lineSequence().firstOrNull().orEmpty().take(160)}). Ajuste o pedido ou troque de modelo e envie continuar."))
             store.editSession(sessionId) { it.copy(status = SessionStatus.WAITING_USER) }
             return
         }
@@ -418,9 +418,9 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
                     if (unknownToolWarned.add(sessionId + "|" + t.tool)) {
                         toolLoops.clearUnknown(t.tool)
                         val coord = coordinatedSection(sessionId) != null
-                        store.editSession(sessionId) { it.copy(llm = it.llm + LlmMessage("user", dev.fluwy.app.prompts.Prompts.render("loop.13", mapOf<String, Any?>("tool" to (t.tool), "lb" to "{{")) +
+                        store.editSession(sessionId) { it.copy(llm = appendSystemNoteToToolResult(it.llm, dev.fluwy.app.prompts.Prompts.render("loop.13", mapOf<String, Any?>("tool" to (t.tool), "lb" to "{{")) +
                             (if (coord) dev.fluwy.app.prompts.Prompts.render("loop.11", mapOf<String, Any?>("lb" to "{{"))
-                             else dev.fluwy.app.prompts.Prompts.render("loop.12", mapOf<String, Any?>("lb" to "{{"))))) }
+                             else dev.fluwy.app.prompts.Prompts.render("loop.12", mapOf<String, Any?>("lb" to "{{"))), t.tool)) }
                         return@let
                     }
                     runCatching { dev.fluwy.app.diag.ErrorLog.log("agent", "Ferramenta indisponível repetida: ${t.tool} (interrompido).", sessionId, t.tool) }
@@ -483,9 +483,9 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
                         ToolLoopDetector.Kind.NO_PROGRESS -> dev.fluwy.app.prompts.Prompts.render("loop.9", mapOf<String, Any?>("no_progress_calls" to (ToolLoopDetector.NO_PROGRESS_CALLS), "lb" to "{{"))
                         else -> dev.fluwy.app.prompts.Prompts.render("loop.8", mapOf<String, Any?>("tripped" to (tripped), "lb" to "{{"))
                     }
-                    it.copy(llm = it.llm + LlmMessage("user", head +
+                    it.copy(llm = appendSystemNoteToToolResult(it.llm, head +
                         dev.fluwy.app.prompts.Prompts.render("loop.6", mapOf<String, Any?>("lb" to "{{")) +
-                        dev.fluwy.app.prompts.Prompts.render("loop.7", mapOf<String, Any?>("lb" to "{{"))))
+                        dev.fluwy.app.prompts.Prompts.render("loop.7", mapOf<String, Any?>("lb" to "{{")), tripped))
                 }
             }
         }
@@ -778,7 +778,8 @@ internal suspend fun AgentRunner.callModelWithRecovery(
             dev.fluwy.app.llm.KeyPool.onSuccess(dev.fluwy.app.llm.ProviderRoute.route(store.settings, usedModel).first.apiKey)
             if (usedModel == primaryModel(agent) && dev.fluwy.app.llm.ModelFallback.onSuccess(usedModel))
                 store.addItem(sessionId, ChatItem.Step(tool = "model_switch", title = "Modelo principal voltou a responder", args = usedModel, result = "", status = StepStatus.OK))
-            if (response.truncated && (response.toolCalls.isNotEmpty() || response.content.isNullOrBlank())) throw dev.fluwy.app.llm.LlmRequestFailure(
+            // Com chamadas: segue — args cortados viram tool_result de ERRO por call_id (repetir o prompt dava o mesmo corte).
+            if (response.truncated && response.toolCalls.isEmpty() && response.content.isNullOrBlank()) throw dev.fluwy.app.llm.LlmRequestFailure(
                 "A resposta foi cortada sem texto recuperável ou com chamadas de ferramenta incompletas; nenhuma ferramenta foi executada.",
                 retryable = true,
                 responseTruncated = true,
@@ -955,14 +956,18 @@ internal suspend fun AgentRunner.runRoundTools(
             else if (awaitingApproval) ToolResult("NÃO EXECUTADO: uma ação anterior desta resposta aguarda a confirmação do usuário. Espere a resposta antes de continuar.")
             else repeatGuard(sessionId, call) ?: runCatching { actionGate(sessionId, call) }.getOrNull()
         if (gate?.stop == SessionStatus.WAITING_USER) awaitingApproval = true
+        // Bloqueio por assinatura: mesma ferramenta + mesmos args de uma chamada que já falhou (persistido na sessão).
+        val ledgerCheck = if (callWasExposed && gate == null && argCheck.error == null && cachedTradeResult == null && cachedConnectorResult == null)
+            ledgerPreCheck(sessionId, call) else ToolCallLedgerOps.Check.Allow
+        val ledgerBlocked = ledgerCheck is ToolCallLedgerOps.Check.Block
         val rawResult = if (!callWasExposed) {
             ToolResult("RECUSADO: a ferramenta '${call.name}' não foi disponibilizada neste passo. Nenhuma ação foi executada; continue somente com ferramentas expostas ou carregue a capacidade autorizada.")
         } else if (gate != null) {
             gate
         } else if (argCheck.error != null) {
-            ToolResult(argCheck.error)
-        } else if (repeatGuard.blockRepeat(call.name, normArgs(call.argsJson), isRepeatableTool(call.name)) != null) {
-            ToolResult(repeatGuard.blockRepeat(call.name, normArgs(call.argsJson), isRepeatableTool(call.name))!!)
+            ToolResult(argCheck.error, isError = true)
+        } else if (ledgerCheck is ToolCallLedgerOps.Check.Block) {
+            ToolResult(ledgerCheck.message, isError = true)
         } else if (toolArgsGuard(call) != null) {
             ToolResult(toolArgsGuard(call)!!)
         } else if (squadModeGuard(sessionId, call) != null) {
@@ -1016,6 +1021,10 @@ internal suspend fun AgentRunner.runRoundTools(
             staleSnapshotRecoveryCache[accessibilitySnapshotId] = rawResult.output
         if (tradeResultTool && cachedTradeResult == null) tradeCallCache[cacheKey] = rawResult
         if (cacheConnectorResult && cachedConnectorResult == null) connectorBuilderResults[cacheKey] = rawResult
+        // isError estruturado, calculado do resultado BRUTO (antes de prefixos/notas/envelopes); vale para guard, advisor e registro.
+        val rawIsError = rawResult.failed(call.name)
+        ledgerRecord(sessionId, call, rawResult.output, rawIsError, ledgerBlocked)
+        if (!ledgerBlocked && rawResult.output.isNotBlank()) repeatLastOutput[sessionId + "\u0000" + call.name + "\u0000" + normArgs(call.argsJson)] = rawResult.output.take(600)
         val consumedWait = if (tradeResultTool) IqTradeWaitDirective.consume(rawResult.output) else null
         val outputText = consumedWait?.output ?: rawResult.output
         val result = rawResult.copy(output = if (cachedTradeResult != null)
@@ -1060,7 +1069,7 @@ internal suspend fun AgentRunner.runRoundTools(
         }
         // OpenBot: conteúdo externo vai como dado não confiável + falhas ganham motivo e próximo passo.
         val durableToolOutput = ToolOutcomeAdvisor.decorate(
-            call.name, AccessibilityToolHistory.durableResult(call.name, ctxOut), result.output)
+            call.name, AccessibilityToolHistory.durableResult(call.name, ctxOut), result.output, rawIsError)
             .let { o -> dev.fluwy.app.browser.BrowserDownloads.drain(sessionId)?.let { "$o\n\n$it" } ?: o }
             .let { o ->
                 // Memória de exploração: registra o achado, avisa revisita e detecta ping-pong entre sites.
@@ -1072,9 +1081,14 @@ internal suspend fun AgentRunner.runRoundTools(
             .let { o -> o + sourceOrderAfter(sessionId, call.name, call.argsJson) + internalStateNote(call.name, call.argsJson) }
             .let { o ->
                 // OpenBot 0.71: a mesma chamada falhando igual várias vezes = troque de abordagem; na 5ª, para o turno.
-                when (repeatGuard.record(call.name, normArgs(call.argsJson), rawResult.output)) {
+                val stopNote = dev.fluwy.app.prompts.Prompts.render("tool_fail.stop_note", mapOf("tool" to call.name))
+                if (ledgerCheck is ToolCallLedgerOps.Check.Block && ledgerCheck.stop) {
+                    repeatedToolFailure = call.name; repeatedToolError = rawResult.output.take(300)
+                    return@let "$o\n\n$stopNote"
+                }
+                when (repeatGuard.record(call.name, normArgs(call.argsJson), rawResult.output, rawIsError)) {
                     RepeatedToolFailureGuard.Verdict.WARN -> "$o\n\n${RepeatedToolFailureGuard.WARN_NOTE}"
-                    RepeatedToolFailureGuard.Verdict.STOP -> { repeatedToolFailure = call.name; repeatedToolError = rawResult.output.take(300); o }
+                    RepeatedToolFailureGuard.Verdict.STOP -> { repeatedToolFailure = call.name; repeatedToolError = rawResult.output.take(300); "$o\n\n$stopNote" }
                     else -> o
                 }
             }

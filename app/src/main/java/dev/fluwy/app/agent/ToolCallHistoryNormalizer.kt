@@ -16,7 +16,7 @@ import kotlinx.serialization.json.jsonPrimitive
  * (não de sucesso); resultados órfãos/duplicados são descartados.
  */
 object ToolCallHistoryNormalizer {
-    private data class CallRef(val id: String, val name: String?)
+    private data class CallRef(val id: String, val name: String?, val origId: String = id)
     private val json = Json { ignoreUnknownKeys = true }
 
     fun normalize(messages: List<LlmMessage>): List<LlmMessage> {
@@ -42,8 +42,12 @@ object ToolCallHistoryNormalizer {
 
         for (message in messages) {
             if (message.role == "tool") {
-                val id = message.toolCallId?.takeIf { it.isNotBlank() } ?: continue
-                if (pending.any { it.id == id } && id !in results) results = results + (id to message)
+                val given = message.toolCallId?.takeIf { it.isNotBlank() }
+                // Sem id: casa com a 1ª chamada pendente sem resultado (mesmo nome se houver), em vez de sumir em silêncio.
+                val target = if (given == null) pending.firstOrNull { it.id !in results && (message.name == null || it.name == message.name) }
+                    ?: pending.firstOrNull { it.id !in results }
+                else pending.firstOrNull { (it.id == given || it.origId == given) && it.id !in results }
+                if (target != null) results = results + (target.id to message.copy(toolCallId = target.id))
                 // Tool result órfão ou duplicado é descartado.
                 continue
             }
@@ -56,7 +60,18 @@ object ToolCallHistoryNormalizer {
             }
 
             val parsed = parseCalls(message.toolCallsJson)
-            val unique = parsed.filter { globallySeenCallIds.add(it.ref.id) }
+            // Duplicata na MESMA resposta é descartada; id reusado de um turno anterior (ex.: call_0) é reescrito
+            // como "id-2", "id-3"… aqui e nos resultados seguintes, em vez de sumir.
+            val inThis = HashSet<String>()
+            val unique = parsed.filter { inThis.add(it.ref.id) }.map { p ->
+                if (globallySeenCallIds.add(p.ref.id)) p else {
+                    var n = 2
+                    while ("${p.ref.id}-$n" in globallySeenCallIds) n++
+                    val newId = "${p.ref.id}-$n"
+                    globallySeenCallIds.add(newId)
+                    ParsedCall(CallRef(newId, p.ref.name, p.ref.id), withId(p.raw, newId))
+                }
+            }
             if (unique.isEmpty()) {
                 if (!message.content.isNullOrBlank()) output += message.copy(toolCallsJson = null)
                 continue
@@ -139,6 +154,9 @@ object ToolCallHistoryNormalizer {
     }
 
     private data class ParsedCall(val ref: CallRef, val raw: JsonElement)
+
+    private fun withId(raw: JsonElement, id: String): JsonElement =
+        runCatching { JsonObject(raw.jsonObject + ("id" to JsonPrimitive(id))) }.getOrDefault(raw)
 
     private fun parseCalls(raw: String): List<ParsedCall> = runCatching {
         json.parseToJsonElement(raw).jsonArray.mapNotNull { element ->

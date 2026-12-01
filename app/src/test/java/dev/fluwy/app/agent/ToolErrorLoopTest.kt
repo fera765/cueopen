@@ -28,28 +28,31 @@ class ToolErrorLoopTest {
 
     @Test fun brokenJsonIsExplained() = assertNotNull(ToolArgsValidator.validate("webapi_test", schema, """{"args":""").error)
 
+    private fun led() = dev.fluwy.app.data.ToolLedger()
+    private fun rec(l: dev.fluwy.app.data.ToolLedger, t: String, a: String, out: String, stateful: Boolean = false) =
+        ToolCallLedgerOps.record(l, t, a, out, ToolFailureClassifier.isError(t, out), 1_000L, stateful)
+
     @Test fun identicalFailedCallIsNotRunAgain() {
-        val g = RepeatedToolFailureGuard()
-        assertNull(g.blockRepeat("webapi_test", "a", stateful = true))
-        g.record("webapi_test", "a", "ERRO: webapi_test não foi executada — faltou o código")
-        val blocked = g.blockRepeat("webapi_test", "a", stateful = true)!!
-        assertTrue(blocked.startsWith(RepeatedToolFailureGuard.BLOCKED_PREFIX))
-        assertTrue(blocked.contains("faltou o código"))
-        assertNull(g.blockRepeat("webapi_test", "b", stateful = true))
+        var l = led()
+        assertTrue(ToolCallLedgerOps.check(l, "webapi_test", "{\"a\":1}", 1, true).first is ToolCallLedgerOps.Check.Allow)
+        l = rec(l, "webapi_test", "{\"a\":1}", "ERRO: webapi_test não foi executada — faltou o código")
+        val blocked = ToolCallLedgerOps.check(l, "webapi_test", "{ \"a\" : 1 }", 1, false).first as ToolCallLedgerOps.Check.Block
+        assertTrue(blocked.message.startsWith("ERRO: chamada idêntica"))
+        assertTrue(blocked.message.contains("faltou o código"))
+        assertTrue(ToolCallLedgerOps.check(l, "webapi_test", "{\"a\":2}", 1, false).first is ToolCallLedgerOps.Check.Allow)
     }
 
-    @Test fun stateFailuresMayBeRetried() {
-        val g = RepeatedToolFailureGuard()
-        g.record("shell", "npm test", "ERRO: 3 testes falharam")
-        assertNull(g.blockRepeat("shell", "npm test", stateful = true))
-        assertNotNull(g.blockRepeat("file_read", "x", stateful = false).let { g.record("file_read", "x", "ERRO: nada"); g.blockRepeat("file_read", "x", stateful = false) })
+    @Test fun stateFailuresMayBeRetriedAfterOtherSuccess() {
+        var l = rec(led(), "shell", "{\"command\":\"npm test\"}", "ERRO: 3 testes falharam", stateful = true)
+        assertTrue(ToolCallLedgerOps.check(l, "shell", "{\"command\":\"npm test\"}", 1, true).first is ToolCallLedgerOps.Check.Block)
+        l = rec(l, "file_edit", "{\"path\":\"a.js\"}", "ok")
+        assertTrue(ToolCallLedgerOps.check(l, "shell", "{\"command\":\"npm test\"}", 1, true).first is ToolCallLedgerOps.Check.Allow)
     }
 
     @Test fun successClearsTheMemory() {
-        val g = RepeatedToolFailureGuard()
-        g.record("t", "a", "ERRO: argumento inválido")
-        g.record("t", "a", "OK")
-        assertNull(g.blockRepeat("t", "a", stateful = false))
+        var l = rec(led(), "t", "{}", "ERRO: argumento inválido")
+        l = rec(l, "t", "{}", "OK")
+        assertTrue(ToolCallLedgerOps.check(l, "t", "{}", 1, false).first is ToolCallLedgerOps.Check.Allow)
     }
 
     @Test fun picksTheOnlyRecentJsFile() {

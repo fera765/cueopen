@@ -243,25 +243,10 @@ class OpenRouter(private val settings: () -> Settings) {
         val rawCallsElement = ToolCallsShape.normalize(msg["tool_calls"])
             ?: throw LlmRequestFailure("O provedor retornou tool_calls em formato inválido; nenhuma ferramenta foi executada.", retryable = true)
         val tcs = rawCallsElement.takeIf { it.isNotEmpty() }
-        val parsedCalls = tcs.orEmpty().mapNotNull { tc ->
-            ToolCallHistoryNormalizer.canonicalizeToolCall(tc)?.let { it to ToolCall(it.id, it.name, it.argsJson) }
-        }
-        if (parsedCalls.size != tcs.orEmpty().size || parsedCalls.map { it.second.id }.distinct().size != parsedCalls.size) {
-            throw LlmRequestFailure(
-                "O provedor retornou argumentos de ferramenta incompletos ou JSON inválido; nenhuma chamada foi executada e o histórico não foi alterado.",
-                retryable = true,
-                responseTruncated = true,
-            )
-        }
-        if (finish == "length" && !tcs.isNullOrEmpty()) {
-            throw LlmRequestFailure(
-                "A resposta do provedor foi cortada no limite de saída; as chamadas de ferramenta não foram executadas.",
-                retryable = true,
-                responseTruncated = true,
-            )
-        }
+        // Args cortados/inválidos e ids repetidos não repetem o prompt: viram tool_result de ERRO por call_id.
+        val parsedCalls = ReplyToolCalls.parse(tcs.orEmpty()).map { it.normalizedJson to it.call }
         val calls = parsedCalls.map { it.second }
-        val rawToolCalls = parsedCalls.takeIf { it.isNotEmpty() }?.let { JsonArray(it.map { pair -> pair.first.normalizedJson }).toString() }
+        val rawToolCalls = parsedCalls.takeIf { it.isNotEmpty() }?.let { JsonArray(it.map { pair -> pair.first }).toString() }
         val u = root["usage"]?.let { runCatching { it.jsonObject }.getOrNull() }
         fun num(o: JsonObject?, key: String) = o?.get(key)?.let { runCatching { it.jsonPrimitive.content.toDouble().toLong() }.getOrNull() } ?: 0L
         val cachedTok = u?.get("prompt_tokens_details")?.let { runCatching { it.jsonObject }.getOrNull() }?.let { num(it, "cached_tokens") } ?: 0L

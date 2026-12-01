@@ -351,6 +351,8 @@ data class Session(
     val specialistSkill: String? = null,
     /** Chat de edição com IA vinculado a UM item (Web API, skill, fluxo, conector): só ele pode ser salvo/alterado. */
     val editTarget: EditTarget? = null,
+    /** Falhas/sucessos de ferramentas (bloqueio de chamada idêntica, hosts bloqueados, args preservados na compactação). */
+    val toolLedger: ToolLedger = ToolLedger(),
 )
 
 /** Alvo único de um chat de "edição com IA": [kind] = webapi|skill|workflow|connector; [id] = slug/nome/id. */

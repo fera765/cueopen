@@ -123,7 +123,7 @@ internal suspend fun AgentRunner.createSection(
     if (SectionIntake.needsQuestions(store.session(sessionId)?.items.orEmpty()))
         return ToolResult(dev.fluwy.app.prompts.Prompts.render("section.ask_first", mapOf("topics" to SectionIntake.TOPICS.joinToString(", "))))
     store.state.value.sections.firstOrNull { it.name.equals(title, ignoreCase = true) }?.let { existing ->
-        if (existing.configured) return ToolResult("Já existe uma seção ativa chamada \"$title\". Use a existente (está na sidebar) ou peça outro nome ao usuário.")
+        if (existing.configured) return ToolResult("ERRO: já existe uma seção ativa chamada \"$title\". Mude: use a existente (está na sidebar) ou peça outro nome ao usuário.")
         store.addItem(sessionId, ChatItem.SectionSetup(sectionId = existing.id, sectionName = existing.name,
             agentNames = listOf("Coordenador") + existing.agentIds.mapNotNull { GeneralAgent.skillOf(it) }))
         return ToolResult("A seção \"$title\" já existia sem ativação; mostrei o card de autorização de novo. Aguarde o usuário.", SessionStatus.WAITING_USER)

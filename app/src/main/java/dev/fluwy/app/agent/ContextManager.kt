@@ -91,7 +91,8 @@ class ContextManager(private val store: Store, private val sandbox: Sandbox, pri
     fun microCompact(h: List<LlmMessage>, sessionId: String? = null, keepRecentTools: Int = 6): List<LlmMessage> {
         val safeHistory = ToolCallHistoryNormalizer.normalize(h)
         val toolIdx = safeHistory.indices.filter { safeHistory[it].role == "tool" }
-        val oldTools = toolIdx.dropLast(keepRecentTools).toSet()
+        val batch = ContextPruner.currentBatchStart(safeHistory)
+        val oldTools = toolIdx.dropLast(keepRecentTools).filter { it < batch }.toSet()
         val lastAssistant = safeHistory.indexOfLast { it.role == "assistant" }
         return safeHistory.mapIndexed { i, m ->
             when {
@@ -266,7 +267,11 @@ class ContextManager(private val store: Store, private val sandbox: Sandbox, pri
         }
         val head = current.llm.subList(0, cut)
         val tail = current.llm.subList(cut, current.llm.size)
-        val summary = buildSummary(current, head)
+        // Args exatos da última chamada OK/falha de cada ferramenta (sem segredos) sobrevivem ao resumo.
+        val summary = buildSummary(current, head).let { b ->
+            val ledger = runCatching { ToolCallLedgerOps.render(store.session(current.id)?.toolLedger ?: current.toolLedger) }.getOrDefault("")
+            if (ledger.isBlank()) b else b.trimEnd() + "\n\n" + ledger
+        }
         val path = flushToWorkspace(current, summary)
         val reminder = dev.fluwy.app.prompts.Prompts.render("context.post_compact_reminder", mapOf("path" to (path ?: "(resumo acima)")))
         val updated = current.copy(llm = tail, summary = summary + "\n\n" + reminder, compactions = current.compactions + 1)

@@ -57,6 +57,7 @@ object ToolActivityLabels {
         "web_search" -> "Buscando na web" to Activity.Kind.SEARCH
         "webapi_call" -> "API Hub" to Activity.Kind.SEARCH
         "webapi_list" -> "API Hub · catálogo" to Activity.Kind.SEARCH
+        "webapi_get" -> "API Hub · lendo API" to Activity.Kind.SEARCH
         "webapi_test" -> "API Hub · testando" to Activity.Kind.SEARCH
         "webapi_save" -> "API Hub · salvando" to Activity.Kind.SEARCH
         "webapi_inspect" -> "API Hub · inspecionando" to Activity.Kind.SEARCH

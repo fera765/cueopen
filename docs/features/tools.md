@@ -49,7 +49,7 @@ Cada família é `suspend fun AgentRunner.xxxTools(inv: ToolInvocation): String?
 
 | Prefixo | Significado | Tratamento |
 |---|---|---|
-| `ERRO:` / `ERROR:` | Falha da ferramenta | Passo marcado ERROR, vai ao `ErrorLog`, conta no `RepeatedToolFailureGuard`. |
+| `ERRO:` / `ERROR:` | Falha da ferramenta | Passo marcado ERROR (via `ToolFailureClassifier`), vai ao `ErrorLog`, bloqueia a chamada idêntica (`ToolCallLedgerOps`). Todo erro começa com `ERRO:` e diz o que mudar (`Mude: …`). |
 | `TIMEOUT:` / `PARTIAL:` | Execução incompleta | Tratado como erro. |
 | `[exit N]` (N≠0) | Comando do shell falhou | Erro, exceto "sondagens benignas" (`exit 1/7/22`, saída curta sem palavras de erro). |
 | `GUARDRAIL:` | Política bloqueou (ex.: varrer `/`, script inexistente, instalar navegador) | Marcador de erro na 1ª linha → log. |
