@@ -87,7 +87,7 @@ class ToolFailureLoopTest {
     }
 
     @Test fun compactacaoPreservaArgsSemSegredos() {
-        var l = rec(ToolLedger(), "webapi_test", """{"url_template":"https://x.com/\${enc(args.q)}","code_file":"a.js","password":"s3cr3t"}""", "PASSOU:\n{}", 1_000)
+        var l = rec(ToolLedger(), "webapi_test", """{"url_template":"https://x.com/${'$'}{enc(args.q)}","code_file":"a.js","password":"s3cr3t"}""", "PASSOU:\n{}", 1_000)
         l = rec(l, "webapi_test", """{"code_file":"a.js"}""", "ERRO: falta url_template", 2_000)
         val txt = ToolCallLedgerOps.render(l)
         assertTrue(txt.contains("https://x.com/"))

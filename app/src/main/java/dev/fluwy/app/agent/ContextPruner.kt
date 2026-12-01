@@ -19,12 +19,12 @@ object ContextPruner {
         return if (i < 0) llm.size else i
     }
 
-    fun prune(llm: List<LlmMessage>, cut0: Int): List<LlmMessage> {
-        val cut = minOf(cut0, currentBatchStart(llm))
+    fun prune(llm: List<LlmMessage>, cut: Int): List<LlmMessage> {
+        val limit = minOf(cut, currentBatchStart(llm))
         var changed = false
         val out = llm.mapIndexed { i, m ->
             val c = m.content
-            if (i < cut && m.role == "tool" && c != null && c.length > MIN_LEN && !c.contains(MARK)) {
+            if (i < limit && m.role == "tool" && c != null && c.length > MIN_LEN && !c.contains(MARK)) {
                 changed = true
                 m.copy(content = c.take(450) + "\n" + MARK + "\n" + c.takeLast(200))
             } else m
