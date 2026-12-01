@@ -111,7 +111,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
         add(tool("webapi_test",
             "Testa uma Web API do hub num WebView separado (mesma sessão/cookies e proxy do browser): monta a URL pelo template, carrega, espera wait_for e roda o código. Devolve o JSON exato que a LLM vai receber. " + dev.fluwy.app.prompts.Prompts.render("webapi.schema_test_http", mapOf("lb" to "{{")),
             buildJsonObject {
-                put("url_template", str("Template literal JS com args, ex.: https://site.com/busca?q=\${enc(args.query)}&p=\${Number(args.page||1)}"))
+                put("url_template", str("OBRIGATÓRIO no modo browser (o padrão). Template literal JS com args, ex.: https://site.com/busca?q=\${enc(args.query)}&p=\${Number(args.page||1)}"))
                 put("code", str("OBRIGATÓRIO informar code OU code_file. Corpo de uma função async (args, api) que lê a página e faz return { results: [...], count, has_more, next_page }"))
                 put("code_file", str("OBRIGATÓRIO se não houver code. Para código grande: caminho de um arquivo .js na área de trabalho com o corpo da função (escreva com file_write em partes)"))
                 put("args", str("Argumentos de teste em JSON, ex.: {\"query\":\"tênis\",\"page\":2}"))
@@ -405,6 +405,8 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
     if (agent?.useBrowser != false) {
         add(tool("web_search", "Busca na web (Google + Bing + DuckDuckGo ao mesmo tempo, em segundos, sem abrir o browser da sessão): devolve título, URL e trecho. Sempre use esta ferramenta para pesquisar — não abra buscadores com browser_navigate. Depois leia os relevantes com web_fetch. Use o browser só para sites com login, JavaScript pesado ou interação.",
             buildJsonObject { put("query", str("Termos da busca")); put("max", int("Quantidade de resultados (padrão 8)")) }, listOf("query")))
+        add(tool("webapi_get", dev.fluwy.app.prompts.Prompts.render("webapi.schema_get"),
+            buildJsonObject { put("api", str("slug da API (veja webapi_list)")) }, listOf("api")))
         add(tool("webapi_list", "Lista as Web APIs do hub (scrapers prontos sobre sites, criados pelo usuário) com argumentos. Prefira-as a navegar no browser quando houver uma que sirva.", buildJsonObject {}))
         add(tool("webapi_call", "Chama uma Web API do hub e recebe JSON estruturado (com paginação: passe page/next_page). Roda num WebView separado, com a sessão e o proxy do browser. " +
             "args = objeto JSON com EXATAMENTE os nomes de parâmetro da API (veja webapi_list ou o bloco 'Web APIs do hub' do prompt); obrigatórios marcados. Ações externas (enviar, apagar) exigem confirmed=true só quando o usuário pediu. Binários (imagem/áudio) voltam como arquivo em webapi_files/.",

@@ -91,9 +91,11 @@ object ToolOutcomeAdvisor {
     }
 
     /** O que o modelo recebe: conteúdo (envelopado se externo) + diagnóstico quando houver falha reconhecida. */
-    fun decorate(tool: String, output: String, rawOutput: String = output): String {
+    fun decorate(tool: String, output: String, rawOutput: String = output, isError: Boolean = ToolFailureClassifier.isError(tool, rawOutput)): String {
         val body = if (isExternalContent(tool) && output.isNotBlank()) wrapUntrusted(tool, output) else output
-        val reason = classify(tool, rawOutput) ?: return body
+        // Falha sem motivo reconhecido ainda ganha um próximo passo; o aviso fica DEPOIS da linha de erro.
+        val reason = classify(tool, rawOutput)
+            ?: return if (isError && !rawOutput.contains("Mude:")) body + "\n" + dev.fluwy.app.prompts.Prompts.render("tool_fail.generic_advice") else body
         return body + "\n" + adviceLine(reason)
     }
 }

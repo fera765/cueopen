@@ -14,6 +14,7 @@ O API Hub transforma sites em "APIs" chamáveis pelo agente, por fluxos e por ou
 | `browser/WaLocalServer.kt` | Servidor HTTP mínimo em `127.0.0.1:8787` (até 8797) para webhook do WhatsApp e Web APIs. |
 | `browser/WhatsAppHub.kt` | Config (bloqueados/permitidos/sem grupos), escutador WA-JS, disparo de fluxos. |
 | `agent/AgentWebApiTools.kt` | Ferramentas `webapi_list/call/test/save/probe`. |
+| `agent/AgentWebApiTemplate.kt` | `webapi_get` (template, params e código de uma API; as APIs ficam no banco, não em arquivos) e herança de `url_template` (obrigatório no modo browser): último teste aprovado → API em edição → erro com exemplo e último template usado. |
 | `agent/AgentWebApiInspect.kt` | `webapi_inspect` e `webapi_promote`. |
 | `agent/AgentSources.kt`, `SourceOrder.kt` | Bloco `<fontes_sugeridas>` e nudge da ordem de fontes. |
 | `data/Models.kt` | `WebApi` (slug, urlTemplate, code, params, waitFor, desktop, inject, sensitive, mode, http, estatísticas). |

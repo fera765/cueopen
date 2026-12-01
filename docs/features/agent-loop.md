@@ -59,7 +59,13 @@ flowchart TD
 ## Guardas de loop
 
 - `ToolLoopDetector` (janela 24): `SAME_CALL`, `SAME_CONTENT`, `PING_PONG` (6 chamadas), `NO_PROGRESS` (14), `UNKNOWN_TOOL` (3), `POST_COMPACTION` (3 chamadas após compactar).
-- `RepeatedToolFailureGuard`: mesma chamada com a mesma falha (saída começando com `ERRO`, `ERROR`, `Erro:`, `❌`, `Falha`) avisa na 3ª e encerra na 5ª.
+- `ToolFailureClassifier`: classificador ÚNICO de falha, aplicado ao resultado bruto (`ERRO`, `FALHOU`, `RECUSADO`, `PAUSADO`, `NÃO EXECUTADO`, `REPETIDO`, `NEGADO`, `TIMEOUT:`, `[exit N]`, `"ok":false` em webapi, avisos de releitura). `ToolResult.isError` carrega o valor; pílula ERRO, `ErrorLog`/execuções, `RepeatedToolFailureGuard` e `ToolOutcomeAdvisor` usam o mesmo. Notas informativas vão sempre depois da linha de erro.
+- Bloqueio por assinatura (`ToolCallLedgerOps` + `Session.toolLedger`, persistido — sobrevive a nova mensagem e à compactação): depois de uma falha, a mesma ferramenta com os mesmos args normalizados não roda de novo; o tool_result é `ERRO: chamada idêntica à que falhou em <hora>. Motivo: … Mude: …`. Na 2ª repetição no mesmo turno do usuário o turno é encerrado. Ferramentas de ambiente (shell, browser_*, device_*…) são liberadas após outra chamada bem-sucedida; `file_write`/`file_edit` liberam chamadas que citam o arquivo. Hosts que deram 403/429 em `web_fetch`/`browser_navigate` ficam bloqueados na sessão.
+- Compactação anexa ao resumo as últimas chamadas OK/falha de cada ferramenta com args exatos (sem segredos) e o próximo passo.
+- Poda (`ContextPruner`, `microCompact`) nunca recolhe resultados do lote atual (depois do último assistant com tool_calls).
+- Args cortados/JSON inválido (`ReplyToolCalls`): viram tool_result de ERRO por call_id (sem repetir o prompt). IDs repetidos na resposta viram `id-2`…; IDs reusados entre turnos são reescritos pelo `ToolCallHistoryNormalizer`; tool sem id casa com a chamada pendente.
+- Avisos de loop do sistema entram no conteúdo do tool_result do lote (`appendSystemNoteToToolResult`).
+- `RepeatedToolFailureGuard`: mesma chamada com a mesma falha avisa na 3ª e encerra na 5ª (rede de segurança).
 - `AgentFileToolFailureGuard`: falhas determinísticas de arquivo repetidas.
 - `CompactionProgress`: 3 compactações sem liberar espaço encerram com erro.
 - Após `actionGate` pedir confirmação, demais chamadas da mesma resposta voltam `NÃO EXECUTADO`.

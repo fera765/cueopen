@@ -119,9 +119,7 @@ internal suspend fun AgentRunner.workspaceTools(inv: ToolInvocation): String? = 
             if (browserGuard != null) {
                 browserGuard
             } else if (ShellCommandPolicy.isWholeSystemSearch(command)) {
-                "GUARDRAIL: não vasculhe o sistema inteiro (/, /vendor, /system…): isso leva horas e não encontra os arquivos do agente. " +
-                    "Tudo o que importa fica em /root/workspace" + (if (store.session(sessionId)?.sectionId != null) " (compartilhado por todos os agentes da seção)" else "") +
-                    ". Use file_list ou `find /root/workspace -maxdepth 3`. Se o arquivo não estiver lá, ele não existe: diga o que falta e encerre a tarefa."
+                dev.fluwy.app.prompts.Prompts.render("tool_fail.whole_system_search", emptyMap(), mapOf("section" to (store.session(sessionId)?.sectionId != null)))
             } else if (missingScript != null) {
                 "GUARDRAIL: o script '$missingScript' não existe neste workspace. Não execute novamente. Use file_list/ls para descobrir o caminho real ou file_write para criar o arquivo antes de executá-lo."
             } else if (badCd != null) {
@@ -310,7 +308,9 @@ internal suspend fun AgentRunner.workspaceTools(inv: ToolInvocation): String? = 
                 // Erro ou página que depende de JS/login: segue automaticamente pelo browser.
                 val missing = Regex("^ERRO: HTTP (404|410)\\b").containsMatchIn(r)
                 val failed = (r.startsWith("ERRO") && !r.startsWith("ERRO: informe") && !missing) || r.contains("[Pouco texto extraído")
-                if (failed) browserFallback(sessionId, url, r, max.coerceAtMost(20_000)) else r
+                if (failed) browserFallback(sessionId, url, r, max.coerceAtMost(20_000))
+                else if (missing) r + "\n" + dev.fluwy.app.prompts.Prompts.render("web_fetch.not_found_hint")
+                else r
             }
         }
         "file_list" -> {

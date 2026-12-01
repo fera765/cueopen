@@ -111,13 +111,16 @@ internal suspend fun AgentRunner.runTool(
         if (!ConnectorEditToolPolicy.allows(call.name, browserEnabled))
             return ToolResult("RECUSADO: este chat só pode consultar páginas públicas no browser e preparar uma atualização para o conector selecionado.")
     }
+    if (call.argsJson.startsWith(dev.fluwy.app.llm.ReplyToolCalls.INVALID_ARGS_PREFIX)) {
+        store.addItem(sessionId, ChatItem.Step(tool = call.name, title = "Argumentos cortados", args = call.name, result = "JSON de argumentos inválido/cortado", status = StepStatus.ERROR))
+        return ToolResult(dev.fluwy.app.prompts.Prompts.render("tool_fail.truncated_args", mapOf("tool" to call.name)), isError = true)
+    }
     val parsed = runCatching { json.parseToJsonElement(call.argsJson).jsonObject }
     if (parsed.isFailure && call.argsJson.isNotBlank() && call.argsJson != "{}") {
         val safeError = if (call.name == "connector_edit_propose") "A proposta chegou incompleta; tente novamente com uma alteração menor." else call.argsJson.takeLast(300)
         store.addItem(sessionId, ChatItem.Step(tool = call.name, title = "Argumentos cortados", args = call.name, result = safeError, status = StepStatus.ERROR))
         if (call.name == "connector_edit_propose") return ToolResult("ERRO: a proposta chegou incompleta. Envie uma alteração menor; o conteúdo parcial não foi exibido nem aplicado.")
-        return ToolResult("ERRO: os argumentos de ${call.name} chegaram incompletos (sua resposta foi cortada por tamanho). " +
-            "Para arquivos grandes use file_write em partes: a 1ª com append=false e as seguintes com append=true, até ~150 linhas por chamada.")
+        return ToolResult(dev.fluwy.app.prompts.Prompts.render("tool_fail.truncated_args", mapOf("tool" to call.name)), isError = true)
     }
     val a: JsonObject = parsed.getOrDefault(JsonObject(emptyMap()))
     fun s(k: String) = a[k]?.jsonPrimitive?.contentOrNull.orEmpty()
@@ -186,6 +189,7 @@ internal suspend fun AgentRunner.runTool(
             if (!out.startsWith("ERROR")) scriptPolicy(sessionId).onInspect()
             return ToolResult(out + if (selectors.isEmpty() && s("text").isBlank()) "\n(Dica: passe selectors e/ou text para localizar o alvo.)" else "")
         }
+        "webapi_get" -> return webApiGet(s("api"))
         "webapi_list", "webapi_call", "webapi_test", "webapi_save", "webapi_probe", "webapi_inspect", "webapi_promote" -> return webApiToolWithPill(sessionId, call.name, a)
         "userscript_test", "userscript_propose" -> return userscriptTool(sessionId, call.name, a)
         "team_review" -> return ToolResult(teamReview(sessionId, s("task_id"), s("verdict"), s("note")))
@@ -233,7 +237,7 @@ internal suspend fun AgentRunner.runTool(
                 return ToolResult("Autonomia desligada para ${ag.name}.")
             }
             if (dev.fluwy.app.device.DeviceCaps.BACKGROUND !in ag.deviceCaps)
-                return ToolResult("Agendamento não iniciado: primeiro habilite 'Executar em segundo plano' em Configurações > Agente > Permissões do dispositivo. O Android ainda pode interromper ciclos por bateria ou política do aparelho.")
+                return ToolResult("ERRO: agendamento não iniciado. Mude: primeiro habilite 'Executar em segundo plano' em Configurações > Agente > Permissões do dispositivo. O Android ainda pode interromper ciclos por bateria ou política do aparelho.")
             val mm = m.coerceIn(1, 1440)
             // Eleva o orçamento diário de agentes antigos (criados com o teto baixo de 300k) para
             // não pararem em silêncio em poucos ciclos. Mantém um valor maior já definido pelo usuário.
@@ -395,7 +399,7 @@ internal suspend fun AgentRunner.runTool(
         }
         "complete_step" -> {
             val plan = store.session(sessionId)?.items?.lastOrNull { it is ChatItem.Plan } as? ChatItem.Plan
-                ?: return ToolResult("Não há plano. Use update_plan primeiro.")
+                ?: return ToolResult("ERRO: não há plano. Mude: chame update_plan primeiro.")
             val idx = plan.phases.indexOfFirst { !it.done }
             if (idx < 0) return ToolResult("Todas as fases já estão concluídas.")
             store.replaceItem(sessionId, plan.copy(phases = plan.phases.mapIndexed { i, p -> if (i == idx) p.copy(done = true) else p }))
@@ -462,7 +466,7 @@ internal suspend fun AgentRunner.runTool(
         } else ""
         val toolOutput = if (staleSnapshot) {
             "ERRO: $detail. Nenhuma ação foi executada. Atualizei a tela automaticamente; descarte os IDs antigos e reidentifique o alvo com estes dados transitórios:\n$freshScreen"
-        } else "Erro: ${detail.take(300)}"
+        } else "ERRO ao executar ${call.name}: ${detail.take(300)}. Mude: ajuste os argumentos conforme o erro ou use outra ferramenta; não repita a mesma chamada."
         val safeDetail = if (accessibilityTool) "Falha Android; conteúdo de tela omitido por privacidade." else detail
         executions.fail(executionId, safeDetail)
         logActivity(sessionId, call.name, step, true, safeDetail)
@@ -472,7 +476,8 @@ internal suspend fun AgentRunner.runTool(
     }
     val out = SecretVault.redact(sessionId, out0)
     val commandFailed = Regex("""\[exit ([1-9]\d*)\]""").containsMatchIn(out)
-    val isError = out.startsWith("ERROR:") || out.startsWith("TIMEOUT:") || out.startsWith("PARTIAL:") || out.startsWith("ERRO:") || commandFailed
+    // Classificador único (mesmo do guard, do advisor e do bloqueio por assinatura) sobre o resultado bruto.
+    val isError = ToolFailureClassifier.isError(call.name, out) || commandFailed
     // Marcadores de falha específicos de ferramentas (não começam com ERRO:) também viram log.
     // Só na 1ª linha e fora de ferramentas que devolvem conteúdo de terceiros (busca, página, arquivo): ali a palavra é dado, não falha.
     val contentTool = call.name.startsWith("web_") || call.name in setOf("file_read", "notes_read", "memory_search", "knowledge_search")
@@ -500,8 +505,8 @@ internal suspend fun AgentRunner.runTool(
     val safeStepOutput = if (accessibilityTool)
         "Resultado de acessibilidade omitido do histórico por privacidade; conteúdo disponível apenas durante a tarefa ativa."
     else out.take(4000)
-    store.replaceItem(sessionId, step.copy(result = safeStepOutput, status = if (commandFailed || out.startsWith("ERROR:") || out.startsWith("TIMEOUT:") || out.startsWith("PARTIAL:") || out.startsWith("ERRO:")) StepStatus.ERROR else StepStatus.OK))
-    return ToolResult(out)
+    store.replaceItem(sessionId, step.copy(result = safeStepOutput, status = if (isError) StepStatus.ERROR else StepStatus.OK))
+    return ToolResult(out, isError = isError)
 }
 
 

@@ -10,7 +10,17 @@ object ContextPruner {
     const val MIN_LEN = 900
     const val MARK = "[… resultado antigo encurtado para economizar contexto; se precisar dele inteiro, refaça a ferramenta …]"
 
-    fun prune(llm: List<LlmMessage>, cut: Int): List<LlmMessage> {
+    /**
+     * Início do lote atual: resultados de ferramenta depois do último assistant com tool_calls ainda não foram vistos
+     * pelo modelo (chamadas paralelas) e nunca são recolhidos.
+     */
+    fun currentBatchStart(llm: List<LlmMessage>): Int {
+        val i = llm.indexOfLast { it.role == "assistant" && !it.toolCallsJson.isNullOrBlank() }
+        return if (i < 0) llm.size else i
+    }
+
+    fun prune(llm: List<LlmMessage>, cut0: Int): List<LlmMessage> {
+        val cut = minOf(cut0, currentBatchStart(llm))
         var changed = false
         val out = llm.mapIndexed { i, m ->
             val c = m.content
@@ -31,7 +41,8 @@ object ContextPruner {
      */
     fun clearOld(llm: List<LlmMessage>, keepLast: Int = 4, clearAtLeastChars: Int = 8_000, archive: ((String) -> String?)? = null): List<LlmMessage> {
         val toolIdx = llm.indices.filter { llm[it].role == "tool" }
-        val old = toolIdx.dropLast(keepLast).toSet()
+        val batch = currentBatchStart(llm)
+        val old = toolIdx.dropLast(keepLast).filter { it < batch }.toSet()
         var freed = 0
         val out = llm.mapIndexed { i, m ->
             val c = m.content

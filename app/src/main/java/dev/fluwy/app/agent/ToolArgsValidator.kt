@@ -29,6 +29,8 @@ object ToolArgsValidator {
         val props = (params["properties"] as? JsonObject) ?: JsonObject(emptyMap())
         val required = (params["required"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
         val raw = argsJson.ifBlank { "{}" }
+        if (raw.startsWith(dev.fluwy.app.llm.ReplyToolCalls.INVALID_ARGS_PREFIX))
+            return Result(argsJson, dev.fluwy.app.prompts.Prompts.render("tool_fail.truncated_args", mapOf("tool" to tool)))
         // Imagem/arquivo em base64 dentro dos argumentos estoura a resposta do modelo e corta o JSON.
         Regex("data:[a-z]+/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]{20000,}").find(raw)?.let {
             return Result(argsJson, "ERRO: $tool não foi executada — os argumentos trazem um arquivo inteiro em base64 (${it.value.length / 1024} KB). " +
