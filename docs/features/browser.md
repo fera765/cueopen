@@ -147,3 +147,6 @@ Fontes sobre o comportamento do renderer: "Handle WebView termination" e "Managi
 - Cada WebView física custa dezenas de MB (DOM + JS heap + tiles); por isso abas viram estado serializado, não WebViews.
 - `WebView.pauseTimers()` é **global** (pausaria o WhatsApp); não há freeze/discard real de página por WebView como no Chrome — só eventos do Page Lifecycle e `onPause()` por view.
 - Sem modo headless: o WebView precisa de uma View anexada (stage offscreen); "JS-only" de verdade exige outro motor (o modo http cobre os casos sem render).
+
+### Diálogos JS
+`alert`/`confirm`/`prompt`/`beforeunload` são resolvidos na hora (`JsDialogPolicy`): alert e beforeunload aceitos, confirm e prompt cancelados. Antes travavam a página no palco off-screen.

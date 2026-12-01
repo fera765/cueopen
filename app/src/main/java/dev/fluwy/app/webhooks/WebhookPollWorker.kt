@@ -29,7 +29,7 @@ class WebhookPollWorker(ctx: Context, params: WorkerParameters) : CoroutineWorke
         runCatching { WebhookHub.start(app) }
         WebhookPollLoop.sync(app)
         val now = System.currentTimeMillis()
-        WebhookHub.all(app).filter { it.enabled && it.origin == HubWebhook.ORIGIN_POLL && WebhookPollPolicy.overdue(it, now) && !WebhookPollLoop.alive(it.slug) }
+        WebhookHub.all(app).filter { it.enabled && it.origin == HubWebhook.ORIGIN_POLL && WebhookPollPolicy.overdue(it, now) && !WebhookPollLoop.alive(it.slug) && WebhookHub.hasConsumers(app, it.slug) }
             .forEach { runCatching { poll(app, it.slug) } }
         return Result.success()
     }

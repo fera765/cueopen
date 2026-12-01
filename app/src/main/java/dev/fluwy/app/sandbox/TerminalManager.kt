@@ -368,7 +368,9 @@ class TerminalManager(private val ctx: Context, private val sandbox: Sandbox) {
                     // O out.log é escrito no filesystem do Android via bind-mount do proot; aguarda
                     // brevemente a visibilidade do arquivo antes de ler (evita leitura prematura vazia).
                     var waited = 0
-                    while (!outputFile.isFile && waited < 3_000) { delay(50); waited += 50 }
+                    // Com exit conhecido o comando terminou: sob carga (vários agentes em paralelo) o arquivo demora mais a aparecer.
+                    val maxWait = if (exit != null) 10_000 else 3_000
+                    while (!outputFile.isFile && waited < maxWait) { delay(50); waited += 50 }
                     if (!outputFile.isFile && exit == null) {
                         // O prompt nunca voltou e a captura não existe: havia OUTRO processo em primeiro plano
                         // (ex.: servidor) recebendo o que foi digitado. O Ctrl+C acima o interrompeu; não mata o

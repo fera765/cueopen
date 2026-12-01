@@ -14,19 +14,27 @@ object ToolFailureClassifier {
     private val warnPrefixes = listOf("[Você já leu exatamente", "AVISO: releitura")
     private val exitRe = Regex("""\[exit ([1-9]\d*)\]""")
 
-    fun isError(tool: String, raw: String): Boolean {
+    fun isError(tool: String, raw: String, command: String = ""): Boolean {
         val t = raw.trimStart()
         if (prefixes.any { t.startsWith(it) }) return true
         if (warnPrefixes.any { t.startsWith(it) }) return true
-        if (exitRe.containsMatchIn(raw) && !benignShellProbe(tool, raw)) return true
+        if (exitRe.containsMatchIn(raw) && !benignShellProbe(tool, raw, command)) return true
         if (tool.startsWith("webapi_") && raw.take(4_000).contains("\"ok\":false")) return true
         return false
     }
 
     /** grep sem achado / `test` falso / curl checando servidor: saída esperada, não falha. */
-    fun benignShellProbe(tool: String, raw: String): Boolean = tool == "shell" &&
-        Regex("""\[exit (1|7|22)\]""").containsMatchIn(raw) && raw.length < 260 &&
-        !Regex("(?i)error|erro|traceback|fatal|exception|denied|not found").containsMatchIn(raw)
+    fun benignShellProbe(tool: String, raw: String, command: String = ""): Boolean = tool == "shell" &&
+        Regex("""\[exit (1|7|22)\]""").containsMatchIn(raw) &&
+        !FATAL.containsMatchIn(raw.trimEnd().lines().takeLast(4).joinToString("\n")) &&
+        (raw.length < 260 || (Regex("""\[exit 1\]""").containsMatchIn(raw) && lastIsProbe(command)))
+
+    private val FATAL = Regex("(?i)error|erro|traceback|fatal|exception|denied|not found|no such file|unrecognized option")
+    /** Último comando da cadeia (depois de &&, ;, ||, |) é um teste cujo exit 1 quer dizer "nada encontrado"/"falso". */
+    fun lastIsProbe(command: String): Boolean {
+        val last = command.trim().split(Regex("""&&|\|\||;|\|""")).map { it.trim() }.lastOrNull { it.isNotEmpty() && it != "done" && it != "fi" }?.removePrefix("do ")?.removePrefix("then ")?.trim() ?: return false
+        return Regex("""^(e|f)?grep\b|^test\b|^\[|^diff\b|^cmp\b|^head\b|^wc\b""").containsMatchIn(last)
+    }
 
     /** Primeira linha útil do erro (para mensagens curtas). */
     fun firstLine(raw: String, max: Int = 400): String =

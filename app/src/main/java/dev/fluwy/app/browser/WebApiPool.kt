@@ -29,6 +29,15 @@ object WebApiPool {
             ?: idx.minByOrNull { slots[it].lastUsed } ?: 0
     }
 
+    /** Mesmo site (domínio registrável: duck.ai, mercadolivre.com.br): subdomínio/redirecionamento interno conta como chegou. */
+    fun site(url: String): String {
+        val h = runCatching { java.net.URI(url.trim()).host }.getOrNull()?.lowercase()?.removePrefix("www.") ?: return ""
+        val p = h.split('.')
+        val n = if (p.size >= 3 && p.last().length == 2 && p[p.size - 2].length <= 3) 3 else 2
+        return p.takeLast(n).joinToString(".")
+    }
+    fun sameOrigin(current: String, target: String): Boolean = site(target).isEmpty() || site(current) == site(target)
+
     // ---- abas virtuais: sessionStorage por origem (limite de BYTES, não de abas) ----
     private const val MAX_BYTES = 2_000_000
     private val tabs = ConcurrentHashMap<String, Pair<Long, String>>()

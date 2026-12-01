@@ -54,6 +54,14 @@ internal object WebhookPollLoop {
                 withTimeoutOrNull(60_000) { wake.receive() }
                 continue
             }
+            // Sem gatilho/fluxo usando o webhook: não verifica (o diag mostrou Gmail a cada minuto disputando a única aba
+            // das Web APIs). A linha de base é refeita quando um consumidor aparecer, sem rajada de eventos antigos.
+            if (WebhookPollPolicy.idle(WebhookHub.hasConsumers(app, slug))) {
+                if (h.pollStatus != WebhookPollPolicy.IDLE_STATUS) { WebhookHub.queue(app).updateHook(slug) { it.copy(pollStatus = WebhookPollPolicy.IDLE_STATUS, baselineDone = false, nextPollAt = null) }; WebhookHub.touch() }
+                val poked = withTimeoutOrNull(60_000) { wake.receive(); true } == true
+                if (poked) runCatching { WebhookPollWorker.pollOutcome(app, slug) }
+                continue
+            }
             val due = maxOf(h.nextPollAt ?: 0L, h.retryUntil)
             if (due > now) {
                 // Acordado antes da hora (Verificar agora): roda já, exceto quando a fonte pediu espera (Retry-After).

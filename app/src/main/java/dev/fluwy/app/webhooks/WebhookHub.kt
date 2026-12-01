@@ -184,6 +184,11 @@ object WebhookHub {
 
     fun kick() { wake.trySend(Unit) }
 
+    /** Algum gatilho de chat ou fluxo ativo consome este webhook? Sem consumidor, o poll não gasta a aba das Web APIs. */
+    fun hasConsumers(ctx: Context, slug: String): Boolean =
+        queue(ctx).state().chatTriggers.any { it.enabled && it.slug == slug } ||
+            WorkflowStore.flows.value.any { w -> w.enabled && w.nodes.any { it.type == NODE_TYPE && it.config["webhook"].orEmpty().trim() == slug } }
+
     /** O escutador do WhatsApp precisa rodar mesmo com o "webhook do WhatsApp" desligado se algo consome o item whatsapp. */
     fun wantsWhatsApp(ctx: Context): Boolean {
         val h = queue(ctx).hook(HubWebhook.WHATSAPP_SLUG) ?: return false
