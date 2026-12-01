@@ -60,7 +60,12 @@ import kotlinx.coroutines.withContext
 @Composable
 fun TimelineItem(item: ChatItem, onOpenComputer: (String) -> Unit, onOpenMedia: (String) -> Unit = {}, sessionId: String? = null, nav: androidx.navigation.NavController? = null, onSend: ((String) -> Unit)? = null, onReply: ((ChatItem.Assistant) -> Unit)? = null) {
     when (item) {
-        is ChatItem.User -> UserBubble(item)
+        is ChatItem.User -> when (val v = dev.fluwy.app.data.ChatVisibility.view(item)) {
+            is dev.fluwy.app.data.ChatVisibility.View.Text -> UserBubble(if (v.text == item.text) item else item.copy(text = v.text))
+            is dev.fluwy.app.data.ChatVisibility.View.Chip -> SelectionChip(v.label)
+            is dev.fluwy.app.data.ChatVisibility.View.Event -> EventCard(v)
+            dev.fluwy.app.data.ChatVisibility.View.Hidden -> Unit
+        }
         is ChatItem.Assistant -> AssistantText(item, onSend, onReply)
         is ChatItem.Step -> when (item.tool) {
             dev.fluwy.app.agent.TEAM_MEMBER_STEP -> TeamMemberPill(item, nav)
@@ -345,14 +350,15 @@ internal fun InfoRow(icon: ImageVector, text: String, tint: Color = Fluwy.c.ink2
 }
 
 @Composable
-internal fun DoneRow(onCopy: () -> Unit, onShare: () -> Unit) {
+internal fun DoneRow(onCopy: () -> Unit, onShare: () -> Unit, session: Session? = null) {
     val c = Fluwy.c
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         listOf(Icons.Rounded.ContentCopy to onCopy, Icons.Rounded.IosShare to onShare).forEach { (ic, fn) ->
             Box(Modifier.size(30.dp).clip(CircleShape).clickable(onClick = fn), contentAlignment = Alignment.Center) {
                 Icon(ic, null, Modifier.size(16.dp), tint = c.ink3)
             }
         }
+        if (session != null) FeedbackButtons(session)
     }
 }
 
@@ -482,7 +488,7 @@ fun sessionMarkdown(s: Session): String = buildString {
         when (i) {
             is ChatItem.User -> {
                 i.replyTo?.let { appendLine("> Mensagem do agente citada:\n> ${it.lines().joinToString("\n> ")}\n") }
-                appendLine("**Você:** ${i.text}\n")
+                dev.fluwy.app.data.ChatVisibility.visibleText(i.text)?.let { appendLine("**Você:** $it\n") }
             }
             is ChatItem.Assistant -> appendLine("**Fluwy Bot:** ${i.text}\n")
             is ChatItem.Step -> appendLine("> ${i.title}: `${i.args}`")

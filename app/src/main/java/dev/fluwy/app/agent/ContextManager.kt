@@ -274,7 +274,7 @@ class ContextManager(private val store: Store, private val sandbox: Sandbox, pri
         runCatching { autoNotes(current, summary, updated.compactions) }
         runCatching {
             store.addItem(current.id, dev.fluwy.app.data.ChatItem.Step(tool = "compact", title = "Contexto compactado", args = "compactação ${updated.compactions}",
-                result = summary.take(12_000), status = dev.fluwy.app.data.StepStatus.OK))
+                result = dev.fluwy.app.data.ChatVisibility.COMPACT_NOTE, status = dev.fluwy.app.data.StepStatus.OK))
         }
         postCompactSize[current.id] = estimateTokens(updated.llm) + estimateTokens(updated.summary)
         return updated

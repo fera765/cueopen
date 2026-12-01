@@ -201,7 +201,8 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
         // O schema enviado ao provider também é uma allowlist de execução para esta volta.
         val exposedToolNames = stepTools.mapNotNull(::toolName).toSet()
         ExecutionLedger.setAllowed(sessionId, exposedToolNames)
-        val sys = LlmMessage("system", systemPrompt(sessionId, agent, s, contextPlan, allowDeviceTools = tokenBudgetOverride == null))
+        val sys = LlmMessage("system", PromptCacheLayout.stabilize(systemPrompt(sessionId, agent, s, contextPlan, allowDeviceTools = tokenBudgetOverride == null) +
+            memoryAndFeedbackContext(s.llm.lastOrNull { it.role == "user" }?.content.orEmpty())))
         val activeHistory = s.llm.map { AccessibilityToolHistory.forActiveModel(it, transientAccessibilityOutputs) }
         var history = ctxMgr.microCompact(activeHistory, sessionId)
         if (history.firstOrNull()?.role != "user") history = listOf(LlmMessage("user", dev.fluwy.app.prompts.Prompts.render("loop.18", mapOf<String, Any?>("lb" to "{{")))) + history

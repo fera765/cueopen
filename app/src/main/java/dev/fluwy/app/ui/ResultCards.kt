@@ -8,7 +8,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -29,6 +29,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
 import dev.fluwy.app.FluwyApp
+import dev.fluwy.app.agent.cards.CardSelection
+import dev.fluwy.app.agent.cards.CardsView
 import dev.fluwy.app.data.CardEntry
 import dev.fluwy.app.data.ChatItem
 import dev.fluwy.app.ui.theme.Fluwy
@@ -39,63 +41,79 @@ import kotlinx.coroutines.delay
 fun ResultCards(item: ChatItem.Cards, sessionId: String?, onSend: ((String) -> Unit)?) {
     val c = Fluwy.c
     val ctx = LocalContext.current
+    var full by remember { mutableStateOf(false) }
     fun open(url: String) {
         if (!url.startsWith("http")) return
         runCatching { CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(ctx, Uri.parse(url)) }
     }
+    val selectable = CardsView.selectable(item)
     fun select(n: Int) {
         val e = item.items.getOrNull(n) ?: return
         if (sessionId == null || item.selected >= 0) return
         // A escolha fica registrada no card (persistida na sessão) e vai para o agente responsável por esta conversa.
         FluwyApp.instance.store.replaceItem(sessionId, item.copy(selected = n))
-        onSend?.invoke("[Seleção] Escolhi o item ${n + 1} dos resultados \"${item.title.ifBlank { item.kind }}\": ${e.title}" +
-            (if (e.price.isNotBlank()) " — ${e.price}" else "") + (if (e.source.isNotBlank()) " — ${e.source}" else "") +
-            (if (e.url.isNotBlank()) "\n${e.url}" else "") + (if (e.ref.isNotBlank()) "\n(ref ${e.ref})" else "") +
-            "\nSiga com este item. Antes de qualquer compra, pagamento ou ação irreversível, peça minha confirmação.")
+        onSend?.invoke(CardSelection.message(item, n, e))
     }
-    val product = item.kind == "product"
+    val inline = CardsView.inline(item.items)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (item.title.isNotBlank()) Text(item.title, fontSize = 13.sp, color = c.ink2, fontWeight = FontWeight.SemiBold)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (item.title.isNotBlank()) Text(item.title, fontSize = 13.sp, color = c.ink2, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            else Spacer(Modifier.weight(1f))
+            if (inline.hidden > 0) Text("Ver mais (${inline.hidden})", fontSize = 12.sp, color = c.accent, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clip(CircleShape).clickable { full = true }.padding(horizontal = 8.dp, vertical = 4.dp))
+        }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            itemsIndexed(item.items) { n, e ->
-                val chosen = item.selected == n
-                Column(
-                    Modifier.width(if (product) 168.dp else 240.dp).clip(RoundedCornerShape(14.dp)).background(c.surface)
-                        .then(if (chosen) Modifier.border(2.dp, c.accent, RoundedCornerShape(14.dp)) else Modifier)
-                        .clickable { if (product && item.selected < 0) select(n) else open(e.url) }
-                ) {
-                    if (e.image.startsWith("http")) Box {
-                        SubcomposeAsyncImage(e.image, e.title, Modifier.fillMaxWidth().height(if (product) 150.dp else 130.dp).background(androidx.compose.ui.graphics.Color.White),
-                            contentScale = if (product) ContentScale.Fit else ContentScale.Crop,
-                            loading = { Box(Modifier.fillMaxSize().background(c.surface2)) },
-                            error = { Box(Modifier.fillMaxSize().background(c.surface2), contentAlignment = Alignment.Center) { Text("sem imagem", fontSize = 10.sp, color = c.ink3) } })
-                        if (e.badge.isNotBlank()) Text(e.badge, fontSize = 10.sp, color = androidx.compose.ui.graphics.Color.White, fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(6.dp).clip(RoundedCornerShape(6.dp)).background(androidx.compose.ui.graphics.Color(0xCC111111)).padding(horizontal = 6.dp, vertical = 2.dp))
-                    }
-                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(e.title, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        if (e.price.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(e.price, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = c.ink)
-                            if (e.oldPrice.isNotBlank()) { Spacer(Modifier.width(6.dp)); Text(e.oldPrice, fontSize = 11.sp, color = c.ink3, textDecoration = TextDecoration.LineThrough) }
-                        }
-                        if (e.subtitle.isNotBlank()) Text(e.subtitle, fontSize = 11.sp, color = c.ink2, maxLines = if (product) 2 else 3, overflow = TextOverflow.Ellipsis)
-                        val meta = listOf(e.source, e.date, e.rating.takeIf { it.isNotBlank() }?.let { "★ $it" }.orEmpty()).filter { it.isNotBlank() }
-                        if (meta.isNotEmpty()) Text(meta.joinToString(" · "), fontSize = 10.sp, color = c.ink3, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (product) Text(if (chosen) "Selecionado ✓" else if (item.selected >= 0) "" else "Selecionar", fontSize = 11.sp, color = c.accent, fontWeight = FontWeight.SemiBold)
-                            Spacer(Modifier.weight(1f))
-                            if (e.url.startsWith("http")) Icon(Icons.Rounded.OpenInNew, "Abrir", Modifier.size(16.dp).clickable { open(e.url) }, tint = c.ink3)
-                        }
-                    }
-                }
+            items(inline.shown, key = { it.index }) { (n, e) ->
+                ResultCardTile(item, n, e, Modifier.width(if (item.kind == "product") 168.dp else 240.dp), selectable,
+                    onClick = { if (selectable && item.selected < 0) select(n) else open(e.url) }, onOpen = { open(e.url) })
             }
         }
         // Atalhos de escolha (como no exemplo): um toque já registra a seleção.
-        if (product && item.selected < 0 && item.items.size > 1) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (selectable && item.selected < 0 && item.items.size in 2..8) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             item.items.take(4).forEachIndexed { n, e ->
                 Box(Modifier.clip(CircleShape).background(c.surface2).clickable { select(n) }.padding(horizontal = 10.dp, vertical = 6.dp)) {
                     Text(e.title.split(' ').take(3).joinToString(" "), fontSize = 11.sp, maxLines = 1)
                 }
+            }
+        }
+    }
+    if (full) ResultCardsFull(item, selectable, onDismiss = { full = false }, onSelect = { n -> full = false; select(n) }, onOpen = { open(it) })
+}
+
+/** Um card com altura fixa: imagem com proporção fixa, textos com maxLines e ações ancoradas no rodapé. */
+@Composable
+fun ResultCardTile(item: ChatItem.Cards, n: Int, e: CardEntry, modifier: Modifier, selectable: Boolean, onClick: () -> Unit, onOpen: () -> Unit) {
+    val c = Fluwy.c
+    val product = item.kind == "product"
+    val chosen = item.selected == n
+    Column(
+        modifier.height(CardsView.cardHeightDp(item.kind).dp).clip(RoundedCornerShape(14.dp)).background(c.surface)
+            .then(if (chosen) Modifier.border(2.dp, c.accent, RoundedCornerShape(14.dp)) else Modifier)
+            .clickable { onClick() }
+    ) {
+        Box(Modifier.fillMaxWidth().aspectRatio(if (product) 1.1f else 16f / 9f).background(if (product) androidx.compose.ui.graphics.Color.White else c.surface2)) {
+            if (e.image.startsWith("http")) SubcomposeAsyncImage(e.image, e.title, Modifier.fillMaxSize(),
+                contentScale = if (product) ContentScale.Fit else ContentScale.Crop,
+                loading = { Box(Modifier.fillMaxSize().background(c.surface2)) },
+                error = { Box(Modifier.fillMaxSize().background(c.surface2), contentAlignment = Alignment.Center) { Text("sem imagem", fontSize = 10.sp, color = c.ink3) } })
+            else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("sem imagem", fontSize = 10.sp, color = c.ink3) }
+            if (e.badge.isNotBlank()) Text(e.badge, fontSize = 10.sp, color = androidx.compose.ui.graphics.Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                modifier = Modifier.padding(6.dp).clip(RoundedCornerShape(6.dp)).background(androidx.compose.ui.graphics.Color(0xCC111111)).padding(horizontal = 6.dp, vertical = 2.dp))
+        }
+        Column(Modifier.padding(10.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(e.title, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis)
+            if (e.price.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(e.price, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = c.ink, maxLines = 1)
+                if (e.oldPrice.isNotBlank()) { Spacer(Modifier.width(6.dp)); Text(e.oldPrice, fontSize = 11.sp, color = c.ink3, textDecoration = TextDecoration.LineThrough, maxLines = 1) }
+            }
+            if (e.subtitle.isNotBlank()) Text(e.subtitle, fontSize = 11.sp, color = c.ink2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val meta = listOf(e.source, e.date, e.rating.takeIf { it.isNotBlank() }?.let { "★ $it" }.orEmpty()).filter { it.isNotBlank() }
+            if (meta.isNotEmpty()) Text(meta.joinToString(" · "), fontSize = 10.sp, color = c.ink3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.weight(1f))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (selectable) Text(if (chosen) "Selecionado ✓" else if (item.selected >= 0) "" else "Selecionar", fontSize = 11.sp, color = c.accent, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.weight(1f))
+                if (e.url.startsWith("http")) Icon(Icons.Rounded.OpenInNew, "Abrir", Modifier.size(16.dp).clickable { onOpen() }, tint = c.ink3)
             }
         }
     }

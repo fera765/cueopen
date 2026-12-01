@@ -158,4 +158,5 @@ class BootReceiver : android.content.BroadcastReceiver() {
 object QuietRun {
     const val MARKER = "[SEM_NOVIDADES]"
     fun isQuiet(finalReply: String?): Boolean = finalReply?.contains(MARKER) == true
+    fun strip(text: String): String = text.replace(MARKER, "").trim()
 }

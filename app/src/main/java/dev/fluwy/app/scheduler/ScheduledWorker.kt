@@ -28,6 +28,7 @@ class ScheduledWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(
         val started = now()
         var status = RunStatus.FAILED
         var error = ""
+        var summary = ""
         try {
             val job = app.agent.send(session.id, dev.fluwy.app.prompts.Prompts.render("scheduled_run_header",
                 mapOf("clock" to dev.fluwy.app.agent.LocalClock.line(), "marker" to QuietRun.MARKER)) + "\n" + task.prompt)
@@ -48,7 +49,8 @@ class ScheduledWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(
                 QuietRun.isQuiet(s?.llm?.lastOrNull { it.role == "assistant" }?.content) -> RunStatus.QUIET
                 else -> RunStatus.OK
             }
-            notify(app, task.title, status, session.id, s)
+            summary = ScheduleFeed.summary(s)
+            notify(app, task.title, status, session.id, summary)
             return Result.success()
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             app.agent.stop(session.id)
@@ -60,7 +62,7 @@ class ScheduledWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(
             return Result.success()
         } finally {
             app.store.finishScheduledRun(id, ScheduledRun(startedAt = started, durationMs = now() - started,
-                status = status, error = error, sessionId = session.id, manual = manual))
+                status = status, error = error, sessionId = session.id, manual = manual, summary = summary))
             app.store.flush()
         }
     }
@@ -70,12 +72,13 @@ class ScheduledWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(
         return (step?.let { "${it.title}: ${it.result}" } ?: "A sessão terminou com erro.").take(200)
     }
 
-    private fun notify(app: FluwyApp, title: String, status: RunStatus, sessionId: String, s: Session?) {
-        val final = s?.items?.lastOrNull { it is ChatItem.Assistant } as? ChatItem.Assistant
+    /** Como no Grok: o resultado de cada execução chega como notificação (sem novidade = silenciosa; falha = alta). */
+    private fun notify(app: FluwyApp, title: String, status: RunStatus, sessionId: String, summary: String) {
         when {
             status == RunStatus.FAILED -> NotificationCenter.post("$title (falhou)", "A tarefa agendada falhou. Toque para ver o que aconteceu.", NotificationCenter.Priority.HIGH, NotificationCenter.Category.FAILURE, sessionId)
             status == RunStatus.QUIET -> NotificationCenter.post(title, "Execução sem novidades.", NotificationCenter.Priority.SILENT, NotificationCenter.Category.MONITOR, sessionId)
-            app.store.settings.notifyOnDone -> NotificationCenter.post("Tarefa agendada concluída", title + (final?.text?.let { ": " + it.take(200) } ?: ""), NotificationCenter.Priority.NORMAL, NotificationCenter.Category.DONE, sessionId)
+            else -> NotificationCenter.post("⏰ $title", summary.ifBlank { "Tarefa agendada concluída." }.take(600), NotificationCenter.Priority.NORMAL,
+                NotificationCenter.Category.DONE, sessionId, detail = summary)
         }
     }
 }

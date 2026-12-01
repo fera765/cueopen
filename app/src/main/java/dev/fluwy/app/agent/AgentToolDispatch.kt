@@ -206,42 +206,13 @@ internal suspend fun AgentRunner.runTool(
             if (call.name == "chat_webhook_trigger") return chatWebhookTriggerTool(sessionId, a)
             return ToolResult(webhookTool(sessionId, call.name, a))
         }
-        "cron_add" -> {
-            val title = s("title").trim().take(60); val prompt = s("prompt").trim()
-            if (title.isBlank() || prompt.isBlank()) return ToolResult("ERRO: informe title e prompt.")
-            val at = s("at").trim()
-            val now = java.util.Calendar.getInstance()
-            val start: Long? = runCatching {
-                if (Regex("^\\d\\d?:\\d\\d$").matches(at)) {
-                    val (h, min) = at.split(":").map { it.toInt() }
-                    require(h in 0..23 && min in 0..59)
-                    (now.clone() as java.util.Calendar).apply {
-                        set(java.util.Calendar.HOUR_OF_DAY, h); set(java.util.Calendar.MINUTE, min); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
-                        if (timeInMillis <= now.timeInMillis + 30_000) add(java.util.Calendar.DAY_OF_YEAR, 1)
-                    }.timeInMillis
-                } else SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).apply { isLenient = false }.parse(at.replace('T', ' ').take(16))!!.time
-            }.getOrNull()
-            if (start == null) return ToolResult("ERRO: horário inválido em at (recebido: \"${at.take(40)}\"). Use \"HH:mm\" ou \"yyyy-MM-dd HH:mm\", no horário local.")
-            if (start < System.currentTimeMillis() - 60_000) return ToolResult("ERRO: o horário informado já passou. Informe um horário futuro.")
-            val repeat = when (s("repeat").trim().lowercase()) {
-                "once" -> dev.fluwy.app.data.Repeat.ONCE; "half_hour" -> dev.fluwy.app.data.Repeat.HALF_HOUR; "hourly" -> dev.fluwy.app.data.Repeat.HOURLY
-                "weekly" -> dev.fluwy.app.data.Repeat.WEEKLY; "", "daily" -> dev.fluwy.app.data.Repeat.DAILY
-                else -> return ToolResult("ERRO: repeat deve ser once, half_hour, hourly, daily ou weekly.")
-            }
-            if (store.state.value.scheduled.count { it.enabled } >= 30) return ToolResult("RECUSADO: já existem 30 tarefas agendadas ligadas. Remova alguma com cron_remove antes de criar outra.")
-            val task = dev.fluwy.app.data.ScheduledTask(title = title, prompt = prompt, agentId = store.session(sessionId)?.agentId,
-                repeat = repeat, startAt = start, sourceSessionId = sessionId)
-            store.upsertScheduled(task)
-            dev.fluwy.app.scheduler.Scheduler.schedule(ctx, task)
-            val whenTxt = SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).format(Date(start))
-            store.addItem(sessionId, ChatItem.Step(tool = "cron_add", title = "Agendado: $title", args = "$whenTxt · ${repeat.name.lowercase()}", result = "", status = StepStatus.OK))
-            return ToolResult("Tarefa agendada (id ${task.id}): primeiro disparo em $whenTxt, repetição ${repeat.name.lowercase()}. Ela roda numa conversa nova a cada disparo e aparece em Agendadas. O Android pode atrasar alguns minutos por economia de bateria.")
-        }
+        "cron_add" -> return ToolResult(cronAddTool(sessionId, a))
+        "cron_update" -> return ToolResult(cronUpdateTool(sessionId, a))
         "cron_list" -> {
             val fmt = SimpleDateFormat("dd/MM HH:mm", Locale.getDefault())
             val list = store.state.value.scheduled
             return ToolResult(if (list.isEmpty()) "Nenhuma tarefa agendada." else list.joinToString("\n") { t ->
-                "- ${t.id} · ${t.title} · ${dev.fluwy.app.scheduler.ScheduleText.rule(t)} · próximo ${t.nextRunAt?.let { fmt.format(Date(it)) } ?: "—"} · último ${t.runs.firstOrNull()?.let { r -> fmt.format(Date(r.startedAt)) + " " + dev.fluwy.app.scheduler.ScheduleText.status(r.status) } ?: "nunca"} · ${if (t.enabled) "ativa" else "pausada"}"
+                "- ${t.id} · ${t.title} · ${dev.fluwy.app.scheduler.ScheduleText.rule(t)} · próximo ${t.nextRunAt?.let { fmt.format(Date(it)) } ?: "—"} · último ${t.runs.firstOrNull()?.let { r -> fmt.format(Date(r.startedAt)) + " " + dev.fluwy.app.scheduler.ScheduleText.status(r.status) } ?: "nunca"} · ${if (t.enabled) "ativa" else "pausada"}" + (t.runs.firstOrNull()?.summary?.takeIf { it.isNotBlank() }?.let { " · resultado: " + it.take(120) } ?: "")
             })
         }
         "cron_remove" -> {
@@ -603,6 +574,13 @@ internal suspend fun AgentRunner.executeTool(
                     .joinToString("\n\n") { "## ${it.title}\n${it.content.take(2_000)}" }
                     .ifBlank { "Nada relevante para \"$q\" na base de conhecimento. Tente sinônimos ou termos mais gerais." }
             }
+        }
+        "memory" -> {
+            val r = a["view_range"]?.let { runCatching { it.jsonArray.map { x -> x.jsonPrimitive.content.toInt() } }.getOrNull() }
+            val out = dev.fluwy.app.agent.memfiles.MemoryFilesTool.run(memFiles, s("command"), s("path"), s("file_text"), s("old_str"), s("new_str"),
+                i("insert_line"), s("insert_text"), s("new_path"), r)
+            if (s("command") != "view" && !out.startsWith("ERRO") && !out.startsWith("RECUSADO")) runCatching { dev.fluwy.app.agent.memfiles.MemoryFilesCurator.curate(memFiles) }
+            out
         }
         "memory_search" -> {
             val q = s("query").trim()

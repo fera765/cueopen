@@ -215,7 +215,7 @@ private fun PageConversation(spaceId: String) {
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         items.forEach { i ->
             when (i) {
-                is dev.fluwy.app.data.ChatItem.User -> Text("Você: " + i.text.take(300), fontSize = 13.sp, color = c.ink2)
+                is dev.fluwy.app.data.ChatItem.User -> Text("Você: " + dev.fluwy.app.data.ChatVisibility.visibleText(i.text).orEmpty().take(300), fontSize = 13.sp, color = c.ink2)
                 is dev.fluwy.app.data.ChatItem.Assistant -> Text(i.text.take(600), fontSize = 13.sp)
                 is dev.fluwy.app.data.ChatItem.Step -> Text("• " + i.title + " (" + i.result + ")", fontSize = 12.sp, color = c.accent)
                 else -> {}

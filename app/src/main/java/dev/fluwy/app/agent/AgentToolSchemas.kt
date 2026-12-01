@@ -431,6 +431,13 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
         put("query", str("O que procurar, em poucas palavras (ex.: política de troca, preço do plano anual)"))
         put("limit", int("Quantos documentos devolver (1 a 8; padrão 4)"))
     }, listOf("query")))
+    add(tool("memory", dev.fluwy.app.prompts.Prompts.render("memory_files.tool"), buildJsonObject {
+        put("command", buildJsonObject { put("type", "string"); put("enum", buildJsonArray { listOf("view", "create", "str_replace", "insert", "delete", "rename").forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }) })
+        put("path", str("Caminho dentro de /memories (ex.: /memories/preferencias.md ou /memories para listar)"))
+        put("file_text", str("create: conteúdo completo do arquivo")); put("old_str", str("str_replace: trecho exato (único)")); put("new_str", str("str_replace: novo trecho"))
+        put("insert_line", int("insert: inserir depois desta linha (0 = topo)")); put("insert_text", str("insert: texto a inserir"))
+        put("new_path", str("rename: novo caminho")); put("view_range", buildJsonObject { put("type", "array"); put("items", buildJsonObject { put("type", "integer") }); put("description", "view: [linha inicial, linha final]") })
+    }, listOf("command", "path")))
     add(tool("memory_search", "Busca fatos na memória de longo prazo, do mais ao menos relevante. Cada linha traz id, título, categoria e notas ligadas (→ [[…]]). Use palavras-chave (nomes, projetos, temas), não frases longas.", buildJsonObject { put("query", str("O que procurar")) }, listOf("query")))
     add(tool("skill_load",
         "Carrega uma skill listada em <available_skills> no prompt: devolve as instruções do SKILL.md e a árvore de arquivos da skill com caminhos completos em /root/skills/<nome>/. " +
@@ -490,14 +497,21 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
         add(tool("trigger_list", "Lista os gatilhos desta conversa (estado, última verificação, eventos).", buildJsonObject {}))
         add(tool("trigger_delete", "Remove um gatilho pelo id (veja os ids com trigger_list). A remoção é imediata e o gatilho para de disparar.", buildJsonObject { put("id", str("Id do gatilho")) }, listOf("id")))
     }
-    if (allowMultiAgent) add(tool("cron_add",
-        "Agenda uma tarefa para rodar sozinha num horário exato, em uma conversa nova e isolada (não mexe nesta). Use quando o usuário pedir algo com hora marcada: \"todo dia às 8h\", \"amanhã às 15:30\", \"toda segunda\". Para repetir por intervalo dentro desta mesma conversa, use set_schedule.",
+    if (allowMultiAgent) add(tool("cron_add", dev.fluwy.app.prompts.Prompts.render("schedule.tool_add"),
         buildJsonObject {
             put("title", str("Nome curto da tarefa"))
             put("prompt", str("Instrução completa e autossuficiente que será executada a cada disparo (a conversa nova não vê este chat)"))
-            put("at", str("Primeiro disparo, no horário local do aparelho: \"HH:mm\" (próxima ocorrência) ou \"yyyy-MM-dd HH:mm\""))
-            put("repeat", str("once | half_hour | hourly | daily | weekly (padrão: daily)"))
-        }, listOf("title", "prompt", "at")))
+            put("when", str("Quando, em linguagem natural: \"todo dia às 8h\", \"toda segunda às 9h30\", \"dias úteis às 7h\", \"todo mês dia 5 às 10h\", \"amanhã às 15h\", \"dia 10/12 às 9h\", \"a cada hora\" ou \"cron: 0 8 * * 1\""))
+            put("cron", str("Opcional: expressão cron de 5 campos (minuto hora dia mês dia-da-semana)"))
+            put("at", str("Legado: \"HH:mm\" ou \"yyyy-MM-dd HH:mm\" (prefira when)"))
+            put("repeat", str("Legado com at: once | half_hour | hourly | daily | weekly"))
+            put("confirmed", bool("true só depois de mostrar o entendimento ao usuário e ele confirmar"))
+        }, listOf("title", "prompt")))
+    if (allowMultiAgent) add(tool("cron_update", "Pausa (enabled=false), retoma (enabled=true) ou edita (title/prompt/when) uma tarefa agendada pelo id de cron_list. Edição de regra ou texto mostra a prévia e só salva com confirmed=true.",
+        buildJsonObject {
+            put("id", str("Id da tarefa")); put("enabled", bool("false = pausar; true = retomar")); put("title", str("Novo título")); put("prompt", str("Nova instrução"))
+            put("when", str("Nova regra em linguagem natural")); put("confirmed", bool("true depois de o usuário confirmar a edição"))
+        }, listOf("id")))
     if (allowMultiAgent) add(tool("cron_list", "Lista as tarefas agendadas por horário (id, título, repetição, próximo/último disparo, ligada ou não).", buildJsonObject {}))
     if (allowMultiAgent) add(tool("cron_remove", "Remove uma tarefa agendada, pelo id devolvido por cron_list ou cron_add.", buildJsonObject { put("id", str("Id da tarefa agendada")) }, listOf("id")))
     if (allowMultiAgent) add(tool("set_schedule", "Faz este agente trabalhar de forma autônoma e recorrente: o Android o acorda no intervalo definido, mesmo com o app fechado. Chame quando o usuário pedir para monitorar, acompanhar ou repetir algo ao longo do tempo. minutes é o intervalo entre os ciclos (ex.: 20; 1440 = uma vez por dia); minutes=0 desliga a autonomia.", buildJsonObject {
@@ -694,7 +708,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
             put("title", str("Título curto")); put("text", str("Mensagem objetiva (o que houve e o que fazer)"))
             put("priority", buildJsonObject { put("type", "string"); put("enum", buildJsonArray { listOf("silent", "low", "normal", "high", "critical").forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }) })
         }, listOf("title", "text", "priority")))
-    add(tool("show_cards", "Mostra resultados como cards visuais no chat (produtos, notícias, sites, resultados de busca, serviços). Use depois de coletar os dados de verdade (browser, web, conector): cada campo precisa ter vindo da fonte — nunca invente preço, nota, imagem ou link. SEMPRE mande 'image' (URL da foto do item como aparece na página/resultado; no browser use browser_js para ler o src das imagens se precisar) e 'url' do item — sem image, o app tenta buscar a foto pela url. 'badge' (ex.: Menor preço, Melhor avaliação) só quando comprovado entre os itens mostrados. Em produtos, o usuário pode tocar num card para escolher; a escolha chega como mensagem [Seleção].",
+    add(tool("show_cards", "Mostra resultados como cards visuais no chat (produtos, notícias, sites, resultados de busca, serviços). Use depois de coletar os dados de verdade (browser, web, conector): cada campo precisa ter vindo da fonte — nunca invente preço, nota, imagem ou link. SEMPRE mande 'image' (URL da foto do item como aparece na página/resultado; no browser use browser_js para ler o src das imagens se precisar) e 'url' do item — sem image, o app tenta buscar a foto pela url. 'badge' (ex.: Menor preço, Melhor avaliação) só quando comprovado entre os itens mostrados. Em produtos, o usuário pode tocar num card para escolher; a escolha chega como mensagem [Seleção]. MUITOS itens (mais de 12): NÃO mande todos — salve os dados num arquivo do workspace (JSON/JSONL/CSV, ou use a saída arquivada em .fluwy/out) e mande 'source' (caminho), 'items_path' (se a lista estiver dentro do JSON), 'mapping' (campo do card → template {{ ${'$'}json.campo }}) e 'items' com 1 item de exemplo; o app gera todos os cards e devolve erros curtos.",
         buildJsonObject {
             put("kind", buildJsonObject { put("type", "string"); put("enum", buildJsonArray { listOf("product", "news", "website", "search", "service").forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }); put("description", "Tipo dos cards") })
             put("title", str("Título curto acima dos cards (opcional)"))
@@ -710,6 +724,9 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
                     put("required", buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive("title")) })
                 })
             })
+            put("source", str("Opcional, para muitos itens: caminho de arquivo do workspace com os dados (JSON, JSONL ou CSV)"))
+            put("items_path", str("Opcional: caminho até a lista dentro do JSON (ex.: data.results)"))
+            put("mapping", buildJsonObject { put("type", "object"); put("description", "Com source: campo do card → template, ex.: {\"title\":\"{{ ${'$'}json.name }}\",\"price\":\"R$ {{ ${'$'}json.price.toFixed(2) }}\",\"url\":\"{{ ${'$'}json.link }}\"}") })
         }, listOf("kind", "items")))
     // Cofre: o agente vê só apelidos e gera QR Pix que o APP desenha no chat — chave, código e cartões nunca chegam à IA.
     add(tool("cofre_listar", "Lista o Cofre do usuário: chaves Pix (id e apelido) e cartões (só apelido e bandeira). Nenhum dado sensível é mostrado a você.", buildJsonObject {}))

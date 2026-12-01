@@ -117,6 +117,8 @@ internal fun AgentRunner.systemPrompt(
         .sortedWith(compareByDescending<dev.fluwy.app.skills.SkillPackage> { sk -> ToolContextPlanner.norm(sk.name.replace('-', ' ') + " " + sk.description).split(Regex("[^a-z0-9]+")).count { it in qWords } }
             .thenByDescending { it.name in pinned })
         .take(contextPlan?.skillsShown ?: Int.MAX_VALUE)
+        // Ordem fixa (alfabética) depois de escolher as relevantes: o bloco de skills não muda a cada pedido (cache de prefixo).
+        .sortedBy { it.name }
     val memories = ctxMgr.relevantMemories(query, agent?.id, maxChars = contextPlan?.memoryChars ?: 2400).also { ctxMgr.touch(it) }
     val knowledge = ctxMgr.relevantKnowledge(query, maxChars = contextPlan?.knowledgeChars ?: 4500)
     val notes = ctxMgr.readNotes(sessionId)

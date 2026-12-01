@@ -307,7 +307,7 @@ fun StatusDot(status: SessionStatus, online: Boolean = false) {
 }
 
 fun previewOf(i: dev.fluwy.app.data.ChatItem): String = when (i) {
-    is dev.fluwy.app.data.ChatItem.User -> i.text
+    is dev.fluwy.app.data.ChatItem.User -> dev.fluwy.app.data.ChatVisibility.visibleText(i.text).orEmpty()
     is dev.fluwy.app.data.ChatItem.Assistant -> i.text
     is dev.fluwy.app.data.ChatItem.Step -> i.title + " · " + i.args
     is dev.fluwy.app.data.ChatItem.Plan -> i.goal

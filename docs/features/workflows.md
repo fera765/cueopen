@@ -104,7 +104,8 @@ flowchart TD
 | Gatilhos (`WfNodesTrigger`) | `trigger_manual`, `trigger_schedule`, `trigger_webhook`, `trigger_whatsapp`, `trigger_error` |
 | IA (`WfNodesAi`, `WfNodesAtendente`) | `ai`, `ai_decide`, `agent`, `atendente` |
 | Apps (`WfNodesApps`, `WfNodesHttp`) | `connector`, `webapi`, `http`, `shell`, `mcp` (oculto, legado) |
-| Lógica (`WfNodesLogic`) | `set`, `if`, `if_new`, `split_out`, `aggregate`, `delay` |
+| Lógica (`WfNodesLogic`) | `set` (opção "manter os outros campos"), `if`, `if_new`, `split_out`, `aggregate`, `delay` |
+| Fluxo n8n (`WfNodesFlow`, schema em `WfFlowTypes`) | `switch` (4 regras → portas `0`–`3` + `fallback`; "só a primeira"/"todas"), `merge` (append, combinar por posição, por campo, entrada 1/2), `split_batches` (portas `loop`/`done`), `wait` (intervalo ou até HH:mm, ≤ 60 min), `code` (modelo JSON de expressões, por item ou uma vez) |
 | Humano/saída (`WfNodesHuman`) | `approval`, `review`, `notify` |
 
 ## Gatilhos
@@ -148,7 +149,16 @@ Config `webhook=<slug>` (+ `filter` opcional por palavras). A saída do nó **é
 4. Se envia algo para fora, trate `c.run.trigger == "test"` com `simulated`.
 5. Opcional: preset na paleta e modelo em `WorkflowTemplates.kt`.
 
+## Paridade com o n8n (resumo)
+- **Itens** `{json, binary}`: `WfItem.binary` (metadados do arquivo: `fileName`, `mimeType`, `path`…), lido por `{{ $binary.x }}`, preservado pelo Merge, pelos dados fixados (`[{json, binary}]`) e pelo Code.
+- **Expressões**: além das listadas acima, `{{ $items() }}` (itens de entrada) e `{{ $items("Nome") }}` (saída de um nó), cada um como `{json, binary?}`.
+- **Merge** recebe as entradas separadas por origem (`WfNodeCtx.inputs`, na ordem das ligações).
+- **Loop**: `split_batches` entrega um item por lote na porta `loop` (os nós seguintes rodam uma vez por lote, ou seja, as voltas do loop) e todos os itens em `done`; não há aresta de volta (o executor ignora ciclos).
+- Já existiam: execução por item, pin, histórico por nó (`WfStep`), retry e continuar em erro por nó, `trigger_error`, HTTP Request, Set, IF. Testes: `WfN8nParityTest`.
+
 ## Limitações conhecidas
+- `code` não executa JavaScript (o app não roda código arbitrário): só o modelo de expressões seguras.
+- `wait` respeita o teto de 60 min por execução; esperas longas devem usar gatilho agendado.
 
 - Um fluxo não roda em paralelo consigo mesmo (WhatsApp guarda pendentes).
 - Itens pareados são por índice (sem `pairedItem` completo do n8n): `$node["X"].json` usa o item de mesmo índice, ou o primeiro.

@@ -128,7 +128,7 @@ object NotificationCenter {
         lastByKey[dedupeKey] = now
         if (lastByKey.size > 500) lastByKey.entries.removeIf { now - it.value > DEDUPE_MS }
         val id = if (_history.value.any { it.id == now }) now + 1 else now
-        val entry = Entry(id, now, title.take(120), plain(text).take(600), priority.name, category.name, sessionId, agent, needsAction,
+        val entry = Entry(id, now, title.take(120), plain(dev.fluwy.app.data.ChatVisibility.visibleText(text) ?: "").take(600), priority.name, category.name, sessionId, agent, needsAction,
             detail = detail.take(8_000), route = route, routeLabel = routeLabel, page = page && (detail.isNotBlank() || view.isNotBlank()),
             view = view.takeIf { it.length <= 120_000 }.orEmpty())
         // Views são grandes: só as 40 mais recentes guardam o UI kit (as antigas ficam com o texto).

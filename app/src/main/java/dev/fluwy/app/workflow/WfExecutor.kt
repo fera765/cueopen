@@ -48,6 +48,7 @@ class WfExecutor(
         val steps = mutableListOf<WfStep>()
         val (order, edges) = plan(w, startId, until)
         val inbox = HashMap<String, MutableList<WfItem>>()
+        val bySource = HashMap<String, LinkedHashMap<String, MutableList<WfItem>>>()
         val firstParent = HashMap<String, String>()
         inbox[startId] = startItems.toMutableList()
         for (id in order) {
@@ -60,7 +61,7 @@ class WfExecutor(
             hooks.step(running, false)
             val expr = WfExprCtx(input.firstOrNull() ?: WfItem.EMPTY, 0, input, outputs.toMap(), labels, run.id,
                 if (run.trigger == "test" || run.trigger == "manual") "test" else "production", w.id, w.name, w.enabled, triggerId ?: startId, firstParent[id], legacyVars, t0)
-            val r = runNode(node, input, WfNodeCtx(w, run, node, expr) { hooks.status(it) }, usePins)
+            val r = runNode(node, input, WfNodeCtx(w, run, node, expr, { hooks.status(it) }, inputs(id, edges, bySource)), usePins)
             val outItems = r.ports.values.flatten()
             val step = running.copy(status = if (r.fatal == null) "ok" else "error", finishedAt = now(), output = WfItems.toText(outItems).take(20_000),
                 error = (r.fatal ?: r.softError).orEmpty().take(1_500), sessionId = r.sessionId, items = outItems.size, attempts = r.attempts, pinned = r.pinned)
@@ -70,10 +71,19 @@ class WfExecutor(
             outputs[id] = outItems
             for (e in edges.filter { it.from == id }) {
                 val items = if (e.port == "main") r.ports["main"] ?: r.ports.filterKeys { it != "error" }.values.flatten() else r.ports[e.port].orEmpty()
-                if (items.isNotEmpty()) { inbox.getOrPut(e.to) { mutableListOf() } += items; firstParent.putIfAbsent(e.to, id) }
+                if (items.isNotEmpty()) {
+                    inbox.getOrPut(e.to) { mutableListOf() } += items; firstParent.putIfAbsent(e.to, id)
+                    bySource.getOrPut(e.to) { LinkedHashMap() }.getOrPut(id) { mutableListOf() } += items
+                }
             }
         }
         return WfExecResult(true, outputs = outputs, steps = steps)
+    }
+
+    /** Entradas de um nó na ordem das ligações (entrada 1, entrada 2…); origens que não entregaram nada ficam vazias. */
+    private fun inputs(id: String, edges: List<WfEdge>, bySource: Map<String, Map<String, List<WfItem>>>): List<List<WfItem>> {
+        val got = bySource[id].orEmpty()
+        return edges.filter { it.to == id }.map { it.from }.distinct().map { got[it].orEmpty() }
     }
 
     private class NodeRun(val ports: Map<String, List<WfItem>>, val fatal: String? = null, val softError: String? = null,
