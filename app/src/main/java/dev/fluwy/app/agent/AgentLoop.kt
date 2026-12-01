@@ -158,7 +158,8 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
         var s = store.session(sessionId) ?: return
         val agent = store.agent(s.agentId)
         setActivity(sessionId, Activity(Activity.Kind.THINKING, "Pensando"))
-        if (s.autoCompact && ctxMgr.estimateTokens(s.llm) + ctxMgr.estimateTokens(s.summary) >= store.settings.contextBudget) {
+        val effBudget = ctxMgr.effectiveBudget()
+        if (s.autoCompact && ctxMgr.estimateTokens(s.llm) + ctxMgr.estimateTokens(s.summary) >= effBudget * 6 / 10) {
             setActivity(sessionId, Activity(Activity.Kind.THINKING, "Compactando contexto"))
             val before = s.compactions
             val tokensBefore = ctxMgr.estimateTokens(s.llm) + ctxMgr.estimateTokens(s.summary)
@@ -172,11 +173,11 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
             // OpenBot 0.71: compactar sem liberar espaço vira ciclo (um chat chegou a 559 compactações). Na 3ª, para.
             var tokensAfter = ctxMgr.estimateTokens(s.llm) + ctxMgr.estimateTokens(s.summary)
             // O resumo não liberou espaço (o peso está no fim do histórico): corte forte antes de desistir.
-            if (CompactionProgress.useless(tokensBefore, tokensAfter, store.settings.contextBudget)) {
+            if (tokensBefore >= effBudget && CompactionProgress.useless(tokensBefore, tokensAfter, effBudget)) {
                 s = ctxMgr.hardShrink(s)
                 tokensAfter = ctxMgr.estimateTokens(s.llm) + ctxMgr.estimateTokens(s.summary)
             }
-            if (CompactionProgress.useless(tokensBefore, tokensAfter, store.settings.contextBudget)) {
+            if (tokensBefore >= effBudget && CompactionProgress.useless(tokensBefore, tokensAfter, effBudget)) {
                 if (++uselessCompactions >= CompactionProgress.MAX_USELESS) {
                     runCatching { dev.fluwy.app.diag.ErrorLog.log("agent", "Compactação sem efeito $uselessCompactions vezes ($tokensBefore → $tokensAfter tokens; orçamento ${store.settings.contextBudget}); turno encerrado.", sessionId, "compact") }
                     store.addItemUnique(sessionId, ChatItem.Error(text = CompactionProgress.message(tokensAfter, store.settings.contextBudget)))
@@ -781,6 +782,8 @@ internal suspend fun AgentRunner.callModelWithRecovery(
                 retryable = true,
                 responseTruncated = true,
             )
+            // Resposta completa: zera o contador de cortes (o limite vale para cortes SEGUIDOS, não para a tarefa toda).
+            truncNudges.remove(sessionId)
             return response
         } catch (c: kotlinx.coroutines.CancellationException) {
             throw c
@@ -827,6 +830,13 @@ internal suspend fun AgentRunner.callModelWithRecovery(
             if (llmFailure?.responseTruncated == true && attempt >= 2 && (truncNudges.merge(sessionId, 1, Int::plus) ?: 1) <= 3) {
                 setActivity(sessionId, Activity(Activity.Kind.THINKING, "Resposta longa demais — dividindo em partes menores"))
                 scope.launch { send(sessionId, TRUNCATION_NUDGE, showUserMessage = false, directiveSuffix = " ") }
+                return null
+            }
+            // Cortes seguidos além disso: não encerra o turno — retoma com continuação automática (até 2 vezes a mais).
+            if (llmFailure?.responseTruncated == true && attempt >= 2 && (truncNudges[sessionId] ?: 0) <= 6) {
+                truncNudges.merge(sessionId, 1, Int::plus)
+                runCatching { dev.fluwy.app.diag.ErrorLog.log("llm", "Resposta cortada de novo; retomando com continuação automática.", sessionId, "llm") }
+                scope.launch { send(sessionId, continuationDirective(sessionId, automatic = true), showUserMessage = false) }
                 return null
             }
             // Erro do provedor/modelo que não passou em até 3 tentativas: vai para o próximo provedor da cadeia.

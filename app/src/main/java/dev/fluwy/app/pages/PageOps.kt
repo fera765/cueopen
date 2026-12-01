@@ -97,8 +97,9 @@ object PageOps {
                     if (isHtml) p.copy(html = out) else p.copy(markdown = out)
                 }
                 "replace_section" -> {
-                    if (p.kind == FluwyPage.KIND_HTML) return fail("em páginas html use replace_text ou set_html")
-                    p.copy(markdown = TextPatch.replaceSection(p.markdown, o.s("heading"), o.s("markdown")).getOrElse { return fail(it.message ?: "título não encontrado") })
+                    // Página html: converte o markdown e troca a seção sob o <hN> correspondente.
+                    if (p.kind == FluwyPage.KIND_HTML) p.copy(html = HtmlSection.replace(p.html, o.s("heading"), o.s("markdown")).getOrElse { return fail(it.message ?: "título não encontrado") })
+                    else p.copy(markdown = TextPatch.replaceSection(p.markdown, o.s("heading"), o.s("markdown")).getOrElse { return fail(it.message ?: "título não encontrado") })
                 }
                 "set_data" -> {
                     val d = o["data"]?.let { if (it is JsonPrimitive) it.contentOrNull.orEmpty() else it.toString() }.orEmpty()

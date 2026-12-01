@@ -14,6 +14,7 @@ class FileSearchTest {
         val r = FileSearch.search(root, root, "PREÇO", regex = false)
         assertTrue(r, r.contains("notes.md:2:")); assertTrue(r, r.contains(".fluwy/out/o1.txt:1:")); assertTrue(r, !r.contains("state"))
         assertTrue(FileSearch.search(root, root, "naoexiste", false).startsWith("Nenhuma"))
-        assertTrue(FileSearch.search(root, root, "(", true).startsWith("ERRO"))
+        // regex inválida cai no modo literal (não devolve erro)
+        assertTrue(FileSearch.search(root, root, "(", true).startsWith("Nenhuma"))
     }
 }

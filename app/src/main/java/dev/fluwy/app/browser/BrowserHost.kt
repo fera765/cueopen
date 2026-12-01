@@ -938,6 +938,12 @@ class BrowserHost(internal val appCtx: Context, internal val sessionId: String =
         val handle = "if(r&&typeof r.then==='function'){window['$key']=null;r.then(function(v){window['$key']={v:S(v)}},function(e){window['$key']={e:String(e&&e.stack||e)}});return '__PROMISE__'}return S(r)"
         var start = eval("(function(){var S=$ser;try{var r=(\n$code\n);$handle}catch(e){return 'ERROR: exceção no script — '+String(e&&e.message||e)+'\\n__STACK__'+String(e&&e.stack||'')}})()", tab = tab)
         if (start == "null") {
+            // Instruções soltas: embrulha numa função e devolve a última expressão (escopo próprio, sem "already declared").
+            JsStatementWrap.wrap(code)?.let { w ->
+                start = eval("(function(){var S=$ser;try{var r=(\n$w\n);$handle}catch(e){return 'ERROR: exceção no script — '+String(e&&e.message||e)+'\\n__STACK__'+String(e&&e.stack||'')}})()", tab = tab)
+            }
+        }
+        if (start == "null") {
             // Erro de sintaxe como expressão = são instruções: roda uma única vez, cru (valor de conclusão do WebView).
             start = eval(code, tab = tab).let { if (it == "null") syntaxError(code, tab) ?: "__UNDEF__" else it }
         }
@@ -954,7 +960,7 @@ class BrowserHost(internal val appCtx: Context, internal val sessionId: String =
         if (out.startsWith("ERROR:") && (JsErrorFormat.STACK_MARK in out || "<anonymous>:" in out)) return JsErrorFormat.format(out, code)
         return when (out) {
             "__NULL__" -> "null"
-            "__UNDEF__", "null", "" -> "(sem valor: o código não devolveu nada. Termine com uma expressão, ex.: JSON.stringify(resultado), ou use return dentro de uma função)"
+            "__UNDEF__", "null", "" -> "(sem valor: a última expressão do código deu undefined. O app já devolve automaticamente a última expressão; termine com o valor que quer ver, ex.: JSON.stringify(resultado). Variáveis const/let ficam isoladas a cada chamada.)"
             else -> out
         }
     }

@@ -236,9 +236,11 @@ internal suspend fun AgentRunner.browserFallback(sessionId: String, target: Stri
     setActivity(sessionId, Activity(Activity.Kind.BROWSER, "Leitura direta falhou: abrindo no browser"))
     val br = browserFor(sessionId)
     val nav = runCatching { br.navigate(target) }.getOrElse { "ERROR: ${it.javaClass.simpleName}" }
-    if (nav.startsWith("ERROR") || nav.contains("browser indisponível")) return directResult + "\n\n[O browser também não abriu: ${nav.take(200)}]"
+    if (nav.startsWith("ERROR") || nav.contains("browser indisponível")) return directResult + "\n\n[O browser também não abriu: ${nav.take(200)}]" +
+        BlockedSourceHint.hint(target, directResult, nav)?.let { "\n\n$it" }.orEmpty()
     BrowserVisitLog.record(sessionId, target, nav)
     val page = runCatching { br.read(maxChars, trackRepeat = false) }.getOrDefault("")
+    BlockedSourceHint.hint(target, directResult, page.take(600))?.let { return directResult + "\n\n[O browser também recebeu bloqueio.]\n\n" + it }
     return "[A leitura direta não funcionou (${directResult.lineSequence().first().take(140)}); abri automaticamente no browser:]\n" + nav.take(300) + "\n\n" + page
 }
 

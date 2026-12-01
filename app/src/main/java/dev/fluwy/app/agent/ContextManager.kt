@@ -161,6 +161,9 @@ class ContextManager(private val store: Store, private val sandbox: Sandbox, pri
 
     companion object {
         private val OUTPUT_POINTER = Regex("""\.fluwy/out/(o[0-9a-f]+_\d+\.txt)""")
+        /** ~82% da janela menos a reserva de resposta (máx. 16k), com piso de 8k. */
+        fun budgetFor(window: Int, maxOut: Int?): Int =
+            ((window * 0.82).toInt() - (maxOut ?: 8_000).coerceIn(2_000, 16_000)).coerceAtLeast(8_000)
         const val MEMORY_MAX_CHARS = MemoryCurator.MAX_CHARS
 
         /** Erro para o agente quando a memória passa do limite (null = cabe). */
@@ -234,10 +237,10 @@ class ContextManager(private val store: Store, private val sandbox: Sandbox, pri
             store.editSession(s.id) { it.copy(llm = normalized) }
             s.copy(llm = normalized)
         } else s
-        val budget = store.settings.contextBudget
+        val budget = effectiveBudget()
         // Antes de resumir (chamada ao modelo), limpa resultados antigos de ferramentas quando o contexto passa de 60%.
         if (!force && current.autoCompact && estimateTokens(current.llm) + estimateTokens(current.summary) >= budget * 6 / 10) {
-            val cleared = ContextPruner.clearOld(current.llm, keepLast = 4, clearAtLeastChars = (budget * 3.2 * 0.1).toInt())
+            val cleared = ContextPruner.clearOld(current.llm, keepLast = 4, clearAtLeastChars = (budget * 3.2 * 0.1).toInt()) { stash(current.id, it) }
             if (cleared !== current.llm) {
                 store.editSession(current.id) { if (it.llm.size == cleared.size) it.copy(llm = cleared) else it }
                 clearEpoch.merge(current.id, 1, Int::plus)
@@ -250,9 +253,8 @@ class ContextManager(private val store: Store, private val sandbox: Sandbox, pri
                 !MemoryHygiene.shouldCompact(estimateTokens(current.llm) + estimateTokens(current.summary), budget, postCompactSize[current.id]))) return current
         if (current.llm.size < 4) return current
         val keep = store.settings.keepRecentMessages.coerceAtLeast(4)
-        // ponto de corte seguro: uma mensagem user/assistant (nunca no meio das respostas de ferramentas)
-        var cut = (current.llm.size - keep).coerceAtLeast(1)
-        while (cut > 0 && current.llm[cut].role == "tool") cut--
+        // Corte seguro: mantém os 2 últimos turnos do usuário inteiros (se couberem) e nunca separa tool_call/tool.
+        val cut = CompactionSummary.safeCut(current.llm, keep, userTurns = 2, maxTailTokens = budget / 2) { estimateTokens(it) }
         if (cut <= 0) return current
         // Primeiro sem LLM: encurta resultados antigos de ferramentas. Se couber com folga, não precisa resumir.
         if (!force) {
@@ -264,36 +266,82 @@ class ContextManager(private val store: Store, private val sandbox: Sandbox, pri
         }
         val head = current.llm.subList(0, cut)
         val tail = current.llm.subList(cut, current.llm.size)
+        val summary = buildSummary(current, head)
+        val path = flushToWorkspace(current, summary)
+        val reminder = dev.fluwy.app.prompts.Prompts.render("context.post_compact_reminder", mapOf("path" to (path ?: "(resumo acima)")))
+        val updated = current.copy(llm = tail, summary = summary + "\n\n" + reminder, compactions = current.compactions + 1)
+        store.editSession(current.id) { it.copy(llm = updated.llm, summary = updated.summary, compactions = updated.compactions) }
+        runCatching { autoNotes(current, summary, updated.compactions) }
+        runCatching {
+            store.addItem(current.id, dev.fluwy.app.data.ChatItem.Step(tool = "compact", title = "Contexto compactado", args = "compactação ${updated.compactions}",
+                result = summary.take(12_000), status = dev.fluwy.app.data.StepStatus.OK))
+        }
+        postCompactSize[current.id] = estimateTokens(updated.llm) + estimateTokens(updated.summary)
+        return updated
+    }
+
+    /** Resumo estruturado pelo LLM, validado; se falhar/vier vazio ou incompleto, resumo determinístico. */
+    private suspend fun buildSummary(current: Session, head: List<LlmMessage>): String {
+        val prior = current.summary
         val transcript = buildString {
             head.forEach { m ->
                 val raw = m.content ?: ""
                 val body = when {
                     m.role == "tool" && m.name?.startsWith("device_accessibility_") == true -> "[Conteúdo da tela omitido do resumo persistente por privacidade.]"
-                    // Como no OpenClaw: resultado longo vira início + fim (o fim costuma ter o erro/conclusão).
-                    m.role == "tool" -> runCatching { CompactionIdentifiers.project(raw, 2_000) }.getOrDefault(raw.take(2_000))
-                    m.role == "user" -> raw.take(2_000)
-                    else -> raw.take(1_500)
+                    m.role == "tool" -> runCatching { CompactionIdentifiers.project(raw, 1_500) }.getOrDefault(raw.take(1_500))
+                    m.role == "user" -> raw.take(CompactionSummary.USER_MSG_MAX)
+                    else -> raw.take(1_200)
                 }
                 val calls = m.toolCallsJson?.let { " [chamou ferramentas: ${it.take(400)}]" }.orEmpty()
                 append("${m.role.uppercase()}${m.name?.let { "($it)" } ?: ""}: $body$calls\n")
             }
-        }.takeLast(60_000)
-        val prompt = dev.fluwy.app.prompts.Prompts.render("context.2", mapOf<String, Any?>("prior_summary" to (PromptContextPolicy.untrustedBlock("prior_summary", current.summary.ifBlank { "(nenhum)" }.takeLast(6_000), 6_000)), "transcript" to (PromptContextPolicy.untrustedBlock("transcript", transcript, 60_000)), "lb" to "{{"))
-        val identifiers = runCatching { CompactionIdentifiers.extract(current.summary + "\n" + head.joinToString("\n") { (it.content ?: "") + " " + (it.toolCallsJson ?: "") }) }.getOrDefault(emptyList())
-        val summary = runCatching { llm.quick(prompt, maxTokens = 1500, conversationId = current.id) }.getOrNull()
-            ?.let { sum -> runCatching { CompactionIdentifiers.ensure(sum, identifiers) }.getOrDefault(sum) }
-            ?.let { sum -> sum + flushToWorkspace(current, sum)?.let { "\n\n(Resumo completo salvo em $it — use file_read se precisar de detalhes.)" }.orEmpty() }
-        val updated = if (!summary.isNullOrBlank()) {
-            current.copy(llm = tail, summary = summary, compactions = current.compactions + 1)
-        } else {
-            // circuit breaker: perde as rodadas mais antigas, mas destrava a sessão
-            current.copy(llm = tail, compactions = current.compactions + 1,
-                summary = (current.summary + "\n" + MemoryHygiene.excerptSummary(head)).trim()
-                    .let { base -> runCatching { CompactionIdentifiers.ensure(base, identifiers) }.getOrDefault(base) })
         }
-        store.editSession(current.id) { it.copy(llm = updated.llm, summary = updated.summary, compactions = updated.compactions) }
-        postCompactSize[current.id] = estimateTokens(updated.llm) + estimateTokens(updated.summary)
-        return updated
+        // Começo (pedido original) + fim (estado atual) quando o histórico é grande.
+        val clipped = if (transcript.length <= 60_000) transcript else transcript.take(12_000) + "\n…[meio omitido]…\n" + transcript.takeLast(48_000)
+        val prompt = dev.fluwy.app.prompts.Prompts.render("context.2", mapOf<String, Any?>("prior_summary" to (PromptContextPolicy.untrustedBlock("prior_summary", prior.ifBlank { "(nenhum)" }.takeLast(6_000), 6_000)), "transcript" to (PromptContextPolicy.untrustedBlock("transcript", clipped, 60_000)), "lb" to "{{"))
+        val identifiers = runCatching { CompactionIdentifiers.extract(prior + "\n" + head.joinToString("\n") { (it.content ?: "") + " " + (it.toolCallsJson ?: "") }) }.getOrDefault(emptyList())
+        val original = CompactionSummary.priorOriginal(prior) ?: CompactionSummary.originalRequest(head)
+        var llmText: String? = null
+        for (attempt in 0..1) {
+            llmText = runCatching { llm.quick(prompt, maxTokens = 3_000, conversationId = current.id) }.getOrNull()
+                ?.let { CompactionSummary.withOriginal(it, head, prior) }
+            if (CompactionSummary.isValid(llmText, original)) break
+        }
+        val base = if (CompactionSummary.isValid(llmText, original)) llmText!! else {
+            runCatching { dev.fluwy.app.diag.ErrorLog.log("agent", "Resumo de compactação inválido/vazio (${llmText?.length ?: 0} chars); usando resumo determinístico.", current.id, "compact") }
+            val plan = current.items.lastOrNull { it is dev.fluwy.app.data.ChatItem.Plan } as? dev.fluwy.app.data.ChatItem.Plan
+            CompactionSummary.fallback(CompactionSummary.Facts(messages = head, prior = prior, planGoal = plan?.goal,
+                planPhases = plan?.phases?.map { it.title to it.done }.orEmpty(),
+                exploration = runCatching { ExplorationLog.promptBlock(current.id) }.getOrDefault(""),
+                notes = runCatching { readNotes(current.id) }.getOrDefault(""), identifiers = identifiers))
+        }
+        return runCatching { CompactionIdentifiers.ensure(base, identifiers) }.getOrDefault(base)
+    }
+
+    /** NOTES.md com objetivo e próximo passo se o agente não escreveu nada (sobrevive a reinício). */
+    private fun autoNotes(s: Session, summary: String, n: Int) {
+        if (sandbox.isConnectorSession(s.id)) return
+        val f = notesFile(s.id)
+        if (f.isFile && f.readText().isNotBlank() && !f.readText().contains("gravadas automaticamente")) return
+        f.parentFile?.mkdirs()
+        f.writeText(dev.fluwy.app.prompts.Prompts.render("context.auto_notes", mapOf("n" to n,
+            "original" to CompactionSummary.section(summary, 1).take(3_000).ifBlank { "-" },
+            "goal" to CompactionSummary.section(summary, 2).take(1_000).ifBlank { "-" },
+            "next" to CompactionSummary.section(summary, 8).take(1_000).ifBlank { "-" })))
+    }
+
+    /**
+     * Orçamento efetivo: o menor entre o configurado e ~80% da janela do modelo ativo menos a reserva de resposta.
+     * Assim a compactação é proativa e nunca espera o provedor recusar por contexto estourado.
+     */
+    @Volatile private var windowCache: Pair<String, Int?>? = null
+    suspend fun effectiveBudget(): Int {
+        val cfg = store.settings.contextBudget
+        val model = store.settings.model
+        val window = windowCache?.takeIf { it.first == model }?.second ?: runCatching { llm.modelLimits(null) }.getOrNull()
+            ?.let { lim -> lim.contextTokens?.let { c -> budgetFor(c, lim.maxCompletionTokens) } }
+            .also { windowCache = model to it }
+        return if (window != null) minOf(cfg, window) else cfg
     }
 
     // ---------- Camada 3 ----------

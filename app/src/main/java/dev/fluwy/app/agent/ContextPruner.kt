@@ -29,7 +29,7 @@ object ContextPruner {
      * [keepLast] resultados mais recentes e troca os mais antigos por um aviso curto. Só aplica se liberar pelo menos
      * [clearAtLeastChars] (limpar pouco não compensa). Devolve a lista original se não valer a pena.
      */
-    fun clearOld(llm: List<LlmMessage>, keepLast: Int = 4, clearAtLeastChars: Int = 8_000): List<LlmMessage> {
+    fun clearOld(llm: List<LlmMessage>, keepLast: Int = 4, clearAtLeastChars: Int = 8_000, archive: ((String) -> String?)? = null): List<LlmMessage> {
         val toolIdx = llm.indices.filter { llm[it].role == "tool" }
         val old = toolIdx.dropLast(keepLast).toSet()
         var freed = 0
@@ -37,7 +37,8 @@ object ContextPruner {
             val c = m.content
             if (i in old && c != null && c.length > 400 && !c.startsWith(CLEARED)) {
                 freed += c.length - 260
-                m.copy(content = CLEARED + "\n" + c.take(200))
+                val ptr = runCatching { archive?.invoke(c) }.getOrNull()
+                m.copy(content = CLEARED + "\n" + c.take(200) + (ptr?.let { "\n[conteúdo completo arquivado: file_read path=$it]" } ?: ""))
             } else m
         }
         return if (freed >= clearAtLeastChars) out else llm

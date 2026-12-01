@@ -22,4 +22,18 @@ object BrowserSessionPicker {
         val hits = entries.filter { it.chatTitle.contains(q, ignoreCase = true) }
         return hits.singleOrNull()
     }
+
+    private val CURRENT = Regex("^(tab-?\\d+|tab|aba(-?\\d+)?|current|atual|este|this|self|default|padr[aã]o)$", RegexOption.IGNORE_CASE)
+
+    /**
+     * Como [resolve], mas valores que claramente se referem ao browser desta conversa (id de aba como "tab-1",
+     * "atual", prefixo do próprio id de sessão) ou que não acham nada caem no browser da sessão atual, se ele existe.
+     */
+    fun resolveOrCurrent(query: String, entries: List<Entry>, current: String): String? {
+        val q = query.trim()
+        resolve(q, entries)?.let { return it.sessionId }
+        val mine = entries.any { it.sessionId == current }
+        if (CURRENT.matches(q) || current.startsWith(q) || (q.length >= 6 && current.startsWith(q.take(8)))) return current
+        return if (mine && entries.none { it.sessionId.startsWith(q) || it.chatTitle.contains(q, ignoreCase = true) }) current else null
+    }
 }

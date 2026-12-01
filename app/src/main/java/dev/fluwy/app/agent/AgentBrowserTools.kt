@@ -104,7 +104,7 @@ internal suspend fun AgentRunner.browserTools(inv: ToolInvocation): String? = wi
     // Parâmetro opcional `session`: usa o browser já aberto de outro chat/seção (ver browser_sessions).
     val bsid = if (call.name in SHARED_BROWSER_TOOLS && s("session").isNotBlank()) {
         val entries = openBrowserEntries()
-        BrowserSessionPicker.resolve(s("session"), entries)?.sessionId
+        BrowserSessionPicker.resolveOrCurrent(s("session"), entries, sessionId)
             ?: return@with "ERRO: browser \"${s("session")}\" não encontrado (ou ambíguo). Abertos:\n" + BrowserSessionPicker.list(entries, sessionId)
     } else sessionId
     when (call.name) {

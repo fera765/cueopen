@@ -235,13 +235,16 @@ internal suspend fun AgentRunner.workspaceTools(inv: ToolInvocation): String? = 
                     archiveReads.check(sessionId, taskKey(sessionId), target.name, target.length()) else null
                 val staleMin = ctxMgr.staleBrowserSnapshotMinutes(path)
                 // Continuação de uma saída recém-cortada (mesmo passo de trabalho) é leitura atual, não releitura.
+                val reread = if (target.isFile && !ContextArchive.isArchivePath(path)) rereadGuard.check(sessionId, target.path, i("offset") ?: 1, target.length(), target.lastModified()) else FileRereadGuard.Verdict.OK
                 if (archiveRefusal != null) archiveRefusal
+                else if (reread == FileRereadGuard.Verdict.BLOCK) dev.fluwy.app.prompts.Prompts.render("guard.file_reread_block", mapOf("path" to path))
                 else if (staleMin != null && staleMin >= STALE_SNAPSHOT_MINUTES && !b("stale_ok"))
                     "RECUSADO: este arquivo é um snapshot ANTIGO do browser (capturado há $staleMin min) e a página pode ter mudado. " +
                         "Para o estado atual, use browser_read (ou browser_navigate, se precisar reabrir). " +
                         "Só releia este snapshot se o usuário ou o coordenador pediu exatamente esse conteúdo antigo — nesse caso repita com stale_ok=true."
                 else readCache(sessionId, target, i("offset") ?: 1, i("limit") ?: 250) ?: (if (staleMin != null && staleMin >= STALE_SNAPSHOT_MINUTES) "[Snapshot antigo do browser, capturado há $staleMin min — pode não refletir a página atual]\n" else "") +
-                    readFileChunk(target, path, i("offset") ?: 1, i("limit") ?: 250)
+                    readFileChunk(target, path, i("offset") ?: 1, i("limit") ?: 250) +
+                    (if (reread == FileRereadGuard.Verdict.WARN) "\n\n" + dev.fluwy.app.prompts.Prompts.render("guard.file_reread_warn", mapOf("path" to path)) else "")
             }
         }
         "file_search" -> {
