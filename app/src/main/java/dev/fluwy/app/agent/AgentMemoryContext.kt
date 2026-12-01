@@ -6,7 +6,7 @@ package dev.fluwy.app.agent
  */
 internal fun AgentRunner.memoryAndFeedbackContext(lastUser: String): String = buildString {
     runCatching {
-        val idx = memFiles.index().filterNot { it.isBlank() }
+        val idx = memFiles.index()
         val general = idx.lines().filterNot { it.startsWith("- /memories/feedback/") }.joinToString("\n")
         if (general.isNotBlank()) append("\n\n").append(dev.fluwy.app.prompts.Prompts.render("memory_files.section", mapOf("index" to general)))
     }
