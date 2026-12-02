@@ -53,6 +53,8 @@ class SkillEvaluator(
 ) {
     private val passedTrigger = ConcurrentHashMap<String, CaseResult>()
     private val passedRun = ConcurrentHashMap<String, CaseResult>()
+    /** Um limite só para todas as avaliações (com e sem skill rodam em paralelo e dividem as vagas). */
+    private val sem = Semaphore(concurrency.coerceAtLeast(1))
 
     /** Evals ANTES da skill: casos a partir do pedido e do plano (inclui casos que não devem acionar). */
     suspend fun cases(request: String, plan: SkillPlan, positive: Int = POSITIVE, negative: Int = NEGATIVE): List<TestCase> {
@@ -78,7 +80,6 @@ class SkillEvaluator(
         val trigKey = fm?.let { "${it.name}\n${it.description}" }.orEmpty()
         // Execução depende do corpo e dos arquivos complementares, não da description (essa só afeta o acionamento).
         val runKey = files?.let { f -> (fm!!.name + "\n" + fm.body + "\n" + SkillEvals.skillOnly(f).minus("SKILL.md").toSortedMap()).let(::sha) }.orEmpty()
-        val sem = Semaphore(concurrency.coerceAtLeast(1))
         val done = AtomicInteger(0)
         val results = list.map { c ->
             async {
