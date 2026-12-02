@@ -105,6 +105,7 @@ internal suspend fun AgentRunner.runTool(
     visualInspectionUsed: MutableSet<String>,
     accessibilityReadScreenCompleted: MutableSet<String>,
 ): ToolResult {
+    pixAttachTool(sessionId, call) { runTool(sessionId, it, allowDeviceTools, model, visualInspectionUsed, accessibilityReadScreenCompleted) }?.let { return it }
     val editSession = store.session(sessionId)?.takeIf { it.connectorEditId != null }
     if (editSession != null) {
         val browserEnabled = store.agent(editSession.agentId)?.useBrowser != false

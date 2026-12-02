@@ -148,7 +148,7 @@ internal suspend fun AgentRunner.extraOutputTool(sessionId: String, name: String
         }
         "cofre_listar" -> dev.fluwy.app.vault.VaultTools.list(ctx)
         "pix_qr" -> {
-            val (item, msg) = dev.fluwy.app.vault.VaultTools.pixQr(ctx, s("chave"), s("valor"), s("descricao"))
+            val (item, msg) = dev.fluwy.app.vault.VaultTools.pixQr(ctx, sessionId, s("chave"), s("valor"), s("descricao"))
             if (item != null) store.addItem(sessionId, item)
             msg
         }

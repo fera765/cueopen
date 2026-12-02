@@ -13,6 +13,10 @@ Garantir que dados sensíveis (API keys, senhas, chaves Pix, cartões, credencia
 | `vault/CardVault.kt` | Cartões cifrados, isolados da IA (sem CVV). `CardRules`: Luhn, validade, CPF, bandeira. |
 | `vault/Pix.kt` | `PixVault` (chaves Pix cifradas) e `PixRules` (validação, BR Code com CRC16, parse). |
 | `vault/VaultTools.kt` | Única ponte agente ↔ Cofre: `cofre_listar` e `pix_qr`. |
+| `vault/PixHandles.kt` | Handles opacos `pix:xxxxxxxxxx` por sessão, validade 30 min, só em memória. |
+| `vault/PixAttach.kt` | Resolve `attach`/`as` nos argumentos das ferramentas de envio; arquivo temporário em `cache/pix_tmp`. |
+| `vault/PixQrImage.kt` | PNG do QR em memória (ZXing + codificador PNG puro, sem rede). |
+| `agent/AgentPixAttach.kt` | Gancho no `runTool`: resolve, executa a ferramenta original, apaga o temporário, audita e mascara. |
 | `diag/ErrorLog.kt` | `redact` por padrões antes de gravar. |
 | `diag/ConnectorDebugLog.kt` | Sanitização dos logs de depuração de conectores (só metadados). |
 | `ui/VaultScreen.kt` | Tela do Cofre. |
@@ -57,6 +61,19 @@ sequenceDiagram
 - Cartões: somente a tela do Cofre lê; exibição sempre mascarada; CVV nunca guardado.
 - `VaultTools.describe` mostra à IA apenas ids, apelidos, tipo e bandeira.
 - `pix_qr`: escolhe a chave (id, apelido ou única), valida valor (`parseCents`), monta e **confere** o BR Code (`checkedPayload`) e cria `ChatItem.PixQr`; o app desenha o QR. A IA recebe só uma frase de confirmação.
+
+## Envio de cobrança Pix por handle
+
+1. `pix_qr` mostra o cartão no chat e devolve à IA só `pix:xxxxxxxxxx`, apelido da chave, valor e validade (30 min, só nesta sessão).
+2. Qualquer ferramenta de envio aceita `{attach:"pix:…", as:"image"|"code"|"both"}` (no `webapi_call`, no topo ou dentro de `args`).
+3. No `runTool`, antes de tudo, `pixAttachTool` remonta o BR Code do Cofre (`checkedPayload`) e reescreve os argumentos:
+   - código → anexado ao primeiro campo de texto (`text`, `message`, `body_text`, `body`, `content`, `caption`);
+   - imagem no API Hub (ex.: `whatsapp_send_file`) → data URL em `file` (`pix.png`), sem arquivo;
+   - imagem em outros canais (`uic_*`, `mcp_*`…) → PNG em `cache/pix_tmp` (nunca no workspace) no campo de arquivo existente ou `file_path`; apagado no `finally` e a pasta é limpa ao abrir o app;
+   - `show_file` com handle → recria o cartão Pix (QR + copiar) no chat.
+4. A ferramenta original roda pelo mesmo `runTool`: confirmação de envio (`confirmed`, aprovações) continua valendo.
+5. O código é registrado no `SecretVault` como `pix_<id>`: se reaparecer em qualquer `tool_result`/log, vira `‹secret:pix_…›` (além de `PixAttach.mask`).
+6. Auditoria em `ActivityLog` (tipo `pix`): só handle, valor, canal, modo e ok/erro.
 
 ## Redação no ErrorLog
 
