@@ -146,6 +146,13 @@ class MainActivity : ComponentActivity() {
         FluwyApp.instance.store.flushAsync()
     }
 
+    private fun targetExists(t: dev.fluwy.app.notify.NotificationRouter.Target): Boolean = when (t) {
+        is dev.fluwy.app.notify.NotificationRouter.Target.Chat -> FluwyApp.instance.store.session(t.id) != null
+        is dev.fluwy.app.notify.NotificationRouter.Target.Flow -> dev.fluwy.app.workflow.WorkflowStore.get(t.id) != null
+        is dev.fluwy.app.notify.NotificationRouter.Target.Task -> FluwyApp.instance.store.state.value.scheduled.any { it.id == t.id }
+        is dev.fluwy.app.notify.NotificationRouter.Target.Screen -> true
+    }
+
     private fun handleIntent(i: Intent?) {
         i ?: return
         val assistantChat = if (i.action == dev.fluwy.app.assistant.AssistantRoutingPolicy.ACTION_OPEN_CHAT) {
@@ -169,6 +176,16 @@ class MainActivity : ComponentActivity() {
             }
         }
         i.getLongExtra(dev.fluwy.app.notify.NotificationCenter.EXTRA_ENTRY, -1L).takeIf { it > 0 }?.let { pendingEntry.value = it; i.removeExtra(dev.fluwy.app.notify.NotificationCenter.EXTRA_ENTRY) }
+        if (i.action == dev.fluwy.app.notify.NotificationRouter.ACTION_OPEN || (i.data?.scheme == "fluwy" && i.data?.host != "chat")) {
+            dev.fluwy.app.notify.NotificationRouter.parse(i.data?.toString())?.let { t ->
+                val nav = dev.fluwy.app.notify.NotificationRouter.resolve(t, ::targetExists)
+                (t as? dev.fluwy.app.notify.NotificationRouter.Target.Chat)?.let { c -> nav.focus?.let { f -> dev.fluwy.app.notify.ChatFocus.pending.value = c.id to f } }
+                nav.warning?.let { android.widget.Toast.makeText(this, it, android.widget.Toast.LENGTH_SHORT).show() }
+                pendingRoute.value = nav.route
+                i.data = null
+                return
+            }
+        }
         val extraId = i.getStringExtra(SessionNotificationRouting.EXTRA_SESSION_ID)
             ?: i.getStringExtra(SessionNotificationRouting.EXTRA_SESSION)
         val deepLinkId = i.data?.takeIf { it.scheme == "fluwy" && it.host == "chat" }
@@ -241,7 +258,8 @@ fun FluwyNav(nav: NavHostController, startOnboarding: Boolean) {
         composable("skillnew") { SkillEditorScreen(nav, null, null) }
         composable("scheduled") { ScheduledScreen(nav) }
         composable("workflows") { dev.fluwy.app.ui.WorkflowsScreen(nav) }
-        composable("workflow/{id}") { e -> dev.fluwy.app.ui.WorkflowEditorScreen(nav, e.arguments!!.getString("id")!!) }
+        composable("workflow/{id}?run={run}", arguments = listOf(androidx.navigation.navArgument("run") { nullable = true; defaultValue = null })) { e ->
+            dev.fluwy.app.ui.WorkflowEditorScreen(nav, e.arguments!!.getString("id")!!, e.arguments?.getString("run")) }
         composable("live") { dev.fluwy.app.ui.LiveVoiceScreen(nav) }
         composable("review/{run}/{node}") { e -> dev.fluwy.app.ui.ReviewScreen(nav, e.arguments!!.getString("run")!!, e.arguments!!.getString("node")!!) }
         composable("notif/{id}") { e -> dev.fluwy.app.ui.NotificationPageScreen(nav, e.arguments!!.getString("id")!!.toLongOrNull() ?: 0L) }

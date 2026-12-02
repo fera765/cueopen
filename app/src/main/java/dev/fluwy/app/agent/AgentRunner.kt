@@ -487,9 +487,10 @@ class AgentRunner(
         if (recent.any { it.state == "pending" })
             return ToolResult("Aguardando a confirmação do usuário para esta ação. Nada foi executado.", SessionStatus.WAITING_USER)
         val summary = ActionGate.summary(category, call.name, label, host)
-        store.addItem(sessionId, ChatItem.Approval(tool = call.name, callKey = key, category = category.id, summary = summary))
+        val approval = ChatItem.Approval(tool = call.name, callKey = key, category = category.id, summary = summary)
+        store.addItem(sessionId, approval)
         dev.fluwy.app.notify.NotificationCenter.post("Aprovação necessária" + (agent?.name?.let { " · $it" } ?: ""), "Uma ação está aguardando sua aprovação: $summary",
-            dev.fluwy.app.notify.NotificationCenter.Priority.HIGH, dev.fluwy.app.notify.NotificationCenter.Category.APPROVAL, sessionId, agent?.name.orEmpty(), dedupeKey = "approval|$sessionId|$key")
+            dev.fluwy.app.notify.NotificationCenter.Priority.HIGH, dev.fluwy.app.notify.NotificationCenter.Category.APPROVAL, sessionId, agent?.name.orEmpty(), dedupeKey = "approval|$sessionId|$key", focus = approval.id)
         return ToolResult("AGUARDANDO CONFIRMAÇÃO do usuário (${category.label}): $summary. Nada foi executado. " +
             "Quando ele aprovar você receberá uma mensagem; então leia a tela de novo e repita a MESMA ação. Se ele negar, não insista.", SessionStatus.WAITING_USER)
     }
