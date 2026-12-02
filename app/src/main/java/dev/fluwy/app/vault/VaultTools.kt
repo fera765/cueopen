@@ -55,4 +55,10 @@ object VaultTools {
         return item to "QR Pix no chat (\"${labelOf(k)}\", $v). Handle ${h.handle} (expira em 30 min): para enviar, use attach=\"${h.handle}\" e as=image|code|both na ferramenta de envio. " +
             "Você não vê chave nem código: não tente escrevê-los."
     }
+
+    /** Remonta o código copia-e-cola de um handle, dentro do app (para envio). Nunca vai ao texto da IA. */
+    fun pixCode(ctx: Context, e: PixHandles.Entry): String? = runCatching {
+        val k = PixVault(ctx).list().first { it.id == e.keyId }
+        PixRules.checkedPayload(k.key, k.name, k.city, e.cents, e.txid, e.description)
+    }.getOrNull()
 }

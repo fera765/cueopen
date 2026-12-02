@@ -5,7 +5,6 @@ import dev.fluwy.app.vault.PixAttach
 import dev.fluwy.app.vault.PixHandles
 import dev.fluwy.app.vault.PixQrImage
 import dev.fluwy.app.vault.PixRules
-import dev.fluwy.app.vault.PixVault
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 
@@ -25,10 +24,8 @@ internal suspend fun AgentRunner.pixAttachTool(sessionId: String, call: dev.fluw
         runCatching { dev.fluwy.app.diag.ActivityLog.write("pix", "$audit ok", sessionId) }
         return AgentRunner.ToolResult("Cobrança ${e.handle} mostrada no chat (QR + copiar).")
     }
-    val code = runCatching {
-        val k = PixVault(ctx).list().first { it.id == e.keyId }
-        PixRules.checkedPayload(k.key, k.name, k.city, e.cents, e.txid, e.description)
-    }.getOrElse { return AgentRunner.ToolResult("ERRO: a chave Pix desta cobrança não está mais no Cofre.", isError = true) }
+    val code = dev.fluwy.app.vault.VaultTools.pixCode(ctx, e)
+        ?: return AgentRunner.ToolResult("ERRO: a chave Pix desta cobrança não está mais no Cofre.", isError = true)
     // Toda saída do runTool passa por SecretVault.redact: o código vira ‹secret:pix_…› se reaparecer.
     SecretVault.put(sessionId, mapOf("pix_" + e.handle.removePrefix("pix:") to code))
     val rw = runCatching { PixAttach.rewrite(call.name, a, found, code, { PixQrImage.png(code) }, { PixAttach.writeTemp(ctx.cacheDir, e.handle, it) }) }
