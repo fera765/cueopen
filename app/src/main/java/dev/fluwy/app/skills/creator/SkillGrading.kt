@@ -25,10 +25,10 @@ object SkillGrading {
     fun parse(text: String, expected: List<String>): List<AssertionResult> {
         val arr = CreatorJson.obj(text)?.get("expectations") as? JsonArray
         val got = arr?.mapNotNull { it as? JsonObject }.orEmpty()
-        if (expected.isEmpty()) {
-            // Sem expectations: usa o veredito geral (pass/motivo) como uma assertion única.
+        if (expected.isEmpty() || arr == null) {
+            // Sem lista por assertion: o veredito geral (pass/motivo) vale para todas (ou para uma assertion única).
             val v = CreatorJson.verdict(text)
-            return listOf(AssertionResult("Resposta atende ao pedido", v.pass, v.reason))
+            return expected.ifEmpty { listOf("Resposta atende ao pedido") }.map { AssertionResult(it, v.pass, v.reason) }
         }
         return expected.mapIndexed { i, exp ->
             val o = got.firstOrNull { CreatorJson.str(it, "text").trim().equals(exp.trim(), true) } ?: got.getOrNull(i)

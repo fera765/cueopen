@@ -109,7 +109,7 @@ class SkillCreatorLoop(
             }
             if (round == maxRounds) break
             if (meter.exhausted) return saveDraft(files, rounds, score.results.filter { !it.pass }, "Orçamento de tokens esgotado.")
-            files = withEvals(improve(gen, request, name, files, score, cases, round), name, cases)
+            files = withEvals(improve(gen, eval, request, name, files, score, cases, round), name, cases)
             SkillGenerator.writeDraft(draftDir, files)
             onProgress(CreatorProgress.Generated(round + 1, files.keys.sorted()))
         }
@@ -117,7 +117,7 @@ class SkillCreatorLoop(
     }
 
     /** Só falhas de acionamento → otimiza a description; senão revisa o corpo a partir das falhas observadas. */
-    private suspend fun improve(gen: SkillGenerator, request: String, name: String, files: Map<String, String>, score: RoundScore, cases: List<TestCase>, round: Int): Map<String, String> {
+    private suspend fun improve(gen: SkillGenerator, eval: SkillEvaluator, request: String, name: String, files: Map<String, String>, score: RoundScore, cases: List<TestCase>, round: Int): Map<String, String> {
         val fails = score.results.filter { !it.pass }
         val descOnly = fails.isNotEmpty() && fails.all { it.triggerFailure }
         onProgress(CreatorProgress.Revising(round + 1, descOnly))

@@ -55,7 +55,7 @@ fun SkillFilesScreen(nav: NavController, name: String) {
             IconButton({ SkillEditRunner.openChat(name)?.let { nav.navigate("chat/${android.net.Uri.encode(it)}") } }) {
                 Icon(Icons.Rounded.AutoAwesome, "Editar com IA", tint = c.ink2)
             }
-            IconButton({ export.launch("$name.zip") }) { Icon(Icons.Rounded.IosShare, "Exportar .zip", tint = c.ink2) }
+            IconButton({ export.launch("$name.skill") }) { Icon(Icons.Rounded.IosShare, "Exportar .skill", tint = c.ink2) }
         }
     }) { pad ->
         if (pkg == null) { Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.Center) { Text("Skill não encontrada.", color = c.ink3) }; return@Scaffold }

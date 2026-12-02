@@ -77,14 +77,14 @@ class SkillCreatorLoopTest {
         }.run("roteiros de reels")
         out as CreatorOutcome.Installed
         assertEquals("roteiro-curto", out.name)
-        assertEquals(listOf("0/10 · não acionar 3/3", "10/10 · não acionar 3/3"), scores)
-        // Evals escritos antes da skill; linha de base sem skill antes de gerar.
+        assertEquals(listOf("pass rate 0% (0/10 casos) · não acionar 3/3", "pass rate 100% (10/10 casos) · não acionar 3/3"), scores)
+        // Evals escritos antes da skill; linha de base sem skill roda junto da rodada 1.
         val casesAt = fake.calls.indexOfFirst { "Escreva os evals ANTES" in it }
         val genAt = fake.calls.indexOfFirst { "Escreva a skill MÍNIMA" in it }
         assertTrue(casesAt in 0 until genAt)
         assertEquals(10, fake.baselineRuns.get())
         assertEquals(0, baseline!!.passed)
-        assertEquals("linha de base 0/10 → 10/10", out.rounds.last().comparison)
+        assertEquals("pass rate 100% (linha de base 0%, +100 pp)", out.rounds.last().comparison)
         val sk = r.find("roteiro-curto")!!
         assertTrue(sk.enabled)
         assertTrue(sk.dir.resolve("conhecimento/ganchos.md").isFile)

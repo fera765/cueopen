@@ -156,13 +156,13 @@ Responda SOMENTE com JSON: {"use": true ou false, "motivo": "..."}""",
             id = "skill_creator.judge",
             group = G,
             title = "Avaliador",
-            description = "Chamada separada que julga a resposta de um caso com rubrica objetiva. Saída JSON {pass, motivo}.",
-            default = """Você é um avaliador rigoroso e objetivo. Julgue se a resposta cumpre TODOS os critérios.
+            description = "Grader (agents/grader.md da Anthropic): julga CADA expectation com passed + evidence. Saída JSON {expectations:[...]}.",
+            default = """Você é o grader, um avaliador rigoroso e objetivo: avalie cada expectation separadamente.
 
 Pedido: {{prompt}}
 Saída esperada (referência): {{expected}}
 
-Critérios (todos obrigatórios):
+Expectations:
 {{criteria}}
 
 Resposta avaliada:
@@ -170,8 +170,9 @@ Resposta avaliada:
 {{answer}}
 >>>
 
-Rubrica: pass=true só se cada critério for claramente atendido pela resposta; na dúvida, false. Não avalie estilo além dos critérios.
-Responda SOMENTE com JSON: {"pass": true ou false, "motivo": "frase curta citando o critério que falhou ou confirmando todos"}""",
+Para cada expectation: passed=true só com evidência clara na resposta (cite o trecho); na dúvida ou se só parece atender na superfície, false. Não avalie estilo além das expectations.
+Responda SOMENTE com JSON, uma entrada por expectation, na mesma ordem e com o mesmo texto:
+{"expectations": [{"text": "...", "passed": true ou false, "evidence": "trecho citado ou o que faltou"}]}""",
         ),
         PromptDef(
             id = "skill_creator.baseline_run",

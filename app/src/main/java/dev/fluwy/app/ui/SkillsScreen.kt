@@ -27,7 +27,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.navigation.NavController
 import dev.fluwy.app.FluwyApp
+import dev.fluwy.app.skills.SkillCatalog
 import dev.fluwy.app.skills.SkillZipImporter
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import dev.fluwy.app.ui.theme.Fluwy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -44,6 +47,14 @@ fun SkillsScreen(nav: NavController) {
     var report by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf<String?>(null) }
     var aiDialog by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var category by remember { mutableStateOf<String?>(null) }
+    // Conteúdo dos SKILL.md para a busca (lido fora da thread principal, recarregado quando a lista muda).
+    val contents by produceState(emptyMap<String, String>(), skills) {
+        value = withContext(Dispatchers.IO) { skills.associate { it.name to runCatching { it.skillMd.readText().take(40_000) }.getOrDefault("") } }
+    }
+    val categories = remember(skills) { SkillCatalog.presentCategories(skills) }
+    val sections = remember(skills, query, category, contents) { SkillCatalog.sections(skills, query, category) { contents[it.name] } }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             report = withContext(Dispatchers.IO) {
@@ -68,8 +79,8 @@ fun SkillsScreen(nav: NavController) {
     Scaffold(containerColor = c.bg, topBar = { FluwyTopBar("Skills", { nav.popBackStack() }) },
         floatingActionButton = {
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SmallFloatingActionButton(onClick = { pick.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) },
-                    containerColor = c.surface2, contentColor = c.ink) { Icon(Icons.Rounded.FileUpload, "Importar .zip") }
+                SmallFloatingActionButton(onClick = { pick.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream", "*/*")) },
+                    containerColor = c.surface2, contentColor = c.ink) { Icon(Icons.Rounded.FileUpload, "Importar .skill ou .zip") }
                 ExtendedFloatingActionButton(onClick = { aiDialog = true }, containerColor = c.surface2, contentColor = c.ink, shape = CircleShape,
                     icon = { Icon(Icons.Rounded.AutoAwesome, null) }, text = { Text("Criar com IA") })
                 ExtendedFloatingActionButton(onClick = { nav.navigate("skillnew") },
@@ -82,13 +93,24 @@ fun SkillsScreen(nav: NavController) {
                 Text("Cada skill é uma pasta com SKILL.md, referências e scripts. O agente vê só o nome e a descrição das ativas e carrega o resto quando precisa.",
                     fontSize = 13.sp, color = c.ink2)
             }
-            item { SectionLabel("Biblioteca (${skills.size})") }
-            items(skills, key = { it.name }) { s ->
+            item { FluwyField(query, { query = it }, "Buscar por nome, descrição ou conteúdo", Modifier.fillMaxWidth()) }
+            if (categories.size > 1) item {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(category == null, { category = null }, label = { Text("Todas", fontSize = 12.sp) })
+                    categories.forEach { cat -> FilterChip(category == cat, { category = if (category == cat) null else cat }, label = { Text(cat, fontSize = 12.sp) }) }
+                }
+            }
+            if (sections.isEmpty()) item { Text("Nenhuma skill encontrada.", fontSize = 13.sp, color = c.ink3) }
+            sections.forEach { sec ->
+            item(key = "__sec_" + sec.title) { SectionLabel("${sec.title} (${sec.items.size})") }
+            items(sec.items, key = { it.name }) { s ->
                 FluwyCard(onClick = { nav.navigate("skill/${s.name}") }) {
                     // Cabeçalho: nome + selo "nativa" à esquerda, chave à direita.
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(s.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false))
+                        Spacer(Modifier.width(8.dp))
+                        Text(SkillCatalog.category(s), fontSize = 11.sp, color = c.ink3, maxLines = 1, softWrap = false)
                         if (s.builtIn) {
                             Spacer(Modifier.width(8.dp))
                             Text("nativa", fontSize = 11.sp, color = c.ink3, maxLines = 1, softWrap = false,
@@ -113,6 +135,7 @@ fun SkillsScreen(nav: NavController) {
                         IconButton(onClick = { confirmDelete = s.name }) { Icon(Icons.Rounded.DeleteOutline, "Apagar skill", tint = c.err) }
                     }
                 }
+            }
             }
             // Espaço para os botões flutuantes não cobrirem o último card.
             item { Spacer(Modifier.height(200.dp)) }

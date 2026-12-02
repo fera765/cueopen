@@ -35,9 +35,9 @@ data class Benchmark(val skillName: String, val runs: List<BenchmarkRun>, val no
     val hasBaseline get() = runs.any { it.configuration == WITHOUT }
     val delta get() = withSkill.mean - withoutSkill.mean
 
-    /** "pass rate 100% (sem skill 40%, +60 pp)". */
+    /** "pass rate 100% (linha de base 40%, +60 pp)". */
     val label: String get() = "pass rate ${pct(withSkill.mean)}" +
-        (if (hasBaseline) " (sem skill ${pct(withoutSkill.mean)}, ${if (delta >= 0) "+" else ""}${Math.round(delta * 100)} pp)" else "")
+        (if (hasBaseline) " (linha de base ${pct(withoutSkill.mean)}, ${if (delta >= 0) "+" else ""}${Math.round(delta * 100)} pp)" else "")
 
     /** Nota 0–10 derivada do pass rate (só exibição). */
     val score10: Double get() = Math.round(withSkill.mean * 100) / 10.0

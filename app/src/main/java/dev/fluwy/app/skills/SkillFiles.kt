@@ -100,11 +100,22 @@ object SkillFiles {
         if (!tmp.renameTo(f)) { f.writeText(text); tmp.delete() }
     }
 
-    /** Exporta a skill como .zip com a pasta `<nome>/` na raiz (formato aceito pelo importador). */
+    /**
+     * Exclusões do package_skill.py da Anthropic: `__pycache__`/`node_modules` em qualquer nível, `*.pyc`, `.DS_Store`,
+     * `evals/` só na raiz da skill; mais o marcador interno das skills nativas.
+     */
+    fun excludedFromPackage(rel: String): Boolean {
+        val parts = rel.trim('/').split('/')
+        val last = parts.last()
+        return parts.any { it == "__pycache__" || it == "node_modules" } || parts.first() == "evals" ||
+            last == ".DS_Store" || last.endsWith(".pyc") || last == SkillPackage.BUILTIN_MARKER
+    }
+
+    /** Exporta a skill como `.skill`/.zip com a pasta `<nome>/` na raiz (mesmo formato do package_skill.py da Anthropic). */
     fun zip(pkgDir: File): ByteArray {
         val bos = ByteArrayOutputStream()
         ZipOutputStream(bos).use { z ->
-            tree(pkgDir).forEach { n ->
+            tree(pkgDir).filter { !excludedFromPackage(it.path) }.forEach { n ->
                 val entry = pkgDir.name + "/" + n.path + if (n.isDir) "/" else ""
                 z.putNextEntry(ZipEntry(entry))
                 if (!n.isDir) File(pkgDir, n.path).inputStream().use { it.copyTo(z) }

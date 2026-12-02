@@ -31,7 +31,7 @@ data class RoundScore(val round: Int, val results: List<CaseResult>, val baselin
     /** Pass rate das assertions com a skill (a "nota" é derivada dele: 100% = 10/10). */
     val passRate get() = benchmark().withSkill.mean
     val label get() = "pass rate ${Math.round(passRate * 100)}% ($passed/${positives.size} casos) · não acionar ${triggerPassed}/${negatives.size}"
-    /** "pass rate 100% (sem skill 40%, +60 pp)". */
+    /** "pass rate 100% (linha de base 40%, +60 pp)". */
     val comparison get() = benchmark().label
 }
 

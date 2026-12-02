@@ -45,4 +45,32 @@ class SkillFrontmatterTest {
         assertFalse(SkillFrontmatter.parse(md("name: a\ndescription: ok", "")).ok)
         assertFalse(SkillFrontmatter.parse(md("name: a\nname: b\ndescription: ok")).ok)
     }
+
+    @Test fun `regras do quick_validate da Anthropic`() {
+        assertFalse(SkillFrontmatter.parse(md("name: a\ndescription: use quando a > b")).ok)
+        assertFalse(SkillFrontmatter.parse(md("name: a--b\ndescription: ok")).ok)
+        assertFalse(SkillFrontmatter.parse(md("name: -a\ndescription: ok")).ok)
+        assertFalse(SkillFrontmatter.parse(md("name: a\ndescription: ok\nversion: 1")).ok)
+        assertTrue(SkillFrontmatter.parse(md("name: a\ndescription: ok\ncompatibility: requer python3")).ok)
+        assertFalse(SkillFrontmatter.parse(md("name: a\ndescription: ok\ncompatibility: " + "x".repeat(501))).ok)
+        assertFalse(SkillFrontmatter.parse(md("name: a\ndescription: " + "x".repeat(1025))).ok)
+        assertTrue(SkillFrontmatter.parse(md("name: " + "a".repeat(64) + "\ndescription: ok")).ok)
+        assertFalse(SkillFrontmatter.parse(md("name: " + "a".repeat(65) + "\ndescription: ok")).ok)
+    }
+
+    @Test fun `pacote skill exclui evals e lixo como o package_skill`() {
+        assertTrue(SkillFiles.excludedFromPackage("evals/evals.json"))
+        assertFalse(SkillFiles.excludedFromPackage("conhecimento/evals/x.md"))
+        assertTrue(SkillFiles.excludedFromPackage("scripts/__pycache__/a.pyc"))
+        assertTrue(SkillFiles.excludedFromPackage("scripts/x.pyc"))
+        assertTrue(SkillFiles.excludedFromPackage("node_modules/a/b.js"))
+        assertTrue(SkillFiles.excludedFromPackage(".DS_Store"))
+        assertFalse(SkillFiles.excludedFromPackage("scripts/run.py"))
+        val dir = kotlin.io.path.createTempDirectory().toFile().resolve("minha-skill").apply { mkdirs() }
+        dir.resolve("SKILL.md").writeText("---\nname: minha-skill\ndescription: ok\n---\ncorpo")
+        dir.resolve("evals").mkdirs(); dir.resolve("evals/evals.json").writeText("{}")
+        val names = mutableListOf<String>()
+        java.util.zip.ZipInputStream(SkillFiles.zip(dir).inputStream()).use { z -> generateSequence { z.nextEntry }.forEach { names += it.name } }
+        assertEquals(listOf("minha-skill/SKILL.md"), names)
+    }
 }
