@@ -165,7 +165,7 @@ private fun ProviderCard(s: Settings, p: ProviderCatalog.Preset?, active: Boolea
     var keys by remember(id, storedKeys) { mutableStateOf(storedKeys) }
     var base by remember(id, storedBase) { mutableStateOf(storedBase.ifBlank { p?.baseUrl.orEmpty() }) }
     var clientId by remember(id) { mutableStateOf(s.oauthClients[id].orEmpty()) }
-    var showKeyField by remember(id) { mutableStateOf(p?.oauth != true || storedKeys.isNotBlank()) }
+    var showKeyField by remember(id) { mutableStateOf(p?.oauth != true || (storedKeys.isNotBlank() && dev.fluwy.app.llm.auth.ProviderAuth.sentinelId(storedKeys) == null)) }
     var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf<String?>(null) }
     val dirty = keys.trim() != storedKeys.trim() || base.trim() != storedBase.trim()
@@ -180,13 +180,15 @@ private fun ProviderCard(s: Settings, p: ProviderCatalog.Preset?, active: Boolea
                 val accounts = KeyPool.describe(storedKeys).let { if (it.isBlank()) "" else " · $it" }
                 val status = when { active -> "Ativo$accounts"; connected -> "Conectado$accounts · toque para ativar"; else -> "Não conectado" }
                 Text(status + " · " + (p?.free ?: "Qualquer endpoint OpenAI-compatible (LiteLLM, OmniRoute, one-api…)"), fontSize = 12.sp, color = c.ink3)
+                ProviderMethodLine(id)
             }
             if (active) Icon(Icons.Rounded.CheckCircle, "Ativo", tint = c.ok)
             else IconButton({ open = !open }) { Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, "Detalhes", tint = c.ink2) }
         }
         if (!open) return@Column
         // ---- Login (OAuth): PKCE do OpenRouter ou login por código
-        if (p?.oauth == true && p.device == null) {
+        if (p?.id == "chatgpt") ChatGptSignIn(s, p!!) { keys = it }
+        if (p?.oauth == true && p.device == null && p.id != "chatgpt") {
             Button(enabled = !busy, onClick = {
                 busy = true; msg = "Abrindo o login…"
                 scope.launch {

@@ -1,0 +1,45 @@
+# Provedores LLM e autorização
+
+Arquitetura unificada de autorização (inspirada nos drivers do OpenBot: descriptor table, `signIn kinds`, credential store que só expõe status). Código em `llm/auth/` e `llm/wire/`.
+
+## Regra inviolável
+Nunca usar client IDs de outros produtos (Codex CLI, Claude Code, Gemini CLI/Antigravity, Muse CLI), nunca falsificar clientInfo/User-Agent e nunca copiar tokens de outros apps. Quando o fornecedor não permite assinatura em apps de terceiros, o app usa API key.
+
+## Núcleo
+| Peça | Arquivo | Papel |
+|---|---|---|
+| `Credential` (`ApiKey` / `OAuth{clientId, access, refresh, expiresAt, scopes}`), `CredentialStatus`, `Redact` | `Credential.kt` | Modelo; `toString` e logs mascaram segredos. |
+| `ProviderDescriptor` / `ProviderDescriptors` | `ProviderDescriptor.kt` | displayName, `AuthKind`, `WireProtocol`, mensagem de login, linha de termos. |
+| `AuthStrategy` + `ApiKeyStrategy`, `OidcPkceStrategy`, `KeyExchangePkceStrategy` | `AuthStrategy.kt`, `OidcPkceStrategy.kt`, `KeyExchangePkceStrategy.kt` | begin / refresh / revoke (RFC 7009 best effort). |
+| `CredentialStore` / `KeystoreCredentialStore` | `CredentialStore.kt`, `KeystoreCredentialStore.kt` | AES-256-GCM com chave do Android Keystore; UI só lê `status()` (missing/saved/expired/needs_login). |
+| `TokenManager` | `TokenManager.kt` | Refresh proativo 5 min antes, Mutex por conta, rotação gravada (commit) antes de soltar o lock, `Authenticator` OkHttp com 1 retry em 401. |
+| `LoopbackListener` | `LoopbackListener.kt` | Callback em `http://127.0.0.1:<porta efêmera>/auth/callback`, state verificado, uso único, TTL 5 min. |
+| `IdTokenVerifier` | `IdTokenVerifier.kt` | RS256 via JWKS, iss, aud, exp, nonce, sub. |
+| `ProviderAuth` | `ProviderAuth.kt` | Fachada Android; em `Settings` fica só o marcador `oauth:<id>` — o token é resolvido por pedido. |
+
+Erros de refresh: `invalid_grant`/`refresh_token_*` → status *needs_login* (mantém o client_id registrado); `invalid_client` → descarta credencial e registro; rede/5xx/429 → nada é apagado. Desconectar apaga localmente e depois revoga (quando o fornecedor publica endpoint).
+
+## Matriz
+| Provedor | Método | Fio | Linha de termos |
+|---|---|---|---|
+| ChatGPT | Sign in with ChatGPT (OIDC + PKCE S256, registro dinâmico) | Responses API (`/v1/responses`, SSE, `store:false`) | Usa o plano do ChatGPT (app open source, self-serve) |
+| Claude | API key do Console | Anthropic Messages (`x-api-key`, `anthropic-version`) | Assinatura não permitida em apps de terceiros pelo fornecedor — use API key |
+| Gemini | API key do AI Studio | OpenAI-compatível (`/v1beta/openai`) | idem |
+| Meta Model API | API key | OpenAI-compatível (`api.meta.ai/v1`, modelos `muse-*`) | idem |
+| OpenCode Go / Zen | API key | chat/completions (`/inference/go/openai/v1`, `/zen/v1`) | Chave do console OpenCode |
+| OpenRouter | OAuth PKCE oficial → chave em `/api/v1/auth/keys` | chat/completions | Login gera chave da conta |
+| GitHub Models, Hugging Face | Device code com app OAuth do próprio usuário | chat/completions | — |
+| Demais | API key / local | chat/completions | — |
+
+## Sign in with ChatGPT
+- authorize `https://auth.openai.com/api/accounts/authorize`, token `https://auth.openai.com/api/accounts/oauth/token`.
+- 1º login: `client_id=dynamic_agent_client`, `agent_name_hint=Fluwy`, `ext_agent_host_id=urn:uuid:…` (estável por instalação). O `client_id` emitido (`oaiapp_…`) volta no callback e é gravado **antes** da troca do código; logins seguintes o reutilizam (com `id_token_hint`).
+- Escopos `openid profile email offline_access resource.invoke chatgpt.tokens.use.direct`, `resource=https://api.openai.com/v1`. Sem `chatgpt.tokens.use.direct` concedido, o login é recusado.
+- Redirect: a doc exige loopback `127.0.0.1` (só a porta varia) — não há App Link/scheme; o navegador abre em Custom Tab.
+- Modelos: `GET /v1/models` (`models[]` com `slug`/`display_name`, só `visibility=list`).
+- Uso/teto: não há API; `subscription_sharing_usage_limit_exceeded` vira HTTP 429 com mensagem e o card tem "Ver uso do plano".
+
+## Limitações
+- A OpenAI não documenta revogação para este fluxo: desconectar apaga localmente.
+- Chaves de API dos provedores antigos continuam em `Settings` (como antes); o cofre cifrado guarda as credenciais OAuth novas.
+- Análise de imagem e streaming de voz só em provedores chat/completions; nos demais o app cai no pedido normal.

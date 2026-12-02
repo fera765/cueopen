@@ -12,6 +12,7 @@ Documentação técnica das principais funcionalidades do app Android Fluwy (pac
 | [commands-and-mentions.md](commands-and-mentions.md) | Caixa de mensagem: `@` (Conectores/API Hub), comandos `/`, tela de configuração do agent. |
 | [skills.md](skills.md) | Motor de skills (padrão Anthropic): pacote, frontmatter, nativas, `skill_load`, montagem em `/root/skills`, importação de .zip. |
 | [prompts.md](prompts.md) | Catálogo de prompts, sintaxe de template, Configurações > Prompts. |
+| [providers.md](providers.md) | Provedores LLM, autorização (API key, OAuth PKCE, Sign in with ChatGPT), cofre de credenciais e protocolos. |
 
 ## Ambientes de execução
 
