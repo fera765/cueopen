@@ -15,7 +15,7 @@ sob demanda (divulgação progressiva).
 | `skills/SkillLoader.kt` | Resultado de `skill_load`: corpo do SKILL.md + árvore com caminhos `/root/skills/...`. |
 | `prompts/DefaultsSkills.kt` | Textos `skills.load` e `skills.not_found`; a lista de skills no prompt fica em `agent_system` (`DefaultsAgente.kt`). |
 | `ui/SkillsScreen.kt` | Biblioteca (gaveta "Skills"): ativar/desativar, apagar, importar `.zip`, "Nova skill". Tocar abre o gerenciador. |
-| `ui/SkillFilesScreen.kt` | Gerenciador de arquivos da skill: árvore, criar arquivo/pasta, renomear, apagar com confirmação, exportar `.zip`. |
+| `ui/SkillFilesScreen.kt` | Gerenciador de arquivos da skill: árvore, criar arquivo/pasta, renomear, apagar com confirmação, exportar `.skill`. |
 | `ui/SkillEditorScreen.kt` | Editor (rotas `skilledit/<nome>?path=` e `skillnew`): salvar valida o SKILL.md; "Nova skill" cria a pasta. |
 | `skills/SkillFiles.kt` | Operações de arquivo confinadas à pasta da skill (sem `..`, links ou o marcador interno) e exportação `.zip`. |
 | `skills/SkillDraft.kt` | Modelo de SKILL.md, criação validada (pasta temporária + rename) e regra "name = pasta" ao editar. |
@@ -81,11 +81,35 @@ flowchart TD
 - Perguntas: `skill_creator.plan` com a flag `ask` pode devolver `questions`; o runner mostra um card `ask_question` e, ao responder
   (ou fechar), retoma com `skill_creator.with_answers`. Seções autônomas não perguntam.
 - Contexto separado: cada caso roda sem o histórico do chat; os arquivos complementares entram como "o que file_read devolveria".
-  Placar mostra a comparação "linha de base X/10 → Y/10".
+  Placar = pass rate das assertions (benchmark Anthropic), ex.: "pass rate 100% (linha de base 40%, +60 pp)".
 - Rápido: `SkillEvaluator` usa `Semaphore` (4); um caso que passou é reaproveitado enquanto a parte que ele testa não muda
   (acionamento → name+description; execução → corpo + arquivos, sem evals/). Assim, otimizar só a description não reexecuta os casos.
 - Evals salvos em `evals/evals.json` dentro da skill (formato do skill-creator da Anthropic + `should_trigger`).
 - Pausa/continuar mantida: o rascunho (com evals) é a semente de `/skill-creator continuar`.
+
+### Paridade com o skill-creator oficial (anthropics/skills)
+- **Grading por assertion** (`SkillGrading`, prompt `skill_creator.judge` = agents/grader.md): cada expectation tem `passed` +
+  `evidence`; expectation não julgada conta como falha. `grading.json` no schema oficial.
+- **Com e sem skill em paralelo**: a linha de base (sem skill; na edição, a versão anterior) roda junto da rodada 1.
+- **Benchmark** (`SkillBenchmark`): `benchmark.json` com `runs[].configuration` `with_skill`/`without_skill`, `run_summary` com
+  mean/stddev/min/max do pass_rate e `delta`, e notas do analyzer (assertion que passa 100% nos dois lados não diferencia).
+  A "nota 10/10" é **derivada**: `score10 = pass_rate × 10`; critério de instalação = 100% das assertions + acionamento correto.
+  Se não atingir em 5 rodadas, vira rascunho desativado: o usuário revisa as falhas no chat e **aceita** (ativa) ou pede ajustes (Editar com IA).
+- **Workspace** fora da skill (`<rascunho>-workspace/iteration-N/benchmark.json`, `eval-K/<config>/grading.json`, `history.json`).
+- **Otimização da description** (`DescriptionOptimizer` = run_loop.py): trigger evals estratificados treino/teste (holdout 0,4,
+  semente fixa), 3 execuções por consulta, limiar 0,5, até 5 iterações; quem melhora só vê falhas do treino; a melhor é
+  escolhida pela nota no teste.
+- **Validação** = quick_validate.py: chaves `name, description, license, allowed-tools, metadata, compatibility`; name kebab-case
+  ≤64 sem hífen no início/fim/duplo; description ≤1024 sem `<`/`>`; compatibility ≤500.
+- **Empacotamento** = package_skill.py: exporta `<nome>.skill` (zip com `<nome>/` na raiz), sem `evals/` da raiz,
+  `__pycache__`, `node_modules`, `*.pyc`, `.DS_Store`. A importação aceita `.skill` e `.zip`.
+- Diferenças que ficam: sem viewer HTML (a revisão é no chat), 1 execução por configuração (custo no celular), sem
+  comparador cego (agents/comparator.md) nem métricas de tempo/tokens por run.
+
+## Tela de Skills: busca, categorias e seções
+`SkillCatalog` (lógica pura, `SkillCatalogTest`): busca sem acento em nome, descrição e conteúdo do SKILL.md; chips de categoria
+(`metadata.category`/`metadata.categoria` ou heurística fixa por palavras-chave); seções "Minhas skills" (criadas/importadas)
+antes de "Do sistema" (nativas), em ordem alfabética.
 
 ## Editar com IA (skill-editor)
 O chat também recebe `editTarget = EditTarget("skill", nome)`: `skill_create` e `skill_edit` de outra skill são recusados (ver agent-loop.md, “Edição vinculada”). O SkillEditLoop já grava só na skill alvo.

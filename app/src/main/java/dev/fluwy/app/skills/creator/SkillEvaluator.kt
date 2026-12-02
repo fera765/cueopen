@@ -12,7 +12,8 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
 /** [triggerFailure] = falhou no acionamento (corrige-se pela description, não pelo corpo). */
-data class CaseResult(val case: TestCase, val pass: Boolean, val reason: String, val reused: Boolean = false, val triggerFailure: Boolean = false)
+data class CaseResult(val case: TestCase, val pass: Boolean, val reason: String, val reused: Boolean = false, val triggerFailure: Boolean = false,
+                      val assertions: List<AssertionResult> = emptyList())
 
 /** Placar de uma rodada: positivos (execução + avaliador) e negativos (acionamento). */
 data class RoundScore(val round: Int, val results: List<CaseResult>, val baseline: RoundScore? = null) {
@@ -22,9 +23,16 @@ data class RoundScore(val round: Int, val results: List<CaseResult>, val baselin
     val triggerPassed get() = negatives.count { it.pass }
     val allPassed get() = results.isNotEmpty() && results.all { it.pass }
     val reusedCount get() = results.count { it.reused }
-    val label get() = "$passed/${positives.size} · não acionar ${triggerPassed}/${negatives.size}"
-    /** "sem skill 3/10 → com skill 10/10". */
-    val comparison get() = baseline?.let { "linha de base ${it.passed}/${it.positives.size} → ${passed}/${positives.size}" } ?: label
+    /** Benchmark Anthropic: assertions dos positivos com a skill × linha de base (sem skill ou versão anterior). */
+    fun benchmark(skillName: String = ""): Benchmark = Benchmark(skillName, runs(Benchmark.WITH) + (baseline?.runs(Benchmark.WITHOUT) ?: emptyList()))
+    private fun runs(config: String) = positives.mapIndexed { i, r ->
+        BenchmarkRun(i + 1, r.case.prompt.take(40), config, 1, r.assertions.ifEmpty { listOf(AssertionResult("Resposta atende ao pedido", r.pass, r.reason)) })
+    }
+    /** Pass rate das assertions com a skill (a "nota" é derivada dele: 100% = 10/10). */
+    val passRate get() = benchmark().withSkill.mean
+    val label get() = "pass rate ${Math.round(passRate * 100)}% ($passed/${positives.size} casos) · não acionar ${triggerPassed}/${negatives.size}"
+    /** "pass rate 100% (linha de base 40%, +60 pp)". */
+    val comparison get() = benchmark().label
 }
 
 /**
@@ -45,6 +53,8 @@ class SkillEvaluator(
 ) {
     private val passedTrigger = ConcurrentHashMap<String, CaseResult>()
     private val passedRun = ConcurrentHashMap<String, CaseResult>()
+    /** Um limite só para todas as avaliações (com e sem skill rodam em paralelo e dividem as vagas). */
+    private val sem = Semaphore(concurrency.coerceAtLeast(1))
 
     /** Evals ANTES da skill: casos a partir do pedido e do plano (inclui casos que não devem acionar). */
     suspend fun cases(request: String, plan: SkillPlan, positive: Int = POSITIVE, negative: Int = NEGATIVE): List<TestCase> {
@@ -70,7 +80,6 @@ class SkillEvaluator(
         val trigKey = fm?.let { "${it.name}\n${it.description}" }.orEmpty()
         // Execução depende do corpo e dos arquivos complementares, não da description (essa só afeta o acionamento).
         val runKey = files?.let { f -> (fm!!.name + "\n" + fm.body + "\n" + SkillEvals.skillOnly(f).minus("SKILL.md").toSortedMap()).let(::sha) }.orEmpty()
-        val sem = Semaphore(concurrency.coerceAtLeast(1))
         val done = AtomicInteger(0)
         val results = list.map { c ->
             async {
@@ -99,8 +108,11 @@ class SkillEvaluator(
         return execute(systemFor(fm, files), c).also { if (it.pass) passedRun[rk] = it }
     }
 
-    private suspend fun triggers(fm: SkillFrontmatter.Parsed, prompt: String): Boolean {
-        val trig = model.complete(null, Prompts.render("skill_creator.trigger", mapOf("name" to fm.name, "description" to fm.description,
+    private suspend fun triggers(fm: SkillFrontmatter.Parsed, prompt: String): Boolean = triggers(fm.name, fm.description, prompt)
+
+    /** Uma tentativa de acionamento só com name + description (usada também pelo [DescriptionOptimizer]). */
+    suspend fun triggers(name: String, description: String, prompt: String): Boolean {
+        val trig = model.complete(null, Prompts.render("skill_creator.trigger", mapOf("name" to name, "description" to description,
             "others" to otherSkills.take(30).joinToString("\n") { "- $it" }, "prompt" to prompt)), 400, json = true)
         meter.add(trig.tokens)
         return CreatorJson.bool(CreatorJson.obj(trig.text)?.get("use"))
@@ -113,10 +125,12 @@ class SkillEvaluator(
         val answer = model.complete(sys, c.prompt, 4_000)
         meter.add(answer.tokens)
         val judge = model.complete(null, Prompts.render("skill_creator.judge", mapOf("prompt" to c.prompt, "expected" to c.expected.ifBlank { "(não informado)" },
-            "criteria" to c.criteria.joinToString("\n") { "- $it" }, "answer" to answer.text.take(MAX_ANSWER))), 400, json = true)
+            "criteria" to c.criteria.joinToString("\n") { "- $it" }, "answer" to answer.text.take(MAX_ANSWER))), 1_200, json = true)
         meter.add(judge.tokens)
-        val v = CreatorJson.verdict(judge.text)
-        return CaseResult(c, v.pass, v.reason)
+        val graded = SkillGrading.parse(judge.text, c.criteria)
+        val pass = graded.isNotEmpty() && graded.all { it.passed }
+        val reason = graded.filter { !it.passed }.joinToString("; ") { "${it.text}: ${it.evidence}" }.ifBlank { "Todas as expectations atendidas." }
+        return CaseResult(c, pass, reason.take(600), assertions = graded)
     }
 
     /** System do agente geral + o que `skill_load` devolveria + o conteúdo dos arquivos complementares. */

@@ -55,7 +55,7 @@ class SkillEditLoopTest {
         assertEquals("Saída agora em tabela.", out.summary)
         // Os evals salvos rodaram em contexto separado (linha de base com a versão anterior + versão nova).
         assertTrue(fake.prompts.count { it == "caso salvo 1" } >= 2)
-        assertEquals("linha de base 0/2 → 2/2", out.rounds.last().comparison)
+        assertEquals("pass rate 100% (linha de base 0%, +100 pp)", out.rounds.last().comparison)
     }
 
     @Test fun `falha e mantem a anterior`() = runBlocking {

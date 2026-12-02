@@ -3,6 +3,8 @@ package dev.fluwy.app.skills.creator
 import dev.fluwy.app.skills.SkillFrontmatter
 import dev.fluwy.app.skills.SkillRepository
 import java.io.File
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 
 /** Andamento do fluxo, para o cartão de progresso no chat. */
 sealed class CreatorProgress {
@@ -59,6 +61,7 @@ class SkillCreatorLoop(
         val name: String
         var cases: List<TestCase>
         var baseline: RoundScore? = null
+        var needBaseline = false
         if (seed != null && seedName != null) {
             name = seedName
             files = seed
@@ -77,8 +80,8 @@ class SkillCreatorLoop(
             cases = eval.cases(request, plan)
             if (cases.none { it.shouldTrigger }) return CreatorOutcome.Failed("Não consegui criar casos de teste válidos.")
             onProgress(CreatorProgress.CasesReady(cases.count { it.shouldTrigger }, cases.count { !it.shouldTrigger }))
-            baseline = eval.evaluate(0, null, cases) { _, _ -> }.also { onProgress(CreatorProgress.Baseline(it)) }
             files = gen.generate(request, plan, cases)
+            needBaseline = true
         }
         files = withEvals(files, name, cases)
         val invalid = SkillGenerator.validate(files, name)
@@ -89,8 +92,16 @@ class SkillCreatorLoop(
 
         val rounds = mutableListOf<RoundScore>()
         for (round in 1..maxRounds) {
-            val score = eval.evaluate(round, files, cases) { d, t -> onProgress(CreatorProgress.Evaluating(round, d, t)) }.copy(baseline = baseline)
+            val current = files
+            // Como na Anthropic: com skill e sem skill rodam em paralelo na mesma rodada.
+            val score = coroutineScope {
+                val base = if (needBaseline && baseline == null) async { eval.evaluate(0, null, cases) } else null
+                val withSkill = async { eval.evaluate(round, current, cases) { d, t -> onProgress(CreatorProgress.Evaluating(round, d, t)) } }
+                base?.await()?.let { baseline = it; onProgress(CreatorProgress.Baseline(it)) }
+                withSkill.await().copy(baseline = baseline)
+            }
             rounds += score
+            SkillWorkspace.saveIteration(draftDir, round, name, score)
             onProgress(CreatorProgress.Scored(score))
             if (score.allPassed) {
                 val installed = repo.installGenerated(files, enabled = true) ?: return CreatorOutcome.Failed("Não consegui gravar a skill na biblioteca.", rounds)
@@ -98,7 +109,7 @@ class SkillCreatorLoop(
             }
             if (round == maxRounds) break
             if (meter.exhausted) return saveDraft(files, rounds, score.results.filter { !it.pass }, "Orçamento de tokens esgotado.")
-            files = withEvals(improve(gen, request, name, files, score, cases, round), name, cases)
+            files = withEvals(improve(gen, eval, request, name, files, score, cases, round), name, cases)
             SkillGenerator.writeDraft(draftDir, files)
             onProgress(CreatorProgress.Generated(round + 1, files.keys.sorted()))
         }
@@ -106,13 +117,21 @@ class SkillCreatorLoop(
     }
 
     /** Só falhas de acionamento → otimiza a description; senão revisa o corpo a partir das falhas observadas. */
-    private suspend fun improve(gen: SkillGenerator, request: String, name: String, files: Map<String, String>, score: RoundScore, cases: List<TestCase>, round: Int): Map<String, String> {
+    private suspend fun improve(gen: SkillGenerator, eval: SkillEvaluator, request: String, name: String, files: Map<String, String>, score: RoundScore, cases: List<TestCase>, round: Int): Map<String, String> {
         val fails = score.results.filter { !it.pass }
         val descOnly = fails.isNotEmpty() && fails.all { it.triggerFailure }
         onProgress(CreatorProgress.Revising(round + 1, descOnly))
-        return if (descOnly) gen.optimizeDescription(name, files, failureText(score), cases)
+        return if (descOnly) optimizeDescription(gen, eval, name, files, cases)
         else gen.revise(request, name, SkillEvals.skillOnly(files), score.label, failureText(score))
     }
+
+    /** Só falhas de acionamento → loop de otimização da description com trigger evals treino/teste (run_loop.py). */
+    private suspend fun optimizeDescription(gen: SkillGenerator, eval: SkillEvaluator, name: String, files: Map<String, String>, cases: List<TestCase>): Map<String, String> =
+        DescriptionOptimizer(
+            trigger = { d, q -> !meter.exhausted && eval.triggers(name, d, q) },
+            improve = { cur, fails, train -> gen.optimizeDescription(name, cur, fails, train) },
+            concurrency = concurrency,
+        ).run(files, cases).best.files
 
     private fun saveDraft(files: Map<String, String>, rounds: List<RoundScore>, failures: List<CaseResult>, reason: String): CreatorOutcome =
         CreatorOutcome.Draft(repo.installGenerated(files, enabled = false), rounds, failures, reason)

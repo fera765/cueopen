@@ -480,9 +480,7 @@ internal suspend fun AgentRunner.runTool(
     val isError = ToolFailureClassifier.isError(call.name, out, shellCmd)
     // Marcadores de falha específicos de ferramentas (não começam com ERRO:) também viram log.
     // Só na 1ª linha e fora de ferramentas que devolvem conteúdo de terceiros (busca, página, arquivo): ali a palavra é dado, não falha.
-    val contentTool = call.name.startsWith("web_") || call.name in setOf("file_read", "notes_read", "memory_search", "knowledge_search")
-    val markerError = !contentTool && Regex("""(MARKET_ERROR|WALLET_RPC_ERROR|GUARDRAIL|No such file|not found|não encontrad|Recusado|Acesso negado)""")
-        .containsMatchIn(out.lineSequence().firstOrNull().orEmpty().take(400))
+    val markerError = ToolFailureClassifier.markerError(call.name, out)
     val accessibilityTool = call.name.startsWith("device_accessibility_") && call.name != "device_accessibility_open_app"
     val safeExecutionOutput = if (accessibilityTool)
         "Resultado Android transitório omitido dos diagnósticos; nenhum conteúdo de tela foi salvo."

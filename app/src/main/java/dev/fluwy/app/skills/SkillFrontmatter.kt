@@ -6,12 +6,14 @@ package dev.fluwy.app.skills
  * Aceita o subconjunto de YAML que as skills usam: `chave: valor` (com ou sem aspas), blocos `|`/`>`,
  * listas (`- item` ou `[a, b]`) e um nível de mapa (para `metadata`). Regras de validação:
  * - `name`: obrigatório, minúsculas, números e hífens, até 64 caracteres, sem "anthropic"/"claude";
- * - `description`: obrigatória, até 1024 caracteres, sem tags XML;
+ * - `description`: obrigatória, até 1024 caracteres, sem `<` nem `>` (regra do quick_validate.py da Anthropic);
+ * - `compatibility` (opcional): texto até 500 caracteres;
  * - opcionais: `license`, `allowed-tools`, `metadata`, `compatibility`; outras chaves são erro.
  */
 object SkillFrontmatter {
     const val NAME_MAX = 64
     const val DESCRIPTION_MAX = 1024
+    const val COMPATIBILITY_MAX = 500
     val ALLOWED_KEYS = setOf("name", "description", "license", "allowed-tools", "metadata", "compatibility")
     private val NAME_RX = Regex("^[a-z0-9]+(-[a-z0-9]+)*$")
     private val XML_RX = Regex("<[A-Za-z/!?][^>]*>")
@@ -54,7 +56,12 @@ object SkillFrontmatter {
         when {
             description.isEmpty() -> errors += "Falta o campo 'description' (diga o que a skill faz e quando usar)."
             description.length > DESCRIPTION_MAX -> errors += "'description' tem ${description.length} caracteres (máximo $DESCRIPTION_MAX)."
-            XML_RX.containsMatchIn(description) -> errors += "'description' não pode ter tags XML/HTML."
+            '<' in description || '>' in description -> errors += "'description' não pode ter os caracteres < ou > (tags XML/HTML)."
+        }
+        when (val comp = raw["compatibility"]) {
+            null -> Unit
+            is String -> if (comp.trim().length > COMPATIBILITY_MAX) errors += "'compatibility' tem ${comp.trim().length} caracteres (máximo $COMPATIBILITY_MAX)."
+            else -> errors += "'compatibility' deve ser um texto."
         }
         if (XML_RX.containsMatchIn(name)) errors += "'name' não pode ter tags XML/HTML."
         if (body.isBlank()) errors += "O corpo do SKILL.md (instruções depois do frontmatter) está vazio."
