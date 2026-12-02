@@ -80,7 +80,7 @@ class PixHandleAttachTest {
         val rc = PixAttach.rewrite("uic_telegram_send", c, PixAttach.find(c)!!, code, { error("sem imagem") }, { error("sem arquivo") })
         assertEquals("Oi\n\n$code", rc.args["text"]!!.jsonPrimitive.content)
 
-        val cache = createTempDir()
+        val cache = java.nio.file.Files.createTempDirectory("pix").toFile()
         val i = obj("""{"to":"x@y.z","attach":"pix:abcdefghij","as":"image"}""")
         val ri = PixAttach.rewrite("mcp_gmail_send", i, PixAttach.find(i)!!, code, { PixQrImage.png(code) }) { PixAttach.writeTemp(cache, "pix:abcdefghij", it) }
         val f = ri.tempFile!!
@@ -102,9 +102,19 @@ class PixHandleAttachTest {
 
     @Test fun pngDecodesBackToCode() {
         val code = PixRules.payload(key, "Ana", "Rio", 1234, "TX9")
-        val img = javax.imageio.ImageIO.read(PixQrImage.png(code).inputStream())
-        val px = IntArray(img.width * img.height).also { img.getRGB(0, 0, img.width, img.height, it, 0, img.width) }
-        val bmp = BinaryBitmap(HybridBinarizer(RGBLuminanceSource(img.width, img.height, px)))
+        // Decodifica o PNG (cinza 8 bits, filtro 0) sem ImageIO, que não existe no classpath Android.
+        val png = PixQrImage.png(code)
+        val buf = java.nio.ByteBuffer.wrap(png); buf.position(8)
+        var w = 0; var h = 0; val idat = java.io.ByteArrayOutputStream()
+        while (buf.remaining() > 0) {
+            val len = buf.int; val type = ByteArray(4).also { buf.get(it) }.toString(Charsets.US_ASCII)
+            val data = ByteArray(len).also { buf.get(it) }; buf.int
+            if (type == "IHDR") { val d = java.nio.ByteBuffer.wrap(data); w = d.int; h = d.int }
+            if (type == "IDAT") idat.write(data)
+        }
+        val raw = java.util.zip.InflaterInputStream(idat.toByteArray().inputStream()).readBytes()
+        val px = IntArray(w * h) { i -> val g = raw[(i / w) * (w + 1) + 1 + i % w].toInt() and 255; (0xFF shl 24) or (g shl 16) or (g shl 8) or g }
+        val bmp = BinaryBitmap(HybridBinarizer(RGBLuminanceSource(w, h, px)))
         assertEquals(code, QRCodeReader().decode(bmp).text)
     }
 }
