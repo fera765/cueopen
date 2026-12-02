@@ -34,6 +34,7 @@ Documentação técnica das principais funcionalidades do app Android Fluwy (pac
 | Documento | Conteúdo |
 |---|---|
 | [vault-and-secrets.md](vault-and-secrets.md) | `SecretVault`, `CredentialVault`, Cofre (Pix/cartões), redação no `ErrorLog`. |
+| [voice-dictation.md](voice-dictation.md) | Ditado por voz do composer: SpeechRecognizer on-device contínuo com fallback, Pausa/X/Enviar, pontuação. |
 | [diagnostics.md](diagnostics.md) | `ErrorLog` JSONL, `ActivityLog`, tela de Logs, exportações. |
 
 ## Documentos relacionados (fora desta pasta)

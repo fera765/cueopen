@@ -1,12 +1,7 @@
 package dev.fluwy.app.ui
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Bundle
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -30,6 +25,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -118,133 +114,69 @@ fun Composer(
         }
     }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { files = files + it }
-    var recording by remember { mutableStateOf(false) }
-    var voiceText by remember { mutableStateOf("") }
-    var voiceError by remember { mutableStateOf<String?>(null) }
-    var pauseRequested by remember { mutableStateOf(false) }
-    var pendingVoiceStart by remember { mutableStateOf(false) }
-    var hasAudioPermission by remember {
-        mutableStateOf(ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
-    }
-    val recognizer = remember(ctx) {
-        if (SpeechRecognizer.isRecognitionAvailable(ctx)) dev.fluwy.app.assistant.SpeechRecognizers.create(ctx) else null
-    }
-    DisposableEffect(recognizer) {
-        onDispose { runCatching { recognizer?.destroy() } }
-    }
-    val voicePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        hasAudioPermission = granted
-        if (granted) pendingVoiceStart = true else voiceError = "Permissão de microfone negada."
-    }
-
-    // Ditado: fala → pausa → para sozinho e insere o texto. O fim da fala é decidido pelo app (sem novo texto
-    // da transcrição por [DictationVad.END_SILENCE_MS]), sem depender do provedor, que às vezes não encerra.
-    // Cada gravação tem um token: callbacks atrasados de uma gravação já encerrada são ignorados.
-    var dictated by remember { mutableStateOf("") }
-    var busyRetries by remember { mutableIntStateOf(0) }
-    val voiceScope = rememberCoroutineScope()
-    var voiceToken by remember { mutableIntStateOf(0) }
-    var silenceWatch by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    var lastSpeechAt by remember { mutableLongStateOf(0L) }
-    var finishing by remember { mutableStateOf(false) }
-    fun commitDictation() {
-        silenceWatch?.cancel(); silenceWatch = null
-        voiceToken++  // encerra de vez: nada desta gravação volta a mexer no estado
-        runCatching { recognizer?.cancel() }
-        val spoken = (if (voiceText.length > dictated.length) voiceText else dictated).trim()
-        if (spoken.isNotEmpty()) onChange(listOf(value.trim(), spoken).filter { it.isNotEmpty() }.joinToString(" "))
-        dictated = ""; voiceText = ""; pauseRequested = false; recording = false; finishing = false
-    }
-    /** Pede o texto final ao reconhecedor; se ele não responder a tempo, insere a transcrição ao vivo. */
-    fun finishDictation() {
-        if (finishing || !recording) return
-        finishing = true
-        val token = voiceToken
-        runCatching { recognizer?.stopListening() }.onFailure { commitDictation(); return }
-        voiceScope.launch { kotlinx.coroutines.delay(dev.fluwy.app.assistant.DictationVad.FINAL_RESULT_WAIT_MS); if (token == voiceToken) commitDictation() }
-    }
-
-    fun beginVoiceRecording(retry: Boolean = false) {
-        val speech = recognizer
-        if (speech == null) {
-            voiceError = "O reconhecimento de voz não está disponível neste aparelho."
-            return
-        }
-        voiceError = null
-        if (!retry) { voiceToken++; voiceText = ""; dictated = ""; busyRetries = 0; pauseRequested = false; finishing = false }
-        val token = voiceToken
-        fun live() = token == voiceToken
-        val startedAt = android.os.SystemClock.elapsedRealtime()
-        lastSpeechAt = 0L
-        silenceWatch?.cancel()
-        // Vigia: depois que a fala começou, N ms sem texto novo = fim; sem fala nenhuma, desiste após o limite.
-        silenceWatch = voiceScope.launch {
-            while (live()) {
-                kotlinx.coroutines.delay(200)
-                if (!live() || finishing) break
-                val now = android.os.SystemClock.elapsedRealtime()
-                when (dev.fluwy.app.assistant.DictationVad.check(now - startedAt, if (lastSpeechAt == 0L) null else now - lastSpeechAt)) {
-                    dev.fluwy.app.assistant.DictationVad.Check.FINISH -> { finishDictation(); break }
-                    dev.fluwy.app.assistant.DictationVad.Check.NO_SPEECH -> {
-                        voiceToken++; runCatching { speech.cancel() }; recording = false
-                        voiceError = "Não detectei fala. Toque no microfone para tentar novamente."; break
-                    }
-                    dev.fluwy.app.assistant.DictationVad.Check.CONTINUE -> Unit
-                }
-            }
-        }
-        speech.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) { if (live()) recording = true }
-            override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
-            override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() { if (live()) finishDictation() }
-            override fun onError(error: Int) {
-                if (!live()) return
-                when (error) {
-                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY, SpeechRecognizer.ERROR_CLIENT ->
-                        if (!finishing && voiceText.isBlank() && ++busyRetries <= 2) {
-                            runCatching { speech.cancel() }
-                            voiceScope.launch { kotlinx.coroutines.delay(400); if (live()) beginVoiceRecording(retry = true) }
-                        } else if (voiceText.isNotBlank()) commitDictation() else { commitDictation(); voiceError = "O microfone está ocupado. Tente novamente." }
-                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
-                        if (voiceText.isNotBlank()) commitDictation() else { commitDictation(); voiceError = "Não detectei fala. Toque no microfone para tentar novamente." }
-                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> { commitDictation(); voiceError = "Permita o acesso ao microfone nas configurações." }
-                    else -> if (voiceText.isNotBlank()) commitDictation() else { commitDictation(); voiceError = "Falha no reconhecimento de voz (código $error)." }
-                }
-            }
-            override fun onResults(results: Bundle?) {
-                if (!live()) return
-                val segment = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty().trim()
-                if (segment.isNotEmpty()) dictated = segment
-                voiceText = dictated.ifBlank { voiceText }
-                commitDictation()
-            }
-            override fun onPartialResults(partialResults: Bundle?) {
-                if (!live()) return
-                partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()?.let { part ->
-                    if (part.isNotEmpty() && part != voiceText) { voiceText = part; lastSpeechAt = android.os.SystemClock.elapsedRealtime() }
-                }
-            }
-            override fun onEvent(eventType: Int, params: Bundle?) {}
+    // Ditado por voz (voice/dictation): reconhecimento contínuo; Pausa joga o texto no cursor, X descarta.
+    var dictation by remember { mutableStateOf(dev.fluwy.app.voice.dictation.Dictation()) }
+    var voiceMessage by remember { mutableStateOf<String?>(null) }
+    var needsPermission by remember { mutableStateOf(false) }
+    val levels = remember { androidx.compose.runtime.mutableStateListOf<Float>().apply { repeat(24) { add(0f) } } }
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    val dictPrefs = remember(ctx) { ctx.getSharedPreferences("dictation", android.content.Context.MODE_PRIVATE) }
+    var dictLang by remember { mutableStateOf(dictPrefs.getString("lang", "pt-BR") ?: "pt-BR") }
+    var engineStopped by remember { mutableStateOf<String?>(null) }
+    val engine = remember(ctx) {
+        dev.fluwy.app.voice.dictation.DictationEngine(ctx.applicationContext, object : dev.fluwy.app.voice.dictation.DictationEngine.Callbacks {
+            override fun onPartial(text: String) { dictation = dictation.onPartial(text) }
+            override fun onSegment(text: String) { dictation = dictation.onSegment(text) }
+            override fun onLevel(level: Float) { levels.removeAt(0); levels.add(level) }
+            override fun onStopped(message: String) { engineStopped = message }
         })
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "pt-BR")
-            .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, ctx.packageName)
-            .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, dev.fluwy.app.assistant.DictationVad.END_SILENCE_MS)
-            .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, dev.fluwy.app.assistant.DictationVad.END_SILENCE_MS)
-        runCatching { speech.startListening(intent); recording = true }
-            .onFailure { voiceToken++; silenceWatch?.cancel(); recording = false; voiceError = "Não foi possível iniciar o microfone: ${it.message ?: "erro desconhecido"}" }
     }
-    LaunchedEffect(pendingVoiceStart) {
-        if (pendingVoiceStart) {
-            pendingVoiceStart = false
-            beginVoiceRecording()
+    fun insertDictated(piece: String) {
+        if (piece.isBlank()) return
+        val sel = editor.selection
+        val (text, cursor) = dev.fluwy.app.voice.dictation.DictationText.insertAt(editor.text, sel.min, sel.max, piece)
+        editor = TextFieldValue(text, selection = TextRange(cursor))
+        onChange(text)
+    }
+    fun pauseDictation(message: String? = null) {
+        engine.cancel()
+        val (next, piece) = dictation.pause()
+        dictation = next; voiceMessage = message
+        insertDictated(piece)
+        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+        runCatching { focus.requestFocus() }
+    }
+    fun startDictation() {
+        needsPermission = false; voiceMessage = null
+        if (!engine.available) { dictation = dictation.record().pause().first; voiceMessage = "O reconhecimento de voz não está disponível neste aparelho."; return }
+        keyboard?.hide()
+        levels.indices.forEach { levels[it] = 0f }
+        dictation = dictation.record()
+        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+        engine.start(dictLang)
+    }
+    LaunchedEffect(engineStopped) { engineStopped?.let { engineStopped = null; pauseDictation(it) } }
+    fun closeDictation() { engine.cancel(); dictation = dictation.close(); voiceMessage = null; needsPermission = false }
+    val voicePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startDictation() else { needsPermission = false; dictation = dictation.close(); voiceMessage = null }
+    }
+    fun onMic() {
+        when {
+            dictation.state == dev.fluwy.app.voice.dictation.Dictation.State.RECORDING -> pauseDictation()
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED -> startDictation()
+            else -> { needsPermission = true; dictation = dictation.record().pause().first }
         }
+    }
+    // Sair da tela / app em segundo plano: pausa (texto vai para a textarea) e libera o microfone.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, engine) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP && dictation.state == dev.fluwy.app.voice.dictation.Dictation.State.RECORDING) pauseDictation()
+        }
+        lifecycle.addObserver(obs)
+        onDispose { lifecycle.removeObserver(obs); engine.cancel() }
     }
     // Sugestões: "/" (comandos agrupados), "/skill …"/"/agent …" (escolha), "@" (Conectores ou API Hub).
     val token = editor.text.substringAfterLast(' ').substringAfterLast('\n')
@@ -302,32 +234,23 @@ fun Composer(
                 }
             }
         }
-        if (recording || voiceText.isNotBlank() || voiceError != null) {
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surface2).padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Rounded.Mic, null, tint = if (recording) c.accent else c.ink2, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(if (recording) "Gravando áudio… fale naturalmente" else if (voiceError != null) "Gravação de voz" else "Transcrição pronta",
-                        fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (voiceError != null) c.err else c.ink2)
-                    Text(voiceError ?: voiceText.ifBlank { "O texto aparecerá aqui enquanto você fala." },
-                        fontSize = 12.sp, color = if (voiceError != null) c.err else c.ink, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                }
-                if (recording) {
-                    IconButton(onClick = { finishDictation() }) { Icon(Icons.Rounded.Pause, "Parar e inserir texto") }
-                } else if (voiceText.isNotBlank()) {
-                    IconButton(onClick = {
-                        onChange(listOf(value.trim(), voiceText.trim()).filter { it.isNotEmpty() }.joinToString(" "))
-                        voiceText = ""; voiceError = null
-                    }) { Icon(Icons.Rounded.Check, "Inserir transcrição") }
-                }
-                IconButton(onClick = {
-                    runCatching { recognizer?.cancel() }
-                    recording = false; pauseRequested = false; voiceText = ""; dictated = ""; voiceError = null
-                }) { Icon(Icons.Rounded.Close, "Cancelar gravação") }
-            }
+        if (dictation.state != dev.fluwy.app.voice.dictation.Dictation.State.CLOSED) {
+            DictationBox(dictation, levels, dictLang, voiceMessage, needsPermission,
+                onClose = { closeDictation() }, onPause = { pauseDictation() }, onResume = { onMic() },
+                onSend = {
+                    engine.cancel()
+                    val (next, piece) = dictation.send()
+                    dictation = next; voiceMessage = null
+                    insertDictated(piece)
+                    val msg = editor.text.trim()
+                    if (msg.isNotEmpty() || files.isNotEmpty()) { onSend(msg.ifBlank { "Segue o conteúdo no arquivo anexado." }, files); files = emptyList() }
+                },
+                onLang = {
+                    dictLang = DICTATION_LANGS[(DICTATION_LANGS.indexOf(dictLang) + 1) % DICTATION_LANGS.size]
+                    dictPrefs.edit().putString("lang", dictLang).apply()
+                    if (dictation.state == dev.fluwy.app.voice.dictation.Dictation.State.RECORDING) { pauseDictation(); startDictation() }
+                },
+                onGrant = { voicePermission.launch(Manifest.permission.RECORD_AUDIO) })
             Spacer(Modifier.height(8.dp))
         }
         Box(Modifier.fillMaxWidth().heightIn(min = 28.dp, max = 160.dp).padding(horizontal = 4.dp)) {
@@ -364,16 +287,15 @@ fun Composer(
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.ink),
                 cursorBrush = SolidColor(c.accent),
                 visualTransformation = mentionTransformation,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().focusRequester(focus)
             )
         }
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             RoundIcon(Icons.Rounded.Add, "Anexar") { pick.launch("*/*") }
             Spacer(Modifier.width(6.dp))
-            RoundIcon(if (recording) Icons.Rounded.MicOff else Icons.Rounded.Mic, if (recording) "Gravando voz" else "Gravar voz") {
-                if (recording) finishDictation() else if (hasAudioPermission) beginVoiceRecording() else voicePermission.launch(Manifest.permission.RECORD_AUDIO)
-            }
+            val recordingNow = dictation.state == dev.fluwy.app.voice.dictation.Dictation.State.RECORDING
+            RoundIcon(if (recordingNow) Icons.Rounded.MicOff else Icons.Rounded.Mic, if (recordingNow) "Pausar ditado" else "Ditar por voz") { onMic() }
             Spacer(Modifier.weight(1f))
             // Com o agente ativo e sem texto digitado → botão PARAR. Ao digitar → botão ENVIAR.
             if (running && value.isBlank()) {
