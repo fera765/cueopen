@@ -41,7 +41,7 @@ object VaultTools {
     )
 
     /** Gera a cobrança: devolve o item do chat (sem chave nem código) e o texto seguro para a IA. */
-    fun pixQr(ctx: Context, keyRef: String, amount: String?, description: String): Pair<ChatItem.PixQr?, String> {
+    fun pixQr(ctx: Context, sessionId: String, keyRef: String, amount: String?, description: String): Pair<ChatItem.PixQr?, String> {
         val all = runCatching { PixVault(ctx).list() }.getOrDefault(emptyList())
         val k = pick(all.map { KeyRef(it.id, it.label, it.type) }, keyRef).getOrElse { return null to "ERRO: ${it.message}" }
         val cents = PixRules.parseCents(amount) ?: return null to "ERRO: valor inválido (use reais, ex.: 25,90). Deixe vazio para valor livre."
@@ -51,7 +51,14 @@ object VaultTools {
         runCatching { PixRules.checkedPayload(full.key, full.name, full.city, cents, txid, description) }.onFailure { return null to "ERRO: ${it.message}" }
         val item = ChatItem.PixQr(keyId = k.id, keyLabel = labelOf(k), cents = cents, description = PixRules.cleanText(description, 40), txid = txid)
         val v = if (cents > 0) "valor fixo ${PixRules.money(cents)}" else "valor livre (quem paga digita)"
-        return item to "QR Code Pix mostrado no chat (\"${labelOf(k)}\", $v), com botões para copiar o código e enviar. " +
-            "O código e a chave não são mostrados a você: não tente escrevê-los. Diga em 1 frase que o QR está acima."
+        val h = PixHandles.create(sessionId, k.id, labelOf(k), cents, item.description, txid)
+        return item to "QR Pix no chat (\"${labelOf(k)}\", $v). Handle ${h.handle} (expira em 30 min): para enviar, use attach=\"${h.handle}\" e as=image|code|both na ferramenta de envio. " +
+            "Você não vê chave nem código: não tente escrevê-los."
     }
+
+    /** Remonta o código copia-e-cola de um handle, dentro do app (para envio). Nunca vai ao texto da IA. */
+    fun pixCode(ctx: Context, e: PixHandles.Entry): String? = runCatching {
+        val k = PixVault(ctx).list().first { it.id == e.keyId }
+        PixRules.checkedPayload(k.key, k.name, k.city, e.cents, e.txid, e.description)
+    }.getOrNull()
 }

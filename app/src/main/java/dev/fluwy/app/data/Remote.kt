@@ -102,6 +102,9 @@ object ProviderModels {
         val now = System.currentTimeMillis()
         if (!forceRefresh) cache[cacheKey]?.takeIf { now - it.loadedAt < CACHE_MS }?.let { return it.models }
         val requestedAt = now
+        // Marcador "oauth:<id>": o token sai do cofre (renovado se preciso) só para este pedido.
+        val bearer = dev.fluwy.app.llm.auth.ProviderAuth.sentinelId(apiKey)?.let { dev.fluwy.app.llm.auth.ProviderAuth.bearer(apiKey) } ?: apiKey
+        val anthropic = runCatching { validatedBase(baseUrl).host.equals("api.anthropic.com", true) }.getOrDefault(false)
         return withContext(Dispatchers.IO) {
             val catalogClient = httpClient.newBuilder().callTimeout(25, java.util.concurrent.TimeUnit.SECONDS).build()
             val lock = fetchLocks.computeIfAbsent(cacheKey) { Mutex() }
@@ -116,7 +119,10 @@ object ProviderModels {
                 val parsedUrl = url.toHttpUrl()
                 val request = Request.Builder().url(parsedUrl).header("Accept", "application/json").apply {
                     if (parsedUrl.host.equals("opencode.ai", ignoreCase = true)) header("User-Agent", "Fluwy/${BuildConfig.VERSION_NAME}")
-                    if (apiKey.isNotBlank()) header("Authorization", "Bearer ${apiKey.trim()}")
+                    if (bearer.isNotBlank()) {
+                        if (anthropic) header("x-api-key", bearer.trim()).header("anthropic-version", dev.fluwy.app.llm.wire.AnthropicWire.VERSION)
+                        else header("Authorization", "Bearer ${bearer.trim()}")
+                    }
                 }.get().build()
                 val body = catalogClient.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) throw IOException("Catálogo do provedor respondeu HTTP ${response.code}.")
@@ -145,7 +151,9 @@ object ProviderModels {
         fun JsonObject.number(key: String): Double? = (this[key] as? JsonPrimitive)?.let { it.doubleOrNull ?: it.contentOrNull?.toDoubleOrNull() }
         return rows.mapNotNull { element ->
             val o = element as? JsonObject ?: return@mapNotNull null
-            val id = o.text("id") ?: return@mapNotNull null
+            // ChatGPT (Sign in with ChatGPT) lista {slug, display_name, visibility}; só "list" aparece para escolha.
+            if (o.text("visibility")?.let { it != "list" } == true) return@mapNotNull null
+            val id = o.text("id") ?: o.text("slug") ?: return@mapNotNull null
             val pricing = o["pricing"] as? JsonObject
             val topProvider = o["top_provider"] as? JsonObject
             val context = o["context_length"]?.let { (it as? JsonPrimitive)?.intOrNull }
@@ -157,7 +165,7 @@ object ProviderModels {
             val parameters = (o["supported_parameters"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.lowercase() }?.toSet().orEmpty()
             Model(
                 id = id,
-                name = o.text("name") ?: id,
+                name = o.text("name") ?: o.text("display_name") ?: id,
                 context = context,
                 maxCompletionTokens = maxCompletion,
                 promptPrice = pricing?.number("prompt")?.times(1_000_000.0),

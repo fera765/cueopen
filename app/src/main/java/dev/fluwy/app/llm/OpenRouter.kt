@@ -28,6 +28,12 @@ import dev.fluwy.app.FluwyApp
 import dev.fluwy.app.proxy.ProxyScope
 import dev.fluwy.app.net.await
 import dev.fluwy.app.util.runCatchingCancellable
+import dev.fluwy.app.llm.auth.NeedsLoginException
+import dev.fluwy.app.llm.auth.ProviderAuth
+import dev.fluwy.app.llm.auth.ProviderDescriptors
+import dev.fluwy.app.llm.auth.Redact
+import dev.fluwy.app.llm.auth.WireProtocol
+import dev.fluwy.app.llm.wire.WireCall
 
 data class ToolCall(val id: String, val name: String, val argsJson: String)
 data class Usage(val prompt: Long = 0, val completion: Long = 0, val cached: Long = 0)
@@ -171,7 +177,10 @@ class OpenRouter(private val settings: () -> Settings) {
             // `reasoning` e headers abaixo são extensões da OpenRouter, não do protocolo OpenAI geral.
             if (openRouter && disableReasoning) put("reasoning", buildJsonObject { put("enabled", false); put("exclude", true) })
         }
+        val wire = ProviderDescriptors.wireFor(s.baseUrl)
+        val oauthId = ProviderAuth.sentinelId(s.apiKey)
         suspend fun once(disableReasoning: Boolean, structuredOutput: Boolean): HttpResult {
+            if (wire != WireProtocol.CHAT_COMPLETIONS || oauthId != null) return onceWire(wire, oauthId, s, mdl, safeMessages, tools, maxTokens)
             val req = Request.Builder()
                 .url(endpoint(s.baseUrl, "chat/completions"))
                 .apply {
@@ -253,6 +262,29 @@ class OpenRouter(private val settings: () -> Settings) {
         LlmReply(content, calls, rawToolCalls, Usage(num(u, "prompt_tokens"), num(u, "completion_tokens"), cachedTok), truncated = finish == "length")
     }
 
+    /** Responses API / Anthropic Messages / chat com credencial OAuth do cofre (401 → 1 retry com token renovado). */
+    private suspend fun onceWire(wire: WireProtocol, oauthId: String?, s: Settings, mdl: String, messages: List<LlmMessage>, tools: JsonArray?, maxTokens: Int?): HttpResult {
+        val key = try { ProviderAuth.bearer(KeyPool.current(s.apiKey)) } catch (e: NeedsLoginException) {
+            throw LlmRequestFailure(e.message.orEmpty(), retryable = false, cause = e)
+        } catch (e: IOException) { throw LlmRequestFailure("Falha ao renovar o login: ${e.message}", retryable = true, cause = e) }
+        val body = if (wire == WireProtocol.CHAT_COMPLETIONS) buildJsonObject {
+            put("model", mdl); if (maxTokens != null) put("max_tokens", maxTokens)
+            put("messages", buildJsonArray { messages.forEach { add(it.toJson()) } })
+            if (tools != null && tools.isNotEmpty()) { put("tools", tools); put("tool_choice", "auto") }
+        } else WireCall.body(wire, messages, tools, mdl, maxTokens)
+        val req = WireCall.auth(wire, Request.Builder().url(endpoint(s.baseUrl, WireCall.path(wire))), key)
+            .post(body.toString().toRequestBody("application/json".toMediaType())).build()
+        val client = http().let { c -> if (oauthId != null) c.newBuilder().authenticator(ProviderAuth.tokens.authenticator(oauthId)).build() else c }
+        return try {
+            client.newCall(req).await().use { r ->
+                val (code, text) = WireCall.read(wire, r)
+                HttpResult(code, text, LlmRetryPolicy.retryAfterMillis(r.header("Retry-After")))
+            }
+        } catch (e: IOException) {
+            throw LlmRequestFailure("Falha de comunicação com o provedor: ${Redact.text(e.message ?: "erro de rede")}", retryable = true, cause = e)
+        }
+    }
+
     /** Envia um único recorte visual, sem histórico, ferramentas ou persistência no armazenamento local. */
     suspend fun inspectImage(
         prompt: String,
@@ -267,6 +299,8 @@ class OpenRouter(private val settings: () -> Settings) {
             require(prompt.isNotBlank()) { "Informe o que deve ser observado no recorte visual." }
             val (s, mdl) = settings().let { base -> ProviderRoute.route(base, model ?: base.model) }
             require(mdl.isNotBlank()) { "Escolha um modelo em Configurações › Provedores." }
+            if (ProviderDescriptors.wireFor(s.baseUrl) != WireProtocol.CHAT_COMPLETIONS || ProviderAuth.sentinelId(s.apiKey) != null)
+                throw IOException("Análise de imagem ainda não suportada neste provedor; use um provedor OpenAI-compatible.")
             val openRouter = isOpenRouter(s.baseUrl)
             val sessionHeader = OpenCodeProtocol.sessionHeader(s.baseUrl, conversationId)
             val userContent = buildJsonArray {
@@ -357,6 +391,7 @@ class OpenRouter(private val settings: () -> Settings) {
         val streamed = runCatching {
             settings().let { base -> OAuthRefresh.ensureFresh(ProviderRoute.split(model ?: base.model).first ?: ProviderCatalog.activeId(base)) }
             val (s, mdl) = settings().let { base -> ProviderRoute.route(base, model ?: base.model) }
+            if (ProviderDescriptors.wireFor(s.baseUrl) != WireProtocol.CHAT_COMPLETIONS || ProviderAuth.sentinelId(s.apiKey) != null) throw IOException("sem streaming chat")
             val openRouter = isOpenRouter(s.baseUrl)
             val body = buildJsonObject {
                 put("model", mdl); put("max_tokens", maxTokens); put("temperature", 0.4); put("stream", true)

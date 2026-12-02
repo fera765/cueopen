@@ -733,7 +733,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
     // Cofre: o agente vê só apelidos e gera QR Pix que o APP desenha no chat — chave, código e cartões nunca chegam à IA.
     add(tool("cofre_listar", "Lista o Cofre do usuário: chaves Pix (id e apelido) e cartões (só apelido e bandeira). Nenhum dado sensível é mostrado a você.", buildJsonObject {}))
     add(tool("pix_qr", "Gera uma cobrança Pix (QR Code + código copia e cola) com uma chave do Cofre e mostra no chat com botões de copiar e enviar. " +
-        "Valor fixo (o banco não deixa trocar) ou vazio para valor livre. Você não vê a chave nem o código: não tente escrevê-los.",
+        "Valor fixo ou vazio (livre). Devolve handle pix:… p/ enviar: attach=handle, as=image|code|both em qualquer envio.",
         buildJsonObject {
             put("chave", str("Id ou apelido da chave (de cofre_listar). Opcional se houver só uma."))
             put("valor", str("Valor em reais, ex.: 25,90. Vazio = valor livre (quem paga digita)."))

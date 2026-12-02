@@ -23,6 +23,10 @@ object ProviderCatalog {
     )
 
     val all: List<Preset> = listOf(
+        Preset("chatgpt", "ChatGPT", "https://api.openai.com/v1", "https://chatgpt.com",
+            "Usa o seu plano do ChatGPT (Sign in with ChatGPT oficial)", oauth = true),
+        Preset("claude", "Claude (Anthropic)", "https://api.anthropic.com/v1", "https://console.anthropic.com/settings/keys", "Pago por uso (API key do Console)"),
+        Preset("meta", "Meta Model API", "https://api.meta.ai/v1", "https://ai.developer.meta.com", "API key do console Meta (modelos muse-*)"),
         Preset("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "https://openrouter.ai/keys",
             "Dezenas de modelos gratuitos (sufixo :free), com limite diário", "deepseek/deepseek-v4-flash", oauth = true),
         Preset("opencode-go", "OpenCode Go", "https://opencode.ai/inference/go/openai/v1", "https://opencode.ai/auth", "Modelos gratuitos do OpenCode (ex.: beam-free)"),
