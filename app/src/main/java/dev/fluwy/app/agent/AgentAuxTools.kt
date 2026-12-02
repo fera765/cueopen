@@ -284,11 +284,12 @@ internal fun AgentRunner.requestUserLogin(sessionId: String) {
 }
 
 internal fun AgentRunner.notifyLoginNeeded(sessionId: String, domain: String) {
+    val target = dev.fluwy.app.notify.NotificationRouter.Target.Chat(sessionId)
     val intent = android.content.Intent(ctx, dev.fluwy.app.MainActivity::class.java)
-        .setAction(dev.fluwy.app.SessionNotificationRouting.ACTION_OPEN_SESSION)
-        .putExtra(dev.fluwy.app.SessionNotificationRouting.EXTRA_SESSION, sessionId)
+        .setAction(dev.fluwy.app.notify.NotificationRouter.ACTION_OPEN)
+        .setData(android.net.Uri.parse(dev.fluwy.app.notify.NotificationRouter.uri(target)))
         .addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
-    val pi = android.app.PendingIntent.getActivity(ctx, domain.hashCode(), intent, android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
+    val pi = android.app.PendingIntent.getActivity(ctx, dev.fluwy.app.notify.NotificationRouter.requestCode(target), intent, android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
     val n = androidx.core.app.NotificationCompat.Builder(ctx, dev.fluwy.app.FluwyApp.CH_TASKS).setSmallIcon(android.R.drawable.ic_lock_idle_lock)
         .setContentTitle("Login necessário: $domain").setContentText("Entre com a sua conta para o agente continuar.").setContentIntent(pi).setAutoCancel(true).build()
     androidx.core.app.NotificationManagerCompat.from(ctx).notify(domain.hashCode(), n)

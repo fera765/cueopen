@@ -117,6 +117,9 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
         if (list.isScrollInProgress) follow = atBottom   // gesto do usuário decide
         else if (atBottom) follow = true
     }
+    // Notificação de aprovação: rola até o cartão e destaca por alguns segundos.
+    val focusReq by dev.fluwy.app.notify.ChatFocus.pending.collectAsStateWithLifecycle()
+    var highlight by remember(sessionId) { mutableStateOf<String?>(null) }
     val visibleItems = remember(session.items, session.voiceReplies) {
         // Resposta em áudio: o texto já vai dentro do card do áudio, então a bolha de texto some (e some já durante a geração).
         val all = session.items
@@ -125,6 +128,16 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
         AskTools.visibleTimelineItems(all.filterIndexed { i, it ->
             !(it is ChatItem.Assistant && (it.id in voiced || (session.voiceReplies && it.final && generating.any { g -> g > i })))
         })
+    }
+    LaunchedEffect(focusReq, visibleItems.size) {
+        val (sid, itemId) = focusReq ?: return@LaunchedEffect
+        if (sid != sessionId) return@LaunchedEffect
+        val idx = visibleItems.indexOfFirst { it.id == itemId }
+        if (idx < 0) return@LaunchedEffect
+        dev.fluwy.app.notify.ChatFocus.pending.value = null
+        highlight = itemId
+        runCatching { list.animateScrollToItem(idx) }
+        kotlinx.coroutines.delay(4_000); highlight = null
     }
     val specialist = remember(session.specialistSkill, session.agentId) { dev.fluwy.app.agent.SpecialistScope.skillOf(session) }
     val lastItem = session.items.lastOrNull()
@@ -227,10 +240,12 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
                 // Rolagem leve em chats longos: callbacks estáveis (não recompõem todos os itens a cada token do stream)
                 // e contentType por tipo (o LazyColumn reaproveita a composição de itens do mesmo tipo).
                 items(visibleItems, key = { it.id }, contentType = { it::class }) { item ->
+                  Box(if (item.id == highlight) Modifier.border(2.dp, c.accent, RoundedCornerShape(18.dp)).padding(4.dp) else Modifier) {
                     if (item.id == newCoordId) Column { NewMessageDivider()
                         TimelineItem(item, onOpenComputer = onOpenComputer, onOpenMedia = onOpenMedia, sessionId = sessionId, nav = nav, onSend = onSendMsg, onReply = onReplyItem) }
                     else TimelineItem(item, onOpenComputer = onOpenComputer, onOpenMedia = onOpenMedia, sessionId = sessionId, nav = nav,
                         onSend = onSendMsg, onReply = onReplyItem)
+                  }
                 }
                 if (running) item { ThinkingRow(act) }
                 if (session.status == SessionStatus.SLEEPING) item {

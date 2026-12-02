@@ -57,7 +57,7 @@ import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun WorkflowEditorScreen(nav: NavController, id: String) {
+fun WorkflowEditorScreen(nav: NavController, id: String, runId: String? = null) {
     val c = Fluwy.c
     val ctx = nav.context
     val flows by WorkflowStore.flows.collectAsStateWithLifecycle()
@@ -95,6 +95,8 @@ fun WorkflowEditorScreen(nav: NavController, id: String) {
     val myRuns = runs.filter { it.workflowId == w.id }.sortedByDescending { it.startedAt }
     val active = myRuns.firstOrNull { WorkflowEngine.isActive(it.status) }
     val shown = active ?: myRuns.firstOrNull()
+    // Aberto pela notificação: mostra o resultado da execução indicada.
+    LaunchedEffect(runId, myRuns.size) { if (runId != null && result == null) myRuns.firstOrNull { it.id == runId && !WorkflowEngine.isActive(it.status) }?.let { result = it } }
     val nodeStatus = shown?.steps?.associate { it.nodeId to it.status }.orEmpty()
 
     LaunchedEffect(w.nodes) { pending.keys.toList().forEach { k -> val n = w.nodes.firstOrNull { it.id == k }; if (n == null || (n.x == pending[k]?.x && n.y == pending[k]?.y)) pending.remove(k) } }

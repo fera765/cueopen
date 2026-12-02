@@ -120,7 +120,8 @@ object NotificationCenter {
     @Synchronized
     fun post(title: String, text: String, priority: Priority, category: Category, sessionId: String? = null, agent: String = "",
              dedupeKey: String = "$category|$sessionId|${text.take(80)}", needsAction: Boolean = priority >= Priority.HIGH,
-             detail: String = "", route: String? = null, routeLabel: String = "", page: Boolean = false, view: String = "") {
+             detail: String = "", route: String? = null, routeLabel: String = "", page: Boolean = false, view: String = "",
+             focus: String? = null, flowId: String? = null, runId: String? = null, taskId: String? = null) {
         if (!::app.isInitialized) return
         val now = System.currentTimeMillis()
         val (record, show) = decide(priority, foreground, lastByKey[dedupeKey], sessionId?.let { lastBySession[it] }, now)
@@ -143,15 +144,12 @@ object NotificationCenter {
         val key = sessionId ?: "app:$category"
         // Cada notificação com quadro tem id próprio (uma não substitui a outra e o toque abre a certa).
         val stableId = if (rich) SessionNotificationRouting.stableId("entry|$id") else SessionNotificationRouting.stableId("$key|$category")
+        val target = NotificationRouter.forPost(category, sessionId, route, focus, flowId, runId, taskId)
         val intent = Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         if (rich) intent.setAction("dev.fluwy.OPEN_NOTIFICATION_$id").putExtra(EXTRA_ENTRY, id)
-        else
-        SessionNotificationRouting.validSessionId(sessionId)?.let {
-            intent.setAction(SessionNotificationRouting.ACTION_OPEN_SESSION)
-                .putExtra(SessionNotificationRouting.EXTRA_SESSION, it).putExtra(SessionNotificationRouting.EXTRA_SESSION_ID, it)
-                .setData(Uri.parse(SessionNotificationRouting.deepLink(it)))
-        }
-        val pi = PendingIntent.getActivity(app, stableId, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        else if (target != null) intent.setAction(NotificationRouter.ACTION_OPEN).setData(Uri.parse(NotificationRouter.uri(target)))
+            .also { i -> (target as? NotificationRouter.Target.Chat)?.let { i.putExtra(SessionNotificationRouting.EXTRA_SESSION_ID, it.id) } }
+        val pi = PendingIntent.getActivity(app, if (!rich && target != null) NotificationRouter.requestCode(target) else stableId, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val body = plain(text)
         val n = Notification.Builder(app, channel)
             .setSmallIcon(if (priority >= Priority.HIGH) android.R.drawable.ic_dialog_alert else android.R.drawable.ic_dialog_info)
@@ -159,6 +157,8 @@ object NotificationCenter {
             .setContentIntent(pi).setAutoCancel(true).setGroup("fluwy_${category.name}")
             .setCategory(if (category == Category.APPROVAL || category == Category.QUESTION || category == Category.SECURITY) Notification.CATEGORY_REMINDER else Notification.CATEGORY_STATUS)
             .setNumber(pendingCount())
+            // Ação rápida segura: só abre o chat focado no cartão (aprovar/recusar acontece dentro do app).
+            .apply { if (category == Category.APPROVAL && target is NotificationRouter.Target.Chat) addAction(Notification.Action.Builder(null, "Revisar e aprovar", pi).build()) }
             .build()
         runCatching { nm.notify(stableId, n) }
     }

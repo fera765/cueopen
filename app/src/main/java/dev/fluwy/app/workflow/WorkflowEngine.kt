@@ -215,7 +215,7 @@ object WorkflowEngine {
         runCatching {
             dev.fluwy.app.notify.NotificationCenter.post("Fluxo \"${w.name}\" falhou", run.error.take(200),
                 dev.fluwy.app.notify.NotificationCenter.Priority.HIGH, dev.fluwy.app.notify.NotificationCenter.Category.FAILURE,
-                agent = "Fluxo · ${w.name}", detail = run.error.take(4_000), route = "workflow/${w.id}", routeLabel = "Abrir fluxo")
+                agent = "Fluxo · ${w.name}", detail = run.error.take(4_000), route = "workflow/${w.id}?run=${run.id}", routeLabel = "Abrir execução", flowId = w.id, runId = run.id)
         }
     }
 

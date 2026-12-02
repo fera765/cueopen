@@ -50,7 +50,7 @@ class ScheduledWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(
                 else -> RunStatus.OK
             }
             summary = ScheduleFeed.summary(s)
-            notify(app, task.title, status, session.id, summary)
+            notify(app, task.title, status, session.id, summary, task.id)
             return Result.success()
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             app.agent.stop(session.id)
@@ -73,12 +73,12 @@ class ScheduledWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(
     }
 
     /** Como no Grok: o resultado de cada execução chega como notificação (sem novidade = silenciosa; falha = alta). */
-    private fun notify(app: FluwyApp, title: String, status: RunStatus, sessionId: String, summary: String) {
+    private fun notify(app: FluwyApp, title: String, status: RunStatus, sessionId: String, summary: String, taskId: String) {
         when {
             status == RunStatus.FAILED -> NotificationCenter.post("$title (falhou)", "A tarefa agendada falhou. Toque para ver o que aconteceu.", NotificationCenter.Priority.HIGH, NotificationCenter.Category.FAILURE, sessionId)
             status == RunStatus.QUIET -> NotificationCenter.post(title, "Execução sem novidades.", NotificationCenter.Priority.SILENT, NotificationCenter.Category.MONITOR, sessionId)
             else -> NotificationCenter.post("⏰ $title", summary.ifBlank { "Tarefa agendada concluída." }.take(600), NotificationCenter.Priority.NORMAL,
-                NotificationCenter.Category.DONE, sessionId, detail = summary)
+                NotificationCenter.Category.DONE, sessionId, detail = summary, route = "chat/$sessionId", routeLabel = "Abrir conversa", taskId = taskId)
         }
     }
 }
