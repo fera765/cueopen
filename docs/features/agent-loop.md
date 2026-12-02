@@ -26,6 +26,7 @@ O loop do agente é o núcleo de execução do Fluwy: recebe a mensagem do usuá
 3. A cada volta do `while (scope.isActive)`:
    - Se for um worker com `tokenBudgetOverride`, verifica o orçamento de tokens.
    - `ctxMgr.compactIfNeeded(s)`; em exceção, registra no `ErrorLog` e usa corte seguro. Se houve compactação, arma `toolLoops.armPostCompaction()`.
+   - Validação do resumo (`CompactionSummary`): o pedido original citado com `> ` conta como presente (várias linhas) e, em compactações seguidas, o original anterior é o exigido e reinserido.
    - Monta ferramentas (`tools(...)`), carrega grupos fixos (`web_dev` para builders, `pages` em seções) e gera o `ToolContextPlanner.Plan`.
    - Monta o system prompt e chama `llm.chat(...)` com retentativas; erro de contexto estourado (`LlmRecovery.Category.CONTEXT`) força compactação. Falha definitiva agenda auto-retomada (`scheduleAutoResume`).
    - Nomes de ferramenta passam por `ToolAliases.resolve` e `squadFixArgs`.

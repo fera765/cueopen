@@ -92,3 +92,5 @@ Retornam imediatamente "Iniciado em segundo plano. Log: …/bg_ID.log" com as pr
 - Detecção de servidor e de pergunta é por regex.
 
 - `exit 1` cujo último comando da cadeia é `grep`/`test`/`[`/`diff`/`cmp`/`head`/`wc`, sem erro nas últimas linhas, não conta como falha (`ToolFailureClassifier.lastIsProbe`). Com exit conhecido, a captura espera até 10 s antes de reiniciar o terminal.
+- Saída de `shell` com exit 0 nunca é falha por palavra no dado (ex.: "não encontrado" numa tabela): só o exit decide (`ToolFailureClassifier.markerError`).
+- Modo exército: `2>/dev/null`, `>/dev/null` e `2>&1` não contam como gravação no projeto (`squadShellWritesProject`).

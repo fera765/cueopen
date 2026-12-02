@@ -33,7 +33,8 @@ object CompactionSummary {
 
     fun originalRequest(msgs: List<LlmMessage>): String? = msgs.firstOrNull { it.role == "user" && !it.content.isNullOrBlank() }?.content?.trim()
 
-    private fun norm(s: String) = s.lowercase().replace(Regex("\\s+"), " ").trim()
+    /** Ignora o "> " da citação: pedido de várias linhas citado também conta como presente. */
+    private fun norm(s: String) = s.lines().joinToString(" ") { it.trimStart().removePrefix(">") }.lowercase().replace(Regex("\\s+"), " ").trim()
 
     /** Resumo aceitável: seções suficientes, conteúdo real (não só identificadores) e o pedido original presente. */
     fun isValid(summary: String?, original: String?): Boolean {
@@ -49,9 +50,12 @@ object CompactionSummary {
 
     /** Garante o pedido original verbatim no topo quando o LLM parafraseou (seções OK, mas sem a citação). */
     fun withOriginal(summary: String, msgs: List<LlmMessage>, prior: String): String {
-        val orig = originalRequest(msgs) ?: return summary
-        if (hasOriginal(summary, orig) || hasOriginal(summary, priorOriginal(prior) ?: orig)) return summary
-        return Prompts.render("context.compact_user_block", mapOf("requests" to quoteAll(userRequests(msgs)))) + "\n\n" + summary
+        // Mesmo critério do isValid (original anterior tem prioridade), senão o resumo bom era rejeitado.
+        val prev = priorOriginal(prior)
+        val need = prev ?: originalRequest(msgs) ?: return summary
+        if (hasOriginal(summary, need)) return summary
+        val reqs = if (prev != null) listOf(prev) + userRequests(msgs) else userRequests(msgs)
+        return Prompts.render("context.compact_user_block", mapOf("requests" to quoteAll(reqs))) + "\n\n" + summary
     }
 
     /** Pedido original preservado em um resumo anterior (compactações em sequência). */

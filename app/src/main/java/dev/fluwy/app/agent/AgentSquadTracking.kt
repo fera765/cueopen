@@ -121,14 +121,17 @@ internal fun AgentRunner.squadModeGuard(sessionId: String, call: ToolCall): Stri
             val abs = if (path.startsWith("/")) path else "/root/workspace/" + path
             if (abs.startsWith(proj + "/") || abs == proj) msg else null
         }
-        "shell" -> {
-            val cmd = o.optString("command")
-            val touches = cmd.contains(proj) || Regex("""(^|[;&|]\s*)cd\s+\S*${Regex.escape(proj.substringAfterLast('/'))}""").containsMatchIn(cmd)
-            val writes = Regex("""(?<![<>])>{1,2}(?!&)|\bsed\s+-i|\btee\b|\brm\s|\bmv\s|\bcp\s|\bnpm\s+(i|install|uninstall|remove)\b|\bnpx\s+\S+\s+(init|create)|\bgit\s+(checkout|reset|apply)|\bpatch\b|\bcat\s*<<""").containsMatchIn(cmd)
-            if (touches && writes) msg else null
-        }
+        "shell" -> if (squadShellWritesProject(o.optString("command"), proj)) msg else null
         else -> null
     }
+}
+
+/** Comando de shell que cita a pasta do projeto E grava algo. Redirecionar para /dev/null ou 2>&1 não é gravação. */
+internal fun squadShellWritesProject(command: String, proj: String): Boolean {
+    val cmd = command.replace(Regex("""\d*>{1,2}\s*/dev/null|\d*>&\d"""), " ")
+    val touches = cmd.contains(proj) || Regex("""(^|[;&|]\s*)cd\s+\S*${Regex.escape(proj.substringAfterLast('/'))}""").containsMatchIn(cmd)
+    val writes = Regex("""(?<![<>])>{1,2}(?!&)|\bsed\s+-i|\btee\b|\brm\s|\bmv\s|\bcp\s|\bnpm\s+(i|install|uninstall|remove)\b|\bnpx\s+\S+\s+(init|create)|\bgit\s+(checkout|reset|apply)|\bpatch\b|\bcat\s*<<""").containsMatchIn(cmd)
+    return touches && writes
 }
 
 internal fun AgentRunner.toolArgsGuard(call: ToolCall): String? {

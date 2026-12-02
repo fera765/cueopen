@@ -23,6 +23,13 @@ object ToolFailureClassifier {
         return false
     }
 
+    private val MARKER = Regex("""(MARKET_ERROR|WALLET_RPC_ERROR|GUARDRAIL|No such file|not found|não encontrad|Recusado|Acesso negado)""")
+    /** Marcador de falha na 1ª linha. Shell fica de fora: quem decide é o exit code (a saída é dado, ex.: grep em tabela). */
+    fun markerError(tool: String, raw: String): Boolean {
+        val content = tool == "shell" || tool.startsWith("web_") || tool in setOf("file_read", "notes_read", "memory_search", "knowledge_search")
+        return !content && MARKER.containsMatchIn(raw.lineSequence().firstOrNull().orEmpty().take(400))
+    }
+
     /** grep sem achado / `test` falso / curl checando servidor: saída esperada, não falha. */
     fun benignShellProbe(tool: String, raw: String, command: String = ""): Boolean = tool == "shell" &&
         Regex("""\[exit (1|7|22)\]""").containsMatchIn(raw) &&
