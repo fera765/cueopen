@@ -16,6 +16,7 @@ internal suspend fun AgentRunner.chatWebhookTriggerTool(sessionId: String, a: Js
     if (WebhookTriggerArgs.action(a) in setOf("preview", "create") && WebhookTriggerArgs.webhookKey(a).isBlank() &&
         WebhookTriggerArgs.condition(a).isBlank() && a["filter"] == null && !WebhookTriggerArgs.confirmed(a))
         return startGuidedSetup(sessionId, dev.fluwy.app.triggers.guided.GuidedSetup.Kind.TRIGGER, "")
+    intentConflict(sessionId, dev.fluwy.app.triggers.guided.GuidedSetup.Kind.TRIGGER)?.let { return it }
     chatWebhookAskCard(sessionId, a)?.let { return it }
     val out = chatWebhookTrigger(sessionId, a)
     if (!out.preview) return AgentRunner.ToolResult(out.text)

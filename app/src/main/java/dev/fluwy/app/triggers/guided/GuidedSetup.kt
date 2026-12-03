@@ -49,13 +49,14 @@ object GuidedSetup {
     }
 
     fun step(d: Draft, dynamicOptions: List<Opt> = emptyList()): Step {
-        val what = d.kind.label
+        val what = d.kind.label; val flow = d.kind == Kind.FLOW
         return when (next(d)) {
-            StepId.SOURCE -> Step(StepId.SOURCE, "Origem", "De onde vem o evento que dispara o $what?", Src.values().map { Opt(it.name, it.label) })
+            StepId.SOURCE -> if (flow) Step(StepId.SOURCE, "Gatilho do fluxo (1º nó)", "Qual evento inicia o fluxo?", sources())
+                else Step(StepId.SOURCE, "Origem", "De onde vem o evento que acorda este chat?", sources())
             StepId.TARGET -> Step(StepId.TARGET, targetTitle(d.source!!), targetTitle(d.source), withExtras(dynamicOptions), dynamic = true)
             StepId.OTHER -> Step(StepId.OTHER, targetTitle(d.source!!), "Digite ${otherHint(d.source)}", listOf(Opt(ANY, "Qualquer um")), allowOther = true)
-            StepId.CONDITION -> Step(StepId.CONDITION, "Condição", "Quando o $what deve disparar?", conditions(d.source!!), allowOther = true)
-            StepId.ACTION -> Step(StepId.ACTION, "Ação", "O que fazer quando disparar?", actions(d.source!!, d.kind), allowOther = true)
+            StepId.CONDITION -> Step(StepId.CONDITION, if (flow) "Condição (nó Se)" else "Condição", if (flow) "O fluxo segue só quando…" else "Quando o $what deve disparar?", conditions(d.source!!), allowOther = true)
+            StepId.ACTION -> Step(StepId.ACTION, if (flow) "Ações do fluxo" else "Ação", if (flow) "Que nós de ação o fluxo executa?" else "O que fazer quando disparar?", actions(d.source!!, d.kind), allowOther = true)
             StepId.CONFIRM -> Step(StepId.CONFIRM, "Confirmar", "Criar este $what?\n" + summary(d),
                 listOf(Opt(CONFIRM, CONFIRM, "Cria como está no resumo"), Opt(ADJUST, ADJUST, "Refazer condição e ação"), Opt(CANCEL, CANCEL, "Não criar")))
             StepId.DONE -> Step(StepId.DONE, "", "", emptyList())
@@ -115,10 +116,19 @@ object GuidedSetup {
         }
     }
 
-    fun summary(d: Draft): String = "Origem: ${d.source?.label ?: "?"}" +
+    /** Ordem das origens: API Hub (Web API, WhatsApp, webhooks do Hub) → conectores → Gmail. */
+    fun sources(): List<Opt> = listOf(Src.WEBAPI, Src.WHATSAPP, Src.WEBHOOK, Src.CONNECTOR, Src.GMAIL).map { Opt(it.name, it.label) }
+
+    fun summary(d: Draft): String = if (d.kind == Kind.FLOW) flowSummary(d) else "Origem: ${d.source?.label ?: "?"}" +
         "\nAlvo: ${d.targetLabel.ifBlank { d.target?.ifBlank { "qualquer" } ?: "?" }}" +
         "\nQuando: ${d.condition?.ifBlank { "qualquer evento novo" } ?: "?"}" +
         "\nFazer: ${d.action ?: "?"}"
+
+    /** Fluxo: nós na ordem em que o workflow_json deve ser montado (gatilho → condição → ação). */
+    fun flowSummary(d: Draft): String = "Tipo: fluxo (workflow)" +
+        "\nNó 1 gatilho: ${d.source?.label ?: "?"} · ${d.targetLabel.ifBlank { d.target?.ifBlank { "qualquer" } ?: "?" }}" +
+        (d.condition?.takeIf { it.isNotBlank() }?.let { "\nNó 2 se: $it" } ?: "") +
+        "\nNó ${if (d.condition.isNullOrBlank()) 2 else 3} ação: ${d.action ?: "?"}"
 
     /** Origem citada no pedido (ex.: "quando chegar mensagem no WhatsApp…") pula a 1ª etapa. */
     fun detectSource(text: String): Src? {

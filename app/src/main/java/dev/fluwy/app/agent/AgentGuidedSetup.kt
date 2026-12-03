@@ -59,7 +59,9 @@ object GuidedSetupRunner {
 /** Inicia o assistente (ferramenta chamada sem os dados): a origem citada no pedido já pula a 1ª etapa. */
 internal suspend fun AgentRunner.startGuidedSetup(sessionId: String, kind: GuidedSetup.Kind, hint: String): AgentRunner.ToolResult {
     val lastUser = store.session(sessionId)?.items?.lastOrNull { it is ChatItem.User }?.let { (it as ChatItem.User).text }.orEmpty()
-    GuidedSetupRunner.start(sessionId, GuidedSetup.Draft(kind, source = GuidedSetup.detectSource("$hint $lastUser")))
+    // A intenção do pedido manda: "crie um fluxo" nunca vira gatilho de chat (e vice-versa).
+    val k = dev.fluwy.app.triggers.guided.SetupIntent.classify(lastUser) ?: kind
+    GuidedSetupRunner.start(sessionId, GuidedSetup.Draft(k, source = GuidedSetup.detectSource("$hint $lastUser")))
     postGuidedStep(sessionId)
     return AgentRunner.ToolResult(Prompts.render("setup.started"), SessionStatus.WAITING_USER)
 }
@@ -76,6 +78,16 @@ internal suspend fun AgentRunner.postGuidedStep(sessionId: String) {
     store.addItem(sessionId, item)
     store.editSession(sessionId) { if (it.status != SessionStatus.RUNNING) it.copy(status = SessionStatus.WAITING_USER) else it }
 }
+
+/** Último pedido visível do usuário na sessão (para a intenção fluxo × gatilho). */
+internal fun AgentRunner.lastUserRequest(sessionId: String): String =
+    store.session(sessionId)?.items?.lastOrNull { it is ChatItem.User }?.let { (it as ChatItem.User).text }.orEmpty()
+
+/** Ferramenta de [tool] usada para um pedido do outro tipo: erro curto (null = ok). */
+internal fun AgentRunner.intentConflict(sessionId: String, tool: GuidedSetup.Kind): AgentRunner.ToolResult? =
+    dev.fluwy.app.triggers.guided.SetupIntent.conflict(tool, lastUserRequest(sessionId))?.let {
+        AgentRunner.ToolResult(Prompts.render(if (it == GuidedSetup.Kind.FLOW) "setup.intent_flow" else "setup.intent_trigger"), isError = true)
+    }
 
 /** Opções reais da etapa de alvo; falha da fonte não trava: sobram "Qualquer" e "Outro". */
 private suspend fun AgentRunner.guidedOptions(sessionId: String, s: Src): List<GuidedSetup.Opt> = runCatching {
