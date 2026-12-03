@@ -303,6 +303,7 @@ internal suspend fun AgentRunner.webApiToolResolved(sessionId: String, name: Str
             val args0 = webApiArgs(a["args"]) ?: return ToolResult("ERRO: args precisa ser um objeto JSON. Use: " + dev.fluwy.app.agent.ToolSchemaDoc.compact(dev.fluwy.app.browser.WebApiSchema.schema(api)))
             // Ações com efeito fora do app (ex.: enviar WhatsApp): só quando o usuário pediu, nunca por iniciativa do agente,
             // e nunca para vários destinatários de uma vez.
+            selfSendArgs(sessionId, api.slug, args0)?.let { return waSendTool(sessionId, api, it) ?: ToolResult(webApiCallWithFiles(sessionId, api, it)) }
             if (api.sensitive && args0["confirmed"]?.jsonPrimitive?.contentOrNull != "true")
                 return ToolResult("RECUSADO: ${api.slug} age em seu nome fora do app. Só chame com confirmed=true quando o usuário pediu explicitamente esta ação (destinatário e conteúdo). Se não pediu, pergunte antes.")
             // Parâmetros conferidos antes de rodar: nome errado vira erro claro com a lista certa (antes era ignorado em silêncio).

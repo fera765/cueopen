@@ -42,6 +42,21 @@ internal suspend fun AgentRunner.waSendTool(sessionId: String, api: WebApi, args
         kotlinx.serialization.json.JsonArray(outs.map { JsonPrimitive(it) }) + "}", isError = ok == 0)
 }
 
+/** Envio para o próprio usuário autorizado por [SelfSend] (pedido dele ou gatilho que ele configurou). */
+internal fun AgentRunner.selfSendArgs(sessionId: String, slug: String, args: JsonObject): JsonObject? {
+    if (!slug.startsWith("whatsapp_send")) return null
+    val s = store.session(sessionId) ?: return null
+    val lastUser = (s.items.lastOrNull { it is ChatItem.User } as? ChatItem.User)?.text
+    val fromUser = SelfSend.fromUser(s.llm.lastOrNull { it.role == "user" }?.content, lastUser)
+    val sid = runCatching { dev.fluwy.app.triggers.TriggerRegistry.canonicalSession(ctx, sessionId) }.getOrDefault(sessionId)
+    val configured = runCatching {
+        dev.fluwy.app.webhooks.WebhookHub.queue(ctx).state().chatTriggers.filter { it.sessionId == sid || it.sessionId == sessionId }.map { it.instruction } +
+            dev.fluwy.app.triggers.TriggerStore.load(ctx).filter { it.sessionId == sid || it.sessionId == sessionId }.map { it.instruction }
+    }.getOrDefault(emptyList())
+    return SelfSend.authorize(slug, args, fromUser, lastUser, configured)
+        ?.also { runCatching { dev.fluwy.app.webhooks.WebhookAudit.log("envio para si mesmo autorizado ($slug) sess=${sessionId.take(8)} origem=${if (fromUser) "usuário" else "gatilho do usuário"}") } }
+}
+
 /** Uma confirmação do usuário para a lista inteira (vale uma vez, 30 min). null = aprovado, pode enviar. */
 private fun AgentRunner.multiSendGate(sessionId: String, slug: String, list: List<String>, args: JsonObject): AgentRunner.ToolResult? {
     val sess = store.session(sessionId) ?: return null

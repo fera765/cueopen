@@ -84,6 +84,12 @@ api.waFindChat = async (digits) => {
 api.waChatId = async (to) => {
   const s = String(to || '').trim();
   if (!s) throw new Error('informe "to" (número com DDI, id do chat ou nome do contato)');
+  // Destino especial: o próprio número conectado (conversa "Você").
+  if (/^(me|self|eu|mim|myself|voc[eê]|eu mesmo|mim mesmo|meu n[uú]mero|meu whatsapp)$/i.test(s)) {
+    const me = api.waMe(); const id = me.ids.find(i => i.endsWith('@c.us')) || me.ids[0] || (me.phone ? me.phone + '@c.us' : '');
+    if (!id) throw new Error('não achei o seu próprio número no WhatsApp conectado');
+    return id;
+  }
   if (s.includes('@')) return api.waCheck(s);
   const raw = s.replace(/[\s()+.-]/g, '');
   if (/^\d{10,15}$/.test(raw)) {
