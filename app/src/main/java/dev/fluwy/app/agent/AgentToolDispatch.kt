@@ -207,6 +207,9 @@ internal suspend fun AgentRunner.runTool(
             return ToolResult("Plano atualizado.")
         }
         "trigger_create", "trigger_list", "trigger_delete" -> return ToolResult(triggerTool(sessionId, call.name, a))
+        // workflow_manage create sem workflow_json: o app conduz a criação guiada e devolve o resumo para o modelo montar o fluxo.
+        "workflow_manage" -> if (s("action") == "create" && a["workflow_json"].let { it == null || (it as? kotlinx.serialization.json.JsonPrimitive)?.content?.isBlank() == true } &&
+            !autoSectionSession(sessionId)) return startGuidedSetup(sessionId, dev.fluwy.app.triggers.guided.GuidedSetup.Kind.FLOW, "")
         in WebhookToolSchemas.NAMES -> {
             if (call.name == "chat_webhook_trigger") return chatWebhookTriggerTool(sessionId, a)
             return ToolResult(webhookTool(sessionId, call.name, a))
@@ -532,9 +535,7 @@ internal suspend fun AgentRunner.executeTool(
     (walletTools(inv) ?: nativeImageTools(inv) ?: workspaceTools(inv) ?: browserTools(inv) ?: deviceTools(inv))?.let { return it }
     return when (call.name) {
         "build_team" -> runBuildTeam(sessionId, call.argsJson)
-        // create sem workflow_json: o app conduz a criação guiada e devolve o resumo para o modelo montar o fluxo.
-        "workflow_manage" -> if (s("action") == "create" && a["workflow_json"].let { it == null || (it as? kotlinx.serialization.json.JsonPrimitive)?.content?.isBlank() == true } && !autoSectionSession(sessionId))
-            startGuidedSetup(sessionId, dev.fluwy.app.triggers.guided.GuidedSetup.Kind.FLOW, "") else workflowTool(call.argsJson)
+        "workflow_manage" -> workflowTool(call.argsJson)
         "multi_agents" -> runMultiAgents(sessionId, s("tasks_json"), s("repo_path"), i("max_workers") ?: 3, i("budget_tokens") ?: 6000)
         "live_server" -> {
             val project = s("project").ifBlank { store.session(sessionId)?.title.orEmpty() }.ifBlank { "site" }
