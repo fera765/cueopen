@@ -150,3 +150,7 @@ Fontes sobre o comportamento do renderer: "Handle WebView termination" e "Managi
 
 ### Diálogos JS
 `alert`/`confirm`/`prompt`/`beforeunload` são resolvidos na hora (`JsDialogPolicy`): alert e beforeunload aceitos, confirm e prompt cancelados. Antes travavam a página no palco off-screen.
+
+## Downloads para o workspace do chat
+
+`browser/BrowserDownloads.kt` (+ `BrowserDownloadNaming.kt`, `DownloadNotifier.kt`, `BrowserDownloadPrefs.kt`): o `DownloadListener` de toda WebView do app (agente, hub e browser de login; não das Web APIs) salva em `/root/workspace/downloads/` da conversa — a do próprio browser ou, para browsers sem chat (login/hub), o chat do usuário atualizado mais recentemente. Nome por `Content-Disposition` (`filename*` primeiro) → URL → mime, seguro e único (`a (2).pdf`); cookies do perfil compartilhado e user agent da página; `blob:` é lido pela página (ponte `__fluwyDl` com token único) e `data:` decodificado. Progresso em notificação, card do arquivo no chat (`ChatItem.Media`), evento `[Download]` no próximo `tool_result`. Tamanho máximo em Configurações (padrão 2 GiB). Ferramenta `browser_download {url | from_page}` (grupo `web_dev`) espera o resultado.

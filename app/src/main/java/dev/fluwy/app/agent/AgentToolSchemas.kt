@@ -340,7 +340,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
         put("done_count", int("Quantas fases já estão concluídas"))
     }, listOf("goal", "phases")))
     if (term) {
-        add(tool("shell", "Executa bash no sandbox Alpine e devolve stdout+stderr e exit code (o do último comando). Encadeie com && para parar na falha; em pipelines use set -o pipefail; um ; seguido de cat/echo esconde a falha. Antes de rodar um script ou dar cd, confirme com file_list/file_read que o caminho existe (nunca suponha); após ENOENT corrija o caminho em vez de repetir. SEM interação (stdin fechado): opções por flag (npx --yes, apt-get -y, pip --no-input, npm create <pacote> <pasta> -- --template …, em pasta nova). Não corte instalações com | tail/| head. Com aviso [App] de pergunta interativa, corrija como a dica indica.", buildJsonObject {
+        add(tool("shell", "Executa bash no sandbox Alpine e devolve stdout+stderr e exit code (o do último comando). Encadeie com && para parar na falha; em pipelines use set -o pipefail; um ; seguido de cat/echo esconde a falha. Confirme caminhos antes (file_list); após ENOENT corrija, não repita. SEM interação (stdin fechado): use flags (npx --yes, apt-get -y, pip --no-input). Não corte instalações com | tail/| head. Com aviso [App] de pergunta interativa, corrija como a dica indica.", buildJsonObject {
             put("command", str("Comando a executar"))
             put("timeout", int("Tempo limite em segundos (padrão 180)"))
             put("background", bool("true = roda em segundo plano (para servidores)"))
@@ -417,6 +417,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
     }
     if (web) {
         add(tool("browser_network", "Mostra as requisições da página: método, URL, status, tempo, headers e os payloads fetch/XHR capturados (com limite de tamanho). Útil para descobrir de qual API um dado vem.", buildJsonObject { put("filter", str("Filtro opcional: texto contido na URL")) }))
+        add(tool("browser_download", "Baixa url ou a aba atual (from_page) com a sessão do browser para downloads/.", buildJsonObject { put("url", str("http(s)/blob:")); put("from_page", bool("true = aba ativa")) }))
         add(tool("browser_console", "Mostra as mensagens recentes do console JavaScript da página (erros, avisos e logs).", buildJsonObject {}))
     }
     add(tool("notes_write", "Escreve no NOTES.md da tarefa: a sua memória de trabalho, que volta ao seu contexto a cada passo. Registre achados, estado e próximos passos.", buildJsonObject {
@@ -497,6 +498,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
                 put("intervalo_min", int("De quanto em quanto tempo verificar (mínimo 15)"))
             }, listOf("nome", "fonte", "instrucao")))
         WebhookToolSchemas.all().forEach { add(it) }
+        if (sectionId == null && dev.fluwy.app.agent.selfimprove.SelfImproveSchema.available(ctx, agent?.id)) add(dev.fluwy.app.agent.selfimprove.SelfImproveSchema.tool())
         add(tool("trigger_list", "Lista os gatilhos desta conversa (estado, última verificação, eventos).", buildJsonObject {}))
         add(tool("trigger_delete", "Remove um gatilho pelo id (veja os ids com trigger_list). A remoção é imediata e o gatilho para de disparar.", buildJsonObject { put("id", str("Id do gatilho")) }, listOf("id")))
     }
