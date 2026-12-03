@@ -539,9 +539,9 @@ internal suspend fun AgentRunner.executeTool(
     val inv = ToolInvocation(sessionId, call, a, cwd, step, title, kind, executionId, model, visualInspectionUsed, accessibilityReadScreenCompleted)
     (walletTools(inv) ?: nativeImageTools(inv) ?: workspaceTools(inv) ?: browserTools(inv) ?: deviceTools(inv))?.let { return it }
     return when (call.name) {
-        "build_team" -> runBuildTeam(sessionId, call.argsJson)
+        "build_team", "multi_agents" -> WorkerToolAccess.recursiveRefusal(call.name, WorkerApprovals.isWorker(sessionId))
+            ?: if (call.name == "build_team") runBuildTeam(sessionId, call.argsJson) else runMultiAgents(sessionId, s("tasks_json"), s("repo_path"), i("max_workers") ?: 3, i("budget_tokens") ?: 0)
         "workflow_manage" -> workflowTool(call.argsJson)
-        "multi_agents" -> runMultiAgents(sessionId, s("tasks_json"), s("repo_path"), i("max_workers") ?: 3, i("budget_tokens") ?: 6000)
         "live_server" -> {
             val project = s("project").ifBlank { store.session(sessionId)?.title.orEmpty() }.ifBlank { "site" }
             when (s("action").lowercase().ifBlank { "publish" }) {

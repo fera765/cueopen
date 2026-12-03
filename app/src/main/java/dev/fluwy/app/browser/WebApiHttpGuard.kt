@@ -93,6 +93,7 @@ object WebApiHttpGuard {
         if (spec.body.length > 100_000) r += "body grande demais"
         if (spec.timeoutS !in 3..90) r += "timeout_s fora de 3..90"
         if (!spec.resultsPath.startsWith("$")) r += "results_path precisa começar com \$"
+        r += WebApiTokenRefresh.check(spec)
         return r
     }
 }

@@ -134,9 +134,9 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
         add(tool("webapi_promote", dev.fluwy.app.prompts.Prompts.render("webapi.schema_promote"),
             buildJsonObject {
                 put("slug", str("API browser existente no hub"))
-                put("http", str("A MESMA especificação http de um webapi_test mode=http que PASSOU"))
-                put("args", str("Argumentos em JSON usados para comparar as duas versões (devem trazer resultados)"))
-            }, listOf("slug", "http")))
+                put("http", str("Spec de um webapi_test mode=http que PASSOU; vazio = guiado"))
+                put("args", str("Args JSON de exemplo (devem trazer resultados)"))
+            }, listOf("slug")))
         add(tool("webapi_save",
             "Salva a Web API no hub (só depois de um webapi_test que PASSOU com o mesmo código e template). Vira uma ferramenta que qualquer agente chama com webapi_call.",
             buildJsonObject {
@@ -265,7 +265,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
         put("tasks_json", str("Array JSON de strings independentes ou de objetos {id, task, depends_on:[ids]}. Dependências rodam em ondas; ciclos são rejeitados"))
         put("repo_path", str("Caminho opcional do repositório Git dentro do sandbox (padrão: workspace atual)"))
         put("max_workers", int("Quantidade de workers (1-5; padrão 3)"))
-        put("budget_tokens", int("Orçamento de tokens por worker (2000-12000; padrão 6000)"))
+        put("budget_tokens", int("Opcional; omita = sem limite"))
     }, listOf("tasks_json")))
     if (allowMultiAgent) add(tool("build_team", "Exército de agentes para DESENVOLVER SOFTWARE (site, landing page, app web, front-end, back-end, API, sistema). " +
         "Use SEMPRE que o usuário pedir para construir, desenvolver ou programar software, no lugar de fazer tudo sozinho: dezenas de agentes com nome e papel " +
@@ -277,7 +277,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
         "Projeto novo: divida em 8 a 40 tarefas pequenas, uma por agente, cada uma num elemento ou arquivo diferente; use depends_on só quando uma parte precisa da outra. " +
         "NÃO crie tarefa de revisão geral (\"QA/revisar o app inteiro\"): o app já confere compilação, imports, export default e âncoras no fim e chama o agente Doc para cada falha; revisão, se precisar, é por seção e objetiva. " +
         "EDIÇÕES DEPOIS: projeto já feito pelo time = toda mudança seguinte também vai pelo time (o app recusa edição direta do orquestrador). Para ajustes, 1 a 3 tarefas pequenas com file do componente existente " +
-        "(o app não recria a base nem duplica seções) e o mesmo preview; leia antes a seção \"## Entregas\" de .fluwy/TIME.md para dividir certo. Não reduza budget_tokens (o app garante no mínimo 800 mil por agente e amplia o teto quando a tarefa precisa). " +
+        "(o app não recria a base nem duplica seções) e o mesmo preview; leia antes a seção \"## Entregas\" de .fluwy/TIME.md para dividir certo. " +
         "No fim o app ainda roda o build de produção e chama o Doc se falhar. " +
         "Bloqueia até o time terminar e devolve o relatório; depois teste, corrija o que faltar e mostre o resultado ao usuário. " + dev.fluwy.app.prompts.Prompts.render("army.tool_note"), buildJsonObject {
         put("goal", str("Objetivo do time em uma frase"))
@@ -285,7 +285,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
         put("preview", str("Pasta do projeto (ex.: /root/workspace/app): front-end React/Vite/Next ou API Node; o app instala, sobe e confere antes do time entrar. Ou a URL de um servidor já rodando (http://127.0.0.1:PORTA)"))
         put("contract", str("Contrato compartilhado por TODOS os agentes: nome da marca, paleta (cores Tailwind/hex), fontes, tom de voz, dados reais (endereço, telefone, preços), ids/âncoras e rotas. Evita que cada agente invente nomes e links diferentes"))
         put("max_parallel", int("Agentes trabalhando ao mesmo tempo (1-8; padrão 6)"))
-        put("budget_tokens", int("Orçamento de tokens por agente, contando o prompt de cada chamada (padrão 1500000; mínimo aplicado 800000; o app amplia se precisar)"))
+        put("budget_tokens", int("Opcional; omita = sem limite"))
         put("specialist_skills", bool(dev.fluwy.app.prompts.Prompts.render("army.param_specialist_skills")))
     }, listOf("goal", "tasks_json")))
     if (allowMultiAgent) add(tool("workflow_manage", "Fluxos (automação estilo n8n; página Fluxos na barra lateral). Use SÓ quando o usuário pedir claramente para criar/alterar um fluxo ou automação recorrente. " +

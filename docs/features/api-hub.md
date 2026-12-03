@@ -241,3 +241,14 @@ A busca pública `https://api.mercadolibre.com/sites/MLB/search?q=...` passou a 
 2. Gere o access token pelo fluxo OAuth (authorization code) da documentação oficial e guarde-o no Cofre (ex.: `ml_token`); ele expira em 6 h — renove com o refresh token.
 3. Crie uma Web API `mode=http`: `url=https://api.mercadolibre.com/sites/MLB/search?q={{query}}&offset={{offset}}&limit={{limit}}`, cabeçalho `Authorization: Bearer {{secret:ml_token}}`, `results_path=$.results`.
 Assim a busca não passa pela página `lista.mercadolivre.com.br` nem pelo captcha dela.
+
+## Verificação humana na aba do pool (Resolver/Concluir)
+- O envelope `needs_human` traz `tab` (aba física do pool, ex.: `__webapi_1__`). Resolver reanexa ESSA WebView em tela cheia (sem recarregar; ao fechar volta ao palco offscreen). A aba fica travada no pool (`WebApiPool.Slot.pinned` + `busyCalls`) até a verificação terminar.
+- Concluir refaz a MESMA API (inclusive o rascunho `teste` do `webapi_test`) com `forceKey` nessa aba; página reaproveitada que ainda mostra o desafio é recarregada 1× antes de concluir que continua bloqueada.
+- Cookie store único: todas as WebViews usam o perfil `fluwy_accounts`; Web APIs http e downloads usam `BrowserFeatures.sharedCookies()` (o cookie manager desse perfil), não o global.
+
+## Criação guiada (webapi_promote sem `http`)
+1. Roda a versão browser (fallback) e lê o tráfego da aba: script de início de documento (`addDocumentStartJavaScript`, todos os frames) envolve fetch/XHR/sendBeacon/WebSocket; eventos vão por `addWebMessageListener` (`__fluwyNetBridge`, aceito só do mesmo site) para `NetCaptureStore` (por aba); `shouldInterceptRequest` é só índice de URLs (nada é refeito).
+2. `NetCapture`: correlaciona por id, deduplica, filtra estáticos/telemetria, agrupa por template (`/items/{param}`), detecta paginação/busca e tokens dinâmicos (valor na página → refresh; Authorization → sessão). HAR-like redigido em `.fluwy/out/<slug>.har.json`.
+3. `WebApiGuidedCreate`: candidatas http GET/POST de leitura (URL/corpo com `{{param}}`, headers relevantes, cookies só via `use_cookies`, csrf por `refresh` → `{{token:csrf}}`), testadas com os args; promove http se trouxer os mesmos dados, senão mantém browser; salva `outputSchema`.
+- Proibido: contornar captcha, falsificar UA/fingerprint, rotação de IP/proxy.

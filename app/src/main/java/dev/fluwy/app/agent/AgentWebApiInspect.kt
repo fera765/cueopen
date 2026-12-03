@@ -36,6 +36,7 @@ internal suspend fun AgentRunner.webApiExtraTool(sessionId: String, name: String
             val api = WebApiHub.find(ctx, s("slug")) ?: return ToolResult("ERRO: API \"${s("slug")}\" não existe.")
             if (api.mode == "http") return ToolResult("OK: ${api.slug} já está em mode=http.")
             if (api.sensitive) return ToolResult(Prompts.render("webapi.promote_sensitive"))
+            if (s("http").isBlank() && a["http"] !is JsonObject) return webApiGuidedPromote(sessionId, api, a)
             val (spec, errs) = parseHttpSpec(a["http"])
             if (spec == null || errs.isNotEmpty()) return ToolResult(Prompts.render("webapi.http_invalid", mapOf("errors" to errs.joinToString("\n- ", "- "), "lb" to "{{")))
             if (httpSensitive(spec, false)) return ToolResult(Prompts.render("webapi.promote_sensitive"))

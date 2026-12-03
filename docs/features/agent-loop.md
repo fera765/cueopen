@@ -195,3 +195,8 @@ Avaliação A/B simples: após 6 usos da métrica, se a taxa de sucesso cair >10
 - O orçamento `budget_tokens` do multi_agents conta só tokens de **saída** (`loop(..., budgetCountsOutputOnly = true)`). Antes comparava 6000 tokens com ~30 mil de entrada estimada: o worker saía como DONE sem nenhuma chamada ao modelo.
 - `WorkerRunPolicy`: worker sem chamada ao modelo, com 0 tokens ou sem relatório é **Falhou** (nunca DONE); tempo limite de 15 min; exceção vira erro visível; o relatório ao orquestrador começa com `FALHA: n de m worker(s)…`. No exército, worker sem chamada ao modelo também é reprovado.
 - Orçamento que não cabe nem a primeira chamada vira erro visível (`ChatItem.Error`) em vez de DONE silencioso.
+
+## Workers (multi_agents / build_team)
+- Sem teto artificial: orçamento ilimitado por padrão (`Settings.workerTokenBudget`, 0 = ilimitado; configurado nunca fica abaixo do piso derivado da janela de contexto/saída do modelo — `WorkerLimits`). Sem timeout fixo: encerra só sem progresso por `workerIdleMinutes` (padrão 10) ou cancelamento.
+- Compactação de contexto dentro do worker (mesmo `ctxMgr`); 429 → `AdaptiveConcurrency` (metade das vagas, backoff com Retry-After) e tenta de novo.
+- Mesmas ferramentas do agente geral (`WorkerToolAccess`); só criar workers dentro de worker é recusado. Confirmações viram card no orquestrador (`WorkerApprovals`) e o worker espera a decisão; cofre da conversa copiado para o worker (só no aparelho).

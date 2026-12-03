@@ -42,15 +42,29 @@ object WebApiRunner {
         val mc = runCatching { (FluwyApp.instance.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).memoryClass }.getOrDefault(256)
         repeat(WebApiPool.sizeFor(mc)) { slots += WebApiPool.Slot(WebApiPool.keyAt(it)) }
     }
-    private fun pick(url: String): String = synchronized(slots) {
+    private fun pick(url: String, forced: String? = null): String = synchronized(slots) {
         ensureSlots()
         val o = WebApiPool.origin(url)
-        val i = WebApiPool.choose(slots, o)
+        val i = WebApiPool.choose(slots, o, forced)
         slots[i] = slots[i].copy(busy = true, lastUsed = System.currentTimeMillis()); slots[i].key
     }
     private fun release(key: String, origin: String) = synchronized(slots) {
         val i = slots.indexOfFirst { it.key == key }; if (i >= 0) slots[i] = slots[i].copy(busy = false, origin = origin.ifEmpty { slots[i].origin })
     }
+    /** Trava a aba física (verificação humana aberta): o pool não a escolhe e a frota não a estaciona/recicla. */
+    fun pinTab(key: String) {
+        val changed = synchronized(slots) { val i = slots.indexOfFirst { it.key == key }; if (i >= 0 && !slots[i].pinned) { slots[i] = slots[i].copy(pinned = true); true } else false }
+        if (changed) host(key).busyCalls.incrementAndGet()
+    }
+    fun unpinTab(key: String) {
+        val changed = synchronized(slots) { val i = slots.indexOfFirst { it.key == key }; if (i >= 0 && slots[i].pinned) { slots[i] = slots[i].copy(pinned = false); true } else false }
+        if (changed) host(key).let { it.busyCalls.decrementAndGet(); it.touchActive() }
+    }
+    /** Última API (inclusive rascunho do webapi_test) bloqueada em cada aba: o Concluir refaz exatamente ela. */
+    private val blockedApi = java.util.concurrent.ConcurrentHashMap<String, WebApi>()
+    fun blockedApiOn(key: String): WebApi? = blockedApi[key]
+    /** Aba física da última chamada (browser_network/webapi_test leem a rede dela, não a de outra aba do pool). */
+    @Volatile var lastKey: String = KEY; private set
     private val json = Json { ignoreUnknownKeys = true }
     @Volatile private var helpersJs: String? = null
     internal fun helpers(ctx: Context): String = helpersJs ?: (ctx.assets.open("webapi/helpers.js").bufferedReader().readText() + "\n" + ctx.assets.open("webapi/wa-history.js").bufferedReader().readText()).also { helpersJs = it }
@@ -60,11 +74,11 @@ object WebApiRunner {
     suspend fun <T> withPage(block: suspend (BrowserHost, String) -> T): T = waLock.withLock { block(host(WA_KEY), helpers(FluwyApp.instance)) }
 
     /** Executa a API. Devolve o JSON final (texto) ou {"ok":false,"error":…}. */
-    suspend fun run(ctx: Context, a: WebApi, args: JsonObject, timeoutMs1: Long = 100_000, workspace: java.io.File? = null, onChunk: ((String) -> Unit)? = null): String {
+    suspend fun run(ctx: Context, a: WebApi, args: JsonObject, timeoutMs1: Long = 100_000, workspace: java.io.File? = null, onChunk: ((String) -> Unit)? = null, forceKey: String? = null): String {
         // Ajuste aprendido (AutoTune): mais tempo e novas tentativas só para leituras (nunca ações sensíveis).
         val timeoutMs0 = if (a.sensitive) timeoutMs1 else (timeoutMs1 * dev.fluwy.app.agent.learning.TuneHooks.timeoutFactor(a.slug)).toLong()
         val extra = if (a.sensitive) 0 else dev.fluwy.app.agent.learning.TuneHooks.extraRetries(a.slug)
-        val key = keyFor(a.urlTemplate).let { if (it == WA_KEY) it else pick(a.urlTemplate) }
+        val key = keyFor(a.urlTemplate).let { if (it == WA_KEY) it else pick(a.urlTemplate, forceKey) }.also { lastKey = it }
         val lite = if (key != WA_KEY && WebApiLitePolicy.eligible(a.code, a.urlTemplate)) WebApiLitePolicy.Settings() else null
         var landed = ""
         try { return lockFor(key).withLock {
@@ -85,7 +99,8 @@ object WebApiRunner {
                     kotlinx.coroutines.delay(2_500)
                     runLocked(ctx, a, args, timeoutMs0, fsTok, host(key)).let { r -> if (r.contains("\"ok\":true")) r.replaceFirst("{", "{\"retried\":true,") else r }
                 }
-                withRetryAfter(res)
+                if (res.contains("\"needs_human\":true")) blockedApi[key] = a
+                withRetryAfter(res.let { if (it.contains("\"needs_human\":true") && !it.contains("\"tab\"")) it.replaceFirst("{", "{\"tab\":\"$key\",") else it })
             } finally {
                 WebApiFs.end(fsTok); h.busyCalls.decrementAndGet(); h.touchActive()
                 // Aba oculta: Page Lifecycle "freeze" + mídia pausada até a próxima chamada.
@@ -134,7 +149,8 @@ object WebApiRunner {
             val here = h.currentUrl()
             fun base(u: String) = u.substringBefore('#').substringBefore('?').trimEnd('/')
             val vt = !url.contains("web.whatsapp.com")
-            if (base(here) != base(url) || here.isBlank()) {
+            val reused = !(base(here) != base(url) || here.isBlank())
+            if (!reused) {
                 stage = "carregar $url"
                 // Aba virtual: guarda o sessionStorage da origem que sai e restaura o da que entra.
                 val from = WebApiPool.origin(here); val to = WebApiPool.origin(url)
@@ -183,7 +199,10 @@ object WebApiRunner {
             }
             // Bloqueio anti-robô: não tenta contornar — avisa.
             stage = "checar bloqueio do site"
-            val blocked = if (url.contains("web.whatsapp.com")) "" else h.runJsQuiet("(function(){$helpers;try{return api.blocked()}catch(e){return ''}})()").let { if (it.contains("(sem valor")) "" else it }
+            suspend fun blockedNow() = if (url.contains("web.whatsapp.com")) "" else h.runJsQuiet("(function(){$helpers;try{return api.blocked()}catch(e){return ''}})()").let { if (it.contains("(sem valor")) "" else it }
+            var blocked = blockedNow()
+            // Página reaproveitada ainda mostra o desafio antigo (ex.: resolvido no Browser, mesmo cookie store): recarrega 1× e confere.
+            if (reused && blocked.isNotBlank() && !blocked.startsWith("ERROR")) { h.navigate(url); blocked = blockedNow() }
             if (blocked.isNotBlank() && !blocked.startsWith("ERROR")) return@withTimeoutOrNull buildJsonObject {
                 runCatching { java.net.URI(url).host?.let { HostPacing.strike(it.removePrefix("www.")) } }
                 put("api", a.slug); put("ok", false); put("blocked", true); put("needs_human", true); put("args", full); put("url", url); put("error", blocked)
@@ -234,10 +253,29 @@ object WebApiRunner {
     }
 
     /** Requisições fetch/XHR que a página da API fez (para o criador enxergar de onde vêm os dados). */
-    suspend fun network(): String = lock.withLock {
-        host().runJs("(function(){var seen={};return performance.getEntriesByType('resource').filter(function(e){return /fetch|xmlhttprequest/.test(e.initiatorType)})" +
+    suspend fun network(): String { val k = lastKey; return lockFor(k).withLock {
+        host(k).runJs("(function(){var seen={};return performance.getEntriesByType('resource').filter(function(e){return /fetch|xmlhttprequest/.test(e.initiatorType)})" +
             ".map(function(e){return e.initiatorType+' '+Math.round(e.transferSize/1024)+'KB '+e.name}).filter(function(x){var k=x.split('?')[0];if(seen[k])return false;seen[k]=1;return true}).slice(-30).join('\\n')})()")
-    }
+    } }
+
+    /** Tráfego fetch/XHR capturado na aba da última chamada (método, headers, corpo e resposta) — criação guiada. */
+    suspend fun captured(): List<WebApiGuidedCreate.Captured> { val k = lastKey; if (!FluwyApp.instance.openBrowsers().containsKey(k)) return emptyList(); return lockFor(k).withLock {
+        val h = host(k)
+        // 1º: canal WebMessageListener (requisição↔resposta correlacionadas por id); 2º: fila da página + índice do shouldInterceptRequest.
+        val viaBridge = NetCaptureStore.exchanges(k, h.activeTabId).filter { it.kind == "fetch" || it.kind == "xhr" }
+        if (viaBridge.isNotEmpty()) return@withLock viaBridge.map { e -> WebApiGuidedCreate.Captured(e.method, e.url, e.requestHeaders, e.requestBody, e.status, e.responseBody) }
+        runCatching { h.mergeCapturedNetwork() }
+        h.net.value.filter { it.tabId == h.activeTabId && !it.mainFrame }.map { e ->
+            WebApiGuidedCreate.Captured(e.method, e.url, e.requestHeaders, e.requestBody, e.status, e.responseBody) }
+    } }
+
+    /** HAR-like (segredos redigidos) do tráfego da aba da última chamada, para inspeção e para o gerador http. */
+    fun har(): String = lastKey.let { k -> FluwyApp.instance.openBrowsers()[k]?.let { h -> NetCapture.har(NetCaptureStore.exchanges(k, h.activeTabId)) } ?: NetCapture.har(emptyList()) }
+
+    /** browser_network sem nada no browser da conversa: mostra a aba do pool de Web API onde os testes rodaram. */
+    suspend fun networkSummary(filter: String): String { val k = lastKey
+        if (!FluwyApp.instance.openBrowsers().containsKey(k)) return "Nenhuma requisição registrada."
+        return "(aba da Web API $k, onde webapi_test/webapi_call rodaram)\n" + lockFor(k).withLock { host(k).networkSummary(filter) } }
 
     /** Baixa (e guarda por 24 h) uma biblioteca JS de URL https. */
     private suspend fun library(ctx: Context, url: String): String? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {

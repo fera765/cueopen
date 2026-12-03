@@ -21,6 +21,18 @@ object BrowserFeatures {
     /** Chave do browser usado para o usuário fazer login (não é de nenhum agente). */
     const val LOGIN_BROWSER_KEY = "__browser_login__"
 
+    @Volatile private var cookiesCache: CookieManager? = null
+    /**
+     * Cookie store ÚNICO do app (perfil compartilhado de contas): o Browser, as abas do pool de Web API e as Web APIs
+     * http leem/gravam o mesmo — resolver uma verificação no Browser vale para todas. Resolvido na thread principal
+     * (ProfileStore exige) e guardado; fora dela usa o cache.
+     */
+    fun sharedCookies(): CookieManager = cookiesCache ?: run {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) profileCookies().also { cookiesCache = it }
+        else runCatching { kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeoutOrNull(3_000) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { profileCookies() } } } }.getOrNull()
+            ?.also { cookiesCache = it } ?: CookieManager.getInstance()
+    }
+
     private fun profileCookies(): CookieManager =
         runCatching {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE))

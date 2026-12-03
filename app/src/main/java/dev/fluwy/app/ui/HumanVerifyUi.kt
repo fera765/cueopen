@@ -66,13 +66,24 @@ internal fun HumanVerifyCard(s: ChatItem.Step, nav: NavController?) {
     }
 }
 
-/** Página bloqueada em tela cheia, no browser do app (mesmos cookies das Web APIs), para o usuário resolver. */
+/** Página bloqueada em tela cheia: a própria aba do pool de Web API (ao sair, a view volta ao palco offscreen do pool). */
 @Composable
 fun HumanVerifyScreen(nav: NavController, id: String) {
     val c = Fluwy.c
     val app = FluwyApp.instance
     val p = HumanVerifications.get(id)
-    LaunchedEffect(id) { p?.let { runCatching { app.browserFor(BrowserFeatures.LOGIN_BROWSER_KEY).navigate(it.url) } } }
+    // Mesma WebView física da Web API (aba do pool, já no desafio): reanexada à tela SEM recarregar. Sem aba conhecida
+    // (versão antiga), cai no browser de login — mesmo perfil/cookie store — e abre a URL.
+    val key = p?.let { HumanVerifications.screenKey(it, BrowserFeatures.LOGIN_BROWSER_KEY) } ?: BrowserFeatures.LOGIN_BROWSER_KEY
+    LaunchedEffect(id) { p?.takeIf { it.tab.isBlank() }?.let { runCatching { app.browserFor(BrowserFeatures.LOGIN_BROWSER_KEY).navigate(it.url) } } }
+    // Ao fechar: a view sai da tela e volta ao palco offscreen do pool (a aba continua viva, travada até Concluir).
+    androidx.compose.runtime.DisposableEffect(key) {
+        onDispose {
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                runCatching { val h = app.browserFor(key); h.activeTab()?.webView?.let { v -> if (!dev.fluwy.app.browser.OffscreenStage.isStaged(v)) { (v.parent as? android.view.ViewGroup)?.removeView(v); h.ensureSized(v) } } }
+            }
+        }
+    }
     Scaffold(containerColor = c.bg, topBar = {
         FluwyTopBar(p?.let { "Verificação — ${it.domain}" } ?: "Verificação", { nav.popBackStack() }) {
             TextButton({ p?.let { app.agent.completeHumanVerification(it.id) }; nav.popBackStack() }) {
@@ -83,7 +94,7 @@ fun HumanVerifyScreen(nav: NavController, id: String) {
         Column(Modifier.padding(pad).fillMaxSize()) {
             Text("Resolva a verificação na página (só você faz isso) e toque em Concluir.", fontSize = 12.sp, color = c.ink2,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
-            Box(Modifier.weight(1f)) { BrowserPane(BrowserFeatures.LOGIN_BROWSER_KEY) }
+            Box(Modifier.weight(1f)) { BrowserPane(key) }
         }
     }
 }

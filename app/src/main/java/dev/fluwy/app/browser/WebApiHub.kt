@@ -82,7 +82,7 @@ object WebApiHub {
     suspend fun execute(ctx: Context, a: WebApi, args: JsonObject, workspace: java.io.File? = null, onChunk: ((String) -> Unit)? = null,
                         secrets: (String) -> String = { it }, dryRun: Boolean = false): String =
         if (WebApiModeAdvisor.effectiveMode(a) == "http") WebApiHttpRunner.run(a, args, secrets,
-            cookies = { u -> runCatching { android.webkit.CookieManager.getInstance().getCookie(u) }.getOrNull() },
+            cookies = { u -> runCatching { BrowserFeatures.sharedCookies().getCookie(u) }.getOrNull() },
             client = { FluwyApp.instance.proxyHttpClient(dev.fluwy.app.proxy.ProxyScope.BROWSER, it) }, dryRun = dryRun)
             .let { out ->
                 // http primeiro; browser só quando o http falhou por motivo estrutural e a API tem code de browser.

@@ -198,7 +198,7 @@ internal suspend fun AgentRunner.browserTools(inv: ToolInvocation): String? = wi
         // Voltar invalida os índices: já devolve a leitura nova (antes o agente clicava no índice velho e errava em sequência).
         "browser_back" -> { browserFor(sessionId).back(); "ok: voltou. Página atual (use estes índices):\n" + browserReadTool(sessionId, 6000, model) }
         "browser_js" -> browserFor(bsid).runJs(SecretVault.resolve(sessionId, s("code")))
-        "browser_network" -> browserFor(sessionId).networkSummary(s("filter"))
+        "browser_network" -> browserFor(sessionId).networkSummary(s("filter")).let { r -> if (r.startsWith("Nenhuma requisição")) runCatching { dev.fluwy.app.browser.WebApiRunner.networkSummary(s("filter")) }.getOrNull()?.takeIf { !it.contains("Nenhuma requisição") } ?: r else r }
         "browser_console" -> browserFor(sessionId).consoleSummary()
         else -> null
     }
