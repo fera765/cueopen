@@ -372,6 +372,7 @@ internal suspend fun AgentRunner.runTool(
             return ToolResult((if (ok.isNotEmpty()) "Carregado: ${ok.joinToString()}. As ferramentas aparecem na sua próxima resposta." else "Nada carregado.") +
                 (if (bad.isNotEmpty()) " Desconhecidos: ${bad.joinToString()} — use os nomes do índice 'Ferramentas sob demanda'." else ""))
         }
+        "ask_select" -> return askSelectTool(sessionId, a)
         "ask_question" -> {
             if (autoSectionSession(sessionId)) return ToolResult("MODO AUTÔNOMO: o usuário não vai responder. Decida você mesmo a melhor opção com os dados que tem, registre a escolha em 1 frase e continue o trabalho agora.")
             askQuestionGuard(sessionId)?.let { return it }

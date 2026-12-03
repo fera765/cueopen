@@ -175,8 +175,8 @@ internal suspend fun AgentRunner.webApiCallWithFiles(sessionId: String, api: dev
         if (!f.path.startsWith(ws.path)) return "ERRO: file_path fora da área de trabalho"
         if (!f.isFile) return "ERRO: arquivo não encontrado: $fp"
         if (f.length() > 16L * 1024 * 1024) return "ERRO: arquivo maior que 16 MB"
-        val mime = java.net.URLConnection.guessContentTypeFromName(f.name) ?: when (f.extension.lowercase()) {
-            "webp" -> "image/webp"; "opus", "ogg" -> "audio/ogg"; "m4a" -> "audio/mp4"; "pdf" -> "application/pdf"; else -> "application/octet-stream" }
+        val mime = WaMediaArgs.mimeOf(f.name).takeIf { it != "application/octet-stream" }
+            ?: java.net.URLConnection.guessContentTypeFromName(f.name) ?: "application/octet-stream"
         val data = "data:$mime;base64," + android.util.Base64.encodeToString(f.readBytes(), android.util.Base64.NO_WRAP)
         args = JsonObject(args - "file_path" + ("file" to JsonPrimitive(data)) + (if ("filename" in args) emptyMap() else mapOf("filename" to JsonPrimitive(f.name))))
     }
@@ -307,6 +307,7 @@ internal suspend fun AgentRunner.webApiToolResolved(sessionId: String, name: Str
                 return ToolResult("RECUSADO: ${api.slug} age em seu nome fora do app. Só chame com confirmed=true quando o usuário pediu explicitamente esta ação (destinatário e conteúdo). Se não pediu, pergunte antes.")
             // Parâmetros conferidos antes de rodar: nome errado vira erro claro com a lista certa (antes era ignorado em silêncio).
             // Schema gerado do registro: nomes parecidos e tipos ("5"→5) corrigidos; inválido = erro curto com schema e exemplo.
+            waSendTool(sessionId, api, args0)?.let { return it }
             val (args, argErr) = dev.fluwy.app.browser.WebApiSchema.check(api, args0)
             if (argErr != null) return ToolResult(argErr)
             val out = webApiCallWithFiles(sessionId, api, args)

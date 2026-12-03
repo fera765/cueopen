@@ -8,7 +8,7 @@ import kotlinx.serialization.json.JsonObject
 /** Schema JSON de uma Web API do Hub, gerado dos parâmetros registrados, e validação dos args antes de rodar. Puro. */
 object WebApiSchema {
     /** Argumentos aceitos por toda Web API além dos parâmetros dela. */
-    val EXTRA = setOf("confirmed", "file_path", "path", "save_as", "timeout", "page")
+    val EXTRA = setOf("confirmed", "file_path", "path", "save_as", "timeout", "page", "attach", "as")
 
     fun type(t: String): String = when (t.trim().lowercase()) {
         "int", "integer", "inteiro" -> "integer"

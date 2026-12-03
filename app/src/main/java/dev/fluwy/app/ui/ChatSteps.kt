@@ -87,6 +87,7 @@ fun TimelineItem(item: ChatItem, onOpenComputer: (String) -> Unit, onOpenMedia: 
         is ChatItem.LlmRecovery -> LlmRecoveryCard(item, sessionId, nav)
         is ChatItem.ConnectorEditProposal -> ConnectorEditProposalCard(item, sessionId)
         is ChatItem.Question -> QuestionCard(item, sessionId)
+        is ChatItem.Select -> SelectCard(item, sessionId)
         is ChatItem.SecureForm -> SecureFormCard(item, sessionId)
         is ChatItem.Approval -> ApprovalCard(item, sessionId)
         is ChatItem.SectionSetup -> SectionSetupCard(item, sessionId, nav)

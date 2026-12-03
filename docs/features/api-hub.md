@@ -210,3 +210,12 @@ UI: cada webhook aparece DENTRO do grupo da sua API (`WebhookGrouping`: whatsapp
 - 429/rate limit vira `RATE_LIMIT`: sem repetição automática e com `retry_after_s: 120`.
 - A dica "algum await não terminou" só aparece quando a etapa realmente esgotou o tempo.
 - Webhooks de poll sem gatilho/fluxo ficam "em espera" e não ocupam a aba das Web APIs; a linha de base é refeita quando surgir um consumidor.
+
+## Envio de mídia pelo WhatsApp (`whatsapp_send_file`)
+- `attach` aceita `pix:…` (de `pix_qr`), caminho do workspace, URL https ou data URL; vira `file_path`/`file` antes da validação (`agent/WaMediaArgs.kt`, `agent/AgentWaSend.kt`). Campos de anexo nunca são descartados: sem arquivo, o erro cita `attach`, `file_path` e `file`; handle Pix não resolvido gera erro com o handle.
+- Pix: `as=image` envia o QR (data URL PNG), `as=code` troca para `whatsapp_send_text` com o copia-e-cola, `both` envia a imagem com o código na legenda (`vault/PixAttach.kt`).
+- Tipos: imagem (jpg/png/webp), vídeo (mp4), áudio como arquivo (mp3) e mensagem de voz (`voice=true`: mp3/m4a/wav são convertidos para ogg/opus com o ffmpeg do Alpine), documento e figurinha (até 1 MB). Limite geral de 16 MB.
+- Vários destinatários: `to` como lista (ou separado por vírgula), até 20; um único card de aprovação para a lista e pausa de 4 s entre envios. As regras do WhatsApp (bloqueados, só permitidos, sem grupos) continuam valendo a cada envio.
+
+## Lista dinâmica (`ask_select`)
+Card de seleção múltipla (busca, "Selecionar todos" sobre os itens filtrados, contador, Confirmar; LazyColumn para centenas de itens) — `ui/SelectCard.kt`, modelo puro em `agent/SelectModel.kt`, ferramenta em `agent/AgentSelectTool.kt`. Fontes: `items` do modelo, `whatsapp_contacts|whatsapp_groups|whatsapp_chats` (paginado via `whatsapp_chats`), `files` (workspace) e `webapi:<slug>` (só APIs sem efeito externo). Ao confirmar, o chat mostra o chip "Selecionados: N" e o modelo recebe só os ids. Quando o usuário pede envio pelo WhatsApp sem destinatário, o agente abre `ask_select source=whatsapp_contacts`.

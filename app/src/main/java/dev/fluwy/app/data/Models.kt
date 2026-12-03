@@ -88,6 +88,21 @@ sealed class ChatItem {
     ) : ChatItem()
 
     /**
+     * Lista dinâmica de seleção (ask_select): checkbox, busca, selecionar todos. Só os ids escolhidos voltam ao modelo.
+     * state: pending | answered | dismissed
+     */
+    @Serializable
+    data class Select(
+        override val id: String = newId(),
+        override val time: Long = now(),
+        val title: String,
+        val items: List<SelectOption>,
+        val multi: Boolean = true,
+        val selected: List<String> = emptyList(),
+        val state: String = "pending",
+    ) : ChatItem()
+
+    /**
      * Cobrança Pix gerada pelo agente. NÃO guarda a chave nem o código: só o id da chave no Cofre e o valor. O QR e o
      * "copia e cola" são remontados na hora, no aparelho, a partir do Cofre criptografado (nunca passam pela IA,
      * pelo estado salvo nem pelo backup). [cents] = 0 → valor livre.
@@ -267,6 +282,9 @@ sealed class ChatItem {
         val text: String,
     ) : ChatItem()
 }
+
+@Serializable
+data class SelectOption(val id: String, val label: String, val sub: String = "")
 
 @Serializable
 data class QuestionOption(val label: String, val description: String = "")
