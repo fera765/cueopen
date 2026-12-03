@@ -1,23 +1,60 @@
 package dev.fluwy.app.agent
 
 import dev.fluwy.app.data.ChatItem
+import dev.fluwy.app.data.SessionStatus
 import dev.fluwy.app.data.StepStatus
+import kotlinx.coroutines.launch
+
+const val HUMAN_VERIFY_STEP = "human_verify"
 
 /**
- * Web API parou numa verificação humana (`needs_human:true`): mostra no chat o cartão de "Resolver verificação"
- * (mesmo fluxo de login do Browser, mesma sessão/cookies). O usuário resolve uma vez e a chamada pode ser repetida.
- * O app nunca resolve nem contorna captcha.
+ * Web API parou numa verificação humana (`needs_human:true`): card "Verificação necessária — <site>" no chat
+ * (Resolver abre a página exata em tela cheia; Concluir confere e retoma), notificação que abre o chat e pausa do
+ * agente. O app nunca resolve nem contorna captcha. Devolve true quando há pendência (o agente deve pausar).
  */
-internal fun AgentRunner.requestHumanVerification(sessionId: String, output: String) {
-    if (!output.contains("\"needs_human\":true")) return
-    val url = Regex("\"url\":\"([^\"]+)\"").find(output)?.groupValues?.get(1).orEmpty()
+internal fun AgentRunner.requestHumanVerification(sessionId: String, output: String, slug: String = "", argsJson: String = "{}"): Boolean {
+    if (!HumanVerifications.needsHuman(output)) return false
+    val url = HumanVerifications.urlOf(output)
     val domain = dev.fluwy.app.browser.BrowserPolicies.hostOf(url).removePrefix("www.")
-    if (domain.isBlank()) return
-    val items = store.session(sessionId)?.items.orEmpty()
-    if (items.takeLast(40).any { it is ChatItem.Step && it.tool == "login_needed" && it.args.contains(domain) }) return
-    val login = store.state.value.browserLogins.firstOrNull { dev.fluwy.app.browser.BrowserPolicies.domainMatches(domain, it.domain) }
-        ?: dev.fluwy.app.data.BrowserLogin(name = "Verificação · $domain", url = url, domain = domain).also { store.upsertBrowserLogin(it) }
-    store.addItem(sessionId, ChatItem.Step(tool = "login_needed", title = "$domain pede verificação humana",
-        args = "${login.id}|$domain", result = "Toque para resolver a verificação uma vez no Browser; depois a API volta a funcionar.", status = StepStatus.OK))
-    runCatching { notifyLoginNeeded(sessionId, domain) }
+    if (domain.isBlank()) return false
+    val (p, fresh) = HumanVerifications.open(sessionId, slug, argsJson, url, domain)
+    if (!fresh) return true
+    store.addItem(sessionId, ChatItem.Step(tool = HUMAN_VERIFY_STEP, title = "Verificação necessária — $domain", args = p.id,
+        result = "Resolva a verificação na página e toque em Concluir; a tarefa continua sozinha.", status = StepStatus.OK))
+    runCatching { notifyHumanVerification(sessionId, domain) }
+    return true
+}
+
+/** Chamada de Web API com verificação pendente nesta conversa: não executa (o agente espera o usuário). */
+internal fun AgentRunner.humanVerificationWait(sessionId: String): AgentRunner.ToolResult? {
+    val p = HumanVerifications.active(sessionId) ?: return null
+    return AgentRunner.ToolResult("AGUARDANDO: verificação humana pendente em ${p.domain}. O app retoma esta tarefa quando o usuário concluir.", SessionStatus.WAITING_USER)
+}
+
+/** Concluir: reexecuta UMA vez a chamada que falhou; resolvida → retoma o agente com o resultado. */
+fun AgentRunner.completeHumanVerification(id: String) {
+    val p = HumanVerifications.beginCheck(id) ?: return
+    scope.launch {
+        val out = runCatching {
+            val api = dev.fluwy.app.browser.WebApiHub.find(ctx, p.slug) ?: return@runCatching "{\"ok\":false}"
+            val args = (kotlinx.serialization.json.Json.parseToJsonElement(p.argsJson) as? kotlinx.serialization.json.JsonObject) ?: kotlinx.serialization.json.JsonObject(emptyMap())
+            webApiCallWithFiles(p.sessionId, api, args)
+        }.getOrElse { dev.fluwy.app.diag.ErrorLog.log("webapi", it, "retomar após verificação", p.sessionId); "{\"needs_human\":true}" }
+        if (HumanVerifications.finishCheck(id, out)) {
+            store.addItem(p.sessionId, ChatItem.Step(tool = "login_done", title = "Verificação de ${p.domain} concluída", args = p.domain, result = "o agente continua", status = StepStatus.OK))
+            send(p.sessionId, "<webapi_result>" + SecretVault.redact(p.sessionId, out).take(6000) + "</webapi_result>", showUserMessage = false)
+        }
+    }
+}
+
+internal fun AgentRunner.notifyHumanVerification(sessionId: String, domain: String) {
+    val target = dev.fluwy.app.notify.NotificationRouter.Target.Chat(sessionId)
+    val intent = android.content.Intent(ctx, dev.fluwy.app.MainActivity::class.java)
+        .setAction(dev.fluwy.app.notify.NotificationRouter.ACTION_OPEN)
+        .setData(android.net.Uri.parse(dev.fluwy.app.notify.NotificationRouter.uri(target)))
+        .addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    val pi = android.app.PendingIntent.getActivity(ctx, dev.fluwy.app.notify.NotificationRouter.requestCode(target), intent, android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
+    val n = androidx.core.app.NotificationCompat.Builder(ctx, dev.fluwy.app.FluwyApp.CH_TASKS).setSmallIcon(android.R.drawable.ic_lock_idle_lock)
+        .setContentTitle("Verificação necessária").setContentText("$domain pede verificação humana. Toque para resolver.").setContentIntent(pi).setAutoCancel(true).build()
+    androidx.core.app.NotificationManagerCompat.from(ctx).notify(("hv" + domain).hashCode(), n)
 }

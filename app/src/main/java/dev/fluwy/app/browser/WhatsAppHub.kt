@@ -234,7 +234,10 @@ object WhatsAppHub {
         for (w in WorkflowStore.flows.value) {
             if (!w.enabled) continue
             for (n in w.nodes) {
-                if (n.type != "trigger_whatsapp" || !nodeMatches(n.config, m)) continue
+                if (n.type != "trigger_whatsapp") continue
+                val hit = nodeMatches(n.config, m)
+                dev.fluwy.app.webhooks.WebhookAudit.log("  fluxo whatsapp ${w.id.take(8)}/${n.id.take(8)}: " + if (hit) "CASOU" else "não casou")
+                if (!hit) continue
                 WorkflowEngine.start(w.id, trigger = "whatsapp", triggerNodeId = n.id, payload = payload)
                     .onFailure { if (it.message?.contains("já está em execução") == true) synchronized(pending) { if (pending.size < 50) pending.addLast(w.id to (n.id to payload)) } }
             }

@@ -272,6 +272,7 @@ fun FluwyNav(nav: NavHostController, startOnboarding: Boolean) {
         composable("browserhub") { BrowserHubScreen(nav) }
         composable("browserlogin/{id}?session={session}", arguments = listOf(androidx.navigation.navArgument("session") { nullable = true; defaultValue = null })) { e ->
             BrowserLoginScreen(nav, e.arguments!!.getString("id")!!, e.arguments?.getString("session")) }
+        composable("humanverify/{id}") { e -> dev.fluwy.app.ui.HumanVerifyScreen(nav, e.arguments!!.getString("id")!!) }
         composable("connectors") { ConnectorsScreen(nav) }
         composable("hubcatalog") { HubCatalogScreen(nav) }
         composable("mcpconnector/{id}") { e -> McpConnectorSettingsScreen(nav, e.arguments!!.getString("id")!!) }

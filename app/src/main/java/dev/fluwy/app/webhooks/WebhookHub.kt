@@ -47,18 +47,24 @@ object WebhookHub {
     fun all(ctx: Context): List<HubWebhook> { ensureWhatsApp(ctx); return queue(ctx).state().hooks.sortedBy { it.createdAt } }
     fun find(ctx: Context, slug: String) = all(ctx).firstOrNull { it.slug == slug.trim() }
 
-    /** O webhook do WhatsApp existente vira um item do Hub (o caminho antigo continua igual). */
+    /** Schema nativo do WhatsApp: só id/chat obrigatórios; demais campos anuláveis (o WhatsApp Web manda null). */
+    fun whatsAppSchema(): JsonObject = WebhookSchemaHealth.objectSchema(WhatsAppHub.SCHEMA, WA_REQUIRED)
+    private val WA_REQUIRED = listOf("id", "chat")
+    @Volatile private var migrated = false
+
+    /** O webhook do WhatsApp existente vira um item do Hub; schema antigo é atualizado e erros de formato antigos somem. */
     private fun ensureWhatsApp(ctx: Context) {
         val qq = queue(ctx)
-        if (qq.hook(HubWebhook.WHATSAPP_SLUG) != null) return
-        val schema = buildJsonObject {
-            put("type", "object")
-            put("properties", JsonObject(WhatsAppHub.SCHEMA.associate { (k, t, d) -> k to buildJsonObject { put("type", t); put("description", d) } }))
-            put("required", JsonArray(listOf("id", "chat", "text").map { JsonPrimitive(it) }))
-        }
-        qq.upsertHook(HubWebhook(slug = HubWebhook.WHATSAPP_SLUG, name = "WhatsApp · mensagem recebida", origin = HubWebhook.ORIGIN_WHATSAPP,
-            description = "Cada mensagem recebida no WhatsApp (mesmas regras de API Hub › WhatsApp).", eventSchema = schema.toString(),
+        val schema = whatsAppSchema().toString()
+        val cur = qq.hook(HubWebhook.WHATSAPP_SLUG)
+        if (cur == null) qq.upsertHook(HubWebhook(slug = HubWebhook.WHATSAPP_SLUG, name = "WhatsApp · mensagem recebida", origin = HubWebhook.ORIGIN_WHATSAPP,
+            description = "Cada mensagem recebida no WhatsApp (mesmas regras de API Hub › WhatsApp).", eventSchema = schema,
             sample = WhatsAppHub.sample(WhatsAppHub.config(ctx)).toString(), ratePerMinute = 120, createdAt = 0))
+        else if (cur.eventSchema != schema) qq.upsertHook(cur.copy(eventSchema = schema))
+        if (!migrated) { migrated = true
+            qq.state().hooks.filter { WebhookSchemaHealth.isSchemaError(it.lastError) }.forEach { qq.upsertHook(it.copy(lastError = "")) }
+            qq.state().chatTriggers.filter { WebhookSchemaHealth.isSchemaError(it.lastError) }.forEach { qq.upsertChatTrigger(it.copy(lastError = "")) }
+        }
     }
 
     fun localUrl(h: HubWebhook) = "http://127.0.0.1:${WaLocalServer.port}/hook/${h.slug}/${h.token}"
@@ -126,7 +132,7 @@ object WebhookHub {
         val h = find(ctx, slug) ?: return IngestResult(false, "webhook não existe")
         if (!h.enabled) { WebhookAudit.log("evento ignorado slug=$slug origem=$source: webhook pausado"); return IngestResult(false, "webhook pausado") }
         // Nunca guardar/entregar tokens que tenham vindo no payload (ex.: URL do webhook do WhatsApp).
-        val payload = JsonObject(payload0 - "webhook" - "__token")
+        val payload = WebhookSchema.normalizePayload(schemaOf(h), JsonObject(payload0 - "webhook" - "__token")) as JsonObject
         val raw = payload.toString()
         if (raw.toByteArray().size > HubWebhook.MAX_PAYLOAD_BYTES) return IngestResult(false, "payload grande demais")
         val now = System.currentTimeMillis()
@@ -140,7 +146,8 @@ object WebhookHub {
         WebhookAudit.routing(slug, source, id, payload, flowNodes(ctx), queue(ctx).state().chatTriggers, targets)
         if (!queue(ctx).enqueue(ev, targets)) { WebhookAudit.log("evento duplicado slug=$slug id=${WebhookAudit.short(id)} (já recebido)"); return IngestResult(true, "duplicado (já recebido)", id) }
         android.util.Log.i("FluwyWebhook", "evento slug=$slug origem=$source id=${id.take(40)} destinos=${targets.size} avisos=${warnings.size}")
-        if (warnings.isNotEmpty()) persist(ctx, (find(ctx, slug) ?: h).copy(lastError = "fora do formato: " + warnings.first()))
+        // Formato divergente é só aviso no evento (o evento segue roteado); limpa erro de formato antigo.
+        if (WebhookSchemaHealth.isSchemaError(h.lastError)) persist(ctx, (find(ctx, slug) ?: h).copy(lastError = ""))
         changed(); wake.trySend(Unit)
         return IngestResult(true, "${targets.size} destino(s)", id)
     }

@@ -132,6 +132,7 @@ internal suspend fun AgentRunner.webApiToolWithPill(sessionId: String, name: Str
         "webapi_test" -> (a["url_template"]?.jsonPrimitive?.contentOrNull.orEmpty() + " · args " + (a["args"]?.toString() ?: "{}"))
         else -> slug.orEmpty()
     }.let { SecretVault.redact(sessionId, it) }.take(2000)
+    if (name == "webapi_call") humanVerificationWait(sessionId)?.let { return it }
     val step = ChatItem.Step(tool = name, title = title, args = args)
     store.addItem(sessionId, step)
     setActivity(sessionId, Activity(Activity.Kind.THINKING, title))
@@ -139,10 +140,13 @@ internal suspend fun AgentRunner.webApiToolWithPill(sessionId: String, name: Str
         store.replaceItem(sessionId, step.copy(status = StepStatus.ERROR, result = "interrompido")); throw c
     }
     val out = r.output
-    if (name == "webapi_call" || name == "webapi_test") runCatching { requestHumanVerification(sessionId, out) }
+    val wait = (name == "webapi_call" || name == "webapi_test") && runCatching {
+        requestHumanVerification(sessionId, out, slug.orEmpty(), (a["args"]?.let { if (it is JsonPrimitive) it.content else it.toString() } ?: "{}"))
+    }.getOrDefault(false)
     val failed = r.failed(name)
     store.replaceItem(sessionId, step.copy(status = if (failed) StepStatus.ERROR else StepStatus.OK, result = SecretVault.redact(sessionId, out).take(4000)))
-    return r.copy(isError = failed)
+    // Verificação humana pendente: o agente pausa (não repete a chamada); o card retoma quando o usuário concluir.
+    return r.copy(isError = failed, stop = if (wait && name == "webapi_call") SessionStatus.WAITING_USER else r.stop)
 }
 
 /**

@@ -10,6 +10,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SetupIntentTest {
+    @Test fun respostasCurtasNaoApagamIntencaoDeFluxo() {
+        val h = listOf("Criar fluxo novo whatsapp", "Grupo Pulse Coding", "sim, só mensagens de outros")
+        assertEquals(Kind.FLOW, SetupIntent.fromHistory(h))
+        assertEquals(Kind.FLOW, SetupIntent.conflict(Kind.TRIGGER, h))
+        assertEquals(Kind.TRIGGER, SetupIntent.fromHistory(h + "na verdade cria um gatilho nesse chat"))
+        assertNull(SetupIntent.fromHistory(listOf("oi", "Grupo X")))
+    }
+
     @Test fun frasesDeFluxo() {
         listOf("crie um fluxo", "Crie um fluxo que quando chegar mensagem no WhatsApp responda", "quero um workflow pra salvar e-mails na planilha",
             "monta um fluxo com gatilho do Gmail", "faz um fluxo de trabalho que me avise", "cria fluxos pra mim").forEach {

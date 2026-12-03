@@ -88,11 +88,10 @@ internal suspend fun AgentRunner.webhookTool(sessionId: String, name: String, a:
             val schema = WebhookSchema.normalize(schemaText) ?: return "ERRO: event_schema precisa ser um objeto JSON (JSON Schema ou exemplo do item)."
             if (WebhookSchema.fields(schema).isEmpty()) return "ERRO: o formato de saída não tem campos."
             val sampleText = s("sample").ifBlank { (a["sample"] as? JsonObject)?.toString().orEmpty() }
-            if (sampleText.isNotBlank()) {
-                val so = WebhookSchema.parse(sampleText) ?: return "ERRO: sample precisa ser um objeto JSON."
-                val errs = WebhookSchema.validate(schema, so)
-                if (errs.isNotEmpty()) return "ERRO: o exemplo não segue o formato de saída:\n" + errs.take(8).joinToString("\n") { "• $it" }
-            }
+            val so = if (sampleText.isNotBlank()) WebhookSchema.parse(sampleText) ?: return "ERRO: sample precisa ser um objeto JSON." else null
+            val recent = WebhookHub.queue(ctx).events(slug).mapNotNull { WebhookSchema.parse(it.payload) }
+            val errs = dev.fluwy.app.webhooks.WebhookSchemaHealth.check(schema, so, recent)
+            if (errs.isNotEmpty()) return "ERRO: o formato de saída não aceita estes payloads (marque como opcional/nullable o que pode faltar ou vir nulo):\n" + errs.take(8).joinToString("\n") { "• $it" }
             val campos = dev.fluwy.app.connectors.HubConnectors.fields(a["campos"]) ?: return "ERRO: campos precisa ser objeto JSON."
             val pollKind = s("poll_kind").ifBlank { if (s("webapi").isNotBlank()) "webapi" else "connector" }
             if (origin == HubWebhook.ORIGIN_POLL) {

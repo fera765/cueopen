@@ -74,6 +74,7 @@ fun TimelineItem(item: ChatItem, onOpenComputer: (String) -> Unit, onOpenMedia: 
             "reply_audio" -> if (item.status == StepStatus.RUNNING) GeneratingAudioRow() // no fim aparece só o áudio
             "page" -> PageStepCard(item, nav)
             "login_needed" -> LoginNeededCard(item, sessionId, nav)
+            dev.fluwy.app.agent.HUMAN_VERIFY_STEP -> HumanVerifyCard(item, nav)
             else -> StepRow(item, onOpenComputer)
         }
         is ChatItem.Plan -> {}  // o plano fica no card do computador, acima do composer

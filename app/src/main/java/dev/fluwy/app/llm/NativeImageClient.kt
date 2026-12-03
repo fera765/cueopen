@@ -33,12 +33,17 @@ object NativeImageClient {
 
     private fun http(): OkHttpClient = FluwyApp.instance.proxyHttpClient(ProxyScope.AGENT_API, base)
 
+    /** Credencial (settings já roteadas) + caminho de imagem. */
+    class Target(val s: Settings, val plan: NativeImage.Plan)
+
     /** Caminho nativo para o modelo ativo, usando só o catálogo em cache (sem rede). */
-    fun plan(s: Settings, model: String): NativeImage.Plan? {
-        val (rs, mdl) = ProviderRoute.route(s, model.ifBlank { s.model })
-        if (rs.baseUrl.isBlank() || mdl.isBlank()) return null
+    fun plan(s: Settings, model: String): NativeImage.Plan? = targets(s, model).firstOrNull()?.plan
+
+    /** Credenciais com imagem permitida, na ordem: provedor do modelo ativo, depois outros provedores salvos. */
+    fun targets(s: Settings, model: String): List<Target> = ImageCapability.candidates(s, model).mapNotNull { (rs, mdl) ->
+        if (rs.baseUrl.isBlank() || !ImageCapability.allowed(rs.baseUrl, rs.apiKey)) return@mapNotNull null
         val catalog = ProviderModels.cached(rs.baseUrl, rs.apiKey, rs.agentApiProxyId ?: "direct")
-        return NativeImage.route(rs.baseUrl, ProviderDescriptors.wireFor(rs.baseUrl), mdl, catalog)
+        NativeImage.route(rs.baseUrl, ProviderDescriptors.wireFor(rs.baseUrl), mdl, catalog)?.let { Target(rs, it) }
     }
 
     private fun url(baseUrl: String, path: String): String {
@@ -68,17 +73,23 @@ object NativeImageClient {
         }
     }
 
-    /** Gera pelo [plan]; se falhar e houver plano B ([NativeImage.fallback]), tenta por ele. */
-    suspend fun generate(s: Settings, model: String, plan: NativeImage.Plan, prompt: String): List<NativeImage.Out.Bytes> = try {
-        generateOnce(s, model, plan, prompt)
+    /**
+     * Gera pelo [t]; se falhar e houver plano B ([NativeImage.fallback]), tenta por ele. Recusa de autorização
+     * da credencial (limite do fornecedor) marca a capacidade como desligada e não é retentada.
+     */
+    suspend fun generate(t: Target, prompt: String): List<NativeImage.Out.Bytes> = try {
+        generateOnce(t.s, t.plan, prompt)
     } catch (e: IOException) {
-        val alt = NativeImage.fallback(ProviderRoute.route(s, model.ifBlank { s.model }).first.baseUrl, plan) ?: throw e
-        generateOnce(s, model, alt, prompt)
+        if (ImageCapability.isBoundaryRejection(e.message)) { ImageCapability.markDenied(t.s.baseUrl, t.s.apiKey); throw e }
+        val alt = NativeImage.fallback(t.s.baseUrl, t.plan) ?: throw e
+        try { generateOnce(t.s, alt, prompt) } catch (e2: IOException) {
+            if (ImageCapability.isBoundaryRejection(e2.message)) ImageCapability.markDenied(t.s.baseUrl, t.s.apiKey)
+            throw e2
+        }
     }
 
     /** Gera e devolve as imagens já baixadas (bytes + mime). Lança IOException com mensagem segura. */
-    private suspend fun generateOnce(s: Settings, model: String, plan: NativeImage.Plan, prompt: String): List<NativeImage.Out.Bytes> = withContext(Dispatchers.IO) {
-        val (rs, _) = ProviderRoute.route(s, model.ifBlank { s.model })
+    private suspend fun generateOnce(rs: Settings, plan: NativeImage.Plan, prompt: String): List<NativeImage.Out.Bytes> = withContext(Dispatchers.IO) {
         val key = ProviderAuth.bearer(KeyPool.current(rs.apiKey))
         val (path, json) = body(plan, prompt)
         val wire = if (plan.kind == NativeImage.Kind.RESPONSES_TOOL) WireProtocol.RESPONSES else WireProtocol.CHAT_COMPLETIONS
