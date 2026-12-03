@@ -17,7 +17,7 @@ internal object DefaultsFalhasFerramenta {
         p("tool_fail.stop_note", "Aviso ao modelo: turno encerrado por repetição",
             """[Sistema] Turno encerrado: {{tool}} foi chamada de novo com argumentos idênticos aos de uma chamada que já falhou. Na próxima resposta mude os argumentos conforme o erro, use outra ferramenta ou explique o bloqueio ao usuário."""),
         p("tool_fail.generic_advice", "Diagnóstico genérico de falha",
-            """[Diagnóstico] A chamada falhou. O que fazer: leia a 1ª linha do erro, corrija o campo indicado e só então chame de novo; não repita os mesmos argumentos."""),
+            """[Diagnóstico] Falhou: leia a 1ª linha do erro e corrija o campo indicado antes de chamar de novo."""),
         p("tool_fail.ledger", "Compactação: últimas chamadas por ferramenta",
             """## Últimas chamadas de ferramentas (parâmetros exatos; segredos ocultos)
 {{lines}}

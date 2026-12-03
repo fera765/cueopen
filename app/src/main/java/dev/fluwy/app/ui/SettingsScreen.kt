@@ -77,6 +77,7 @@ fun SettingsScreen(nav: NavController) {
             Slider(s.contextBudget.toFloat(), { v -> app.store.updateSettings { it.copy(contextBudget = (v / 1000).toInt() * 1000) } }, valueRange = 8000f..120000f,
                 colors = SliderDefaults.colors(thumbColor = c.ink, activeTrackColor = c.ink))
             SettingsLink(Icons.Rounded.SmartToy, "Agente", "Nome, instruções, modelo, permissões, carteira, autonomia e confirmações") { nav.navigate("settings/agent") }
+            SettingsLink(Icons.Rounded.School, "Aprendizado do agente", "Lições aprendidas e taxa de sucesso por ferramenta e skill") { nav.navigate("settings/learning") }
             SettingsLink(Icons.Rounded.Psychology, "Memória de longo prazo", "${settingsSnapshot.second} itens") { nav.navigate("memory") }
             SettingsLink(Icons.Rounded.EditNote, "Prompts", "Ver e editar os textos enviados aos modelos") { nav.navigate("prompts") }
             SectionLabel("Carteira")

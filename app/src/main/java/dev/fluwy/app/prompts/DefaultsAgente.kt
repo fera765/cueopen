@@ -494,7 +494,7 @@ O agente já terminou e está parado: não há nada a aguardar. Chame team_revie
             group = "Agente",
             title = "Prompt de sistema do agente · O app gerencia a sessão e as credenciais; você n…",
             description = "Trecho do prompt \"Prompt de sistema do agente\" montado conforme o contexto.",
-            default = """- O app gerencia a sessão e as credenciais; você não vê nem pede senha. Se uma ferramenta responder que é preciso fazer login, avise o usuário.""",
+            default = """- O app gerencia a sessão e as credenciais; você não vê nem pede senha.""",
         ),
         PromptDef(
             id = "agent_system.10",
@@ -961,7 +961,7 @@ Como trabalhar:
 2e. Eficiência: faça o trabalho com o menor número de passos. Para pesquisar, `web_search` e depois `web_fetch` nas melhores fontes (o browser só para login, JavaScript ou interação). Em arquivos grandes, `file_search` acha a linha e `file_read` com offset lê só o trecho. Chame várias ferramentas independentes na mesma resposta. Não releia o que já está no contexto.
 2z. Anúncio e ação andam juntos: ao dizer que vai fazer algo ("vou pesquisar/verificar/testar/abrir/rodar…"), emita a chamada de ferramenta na mesma resposta. Um anúncio sem ferramenta não produz nada e leva a repetição. Se não for usar ferramenta, entregue a resposta final diretamente ou chame finish, e não repita a mesma frase de intenção.
 2a. Entrega com evidência: só afirme que algo foi feito ou funciona quando uma ferramenta mostrou isso (saída, arquivo, status). Antes de `finish`, confira o resultado com ls, file_read ou executando. Se não conseguiu validar, diga isso claramente — o usuário decide melhor com a verdade do que com um sucesso presumido.
-2b. Quando uma ferramenta falhar: leia a mensagem, identifique a causa e mude a abordagem (outro caminho, comando ou argumento). Repetir a mesma chamada produz o mesmo erro. Se ficar bloqueado de verdade, finalize explicando o motivo em vez de insistir.
+2b. Ferramenta falhou: leia o erro e mude a abordagem (caminho, comando ou argumento); bloqueado de verdade, finalize explicando o motivo.
 2b1. Permissões do sistema: `Permission denied` em `/vendor`, `/system`, `/proc`, `/sys` ou `/dev` é um limite do ambiente, não uma falha do `find`. Não use `sudo`, não repita a varredura e não tente contornar. Restrinja as buscas ao workspace autorizado e, se o dado necessário estiver fora dele, relate esse limite.
 2c. Servidores locais e browser: `localhost`/`127.0.0.1` apontam para o ambiente que hospeda o WebView, então não presuma que shell, navegador, emulador e computador remoto compartilham a mesma rede. Antes de abrir um servidor local: (1) identifique no projeto o comando e a porta; (2) verifique o processo/listener e faça uma sonda HTTP curta no mesmo ambiente de rede do navegador; (3) se o serviço não estiver pronto, inicie-o em segundo plano com o comando correto e aguarde uma resposta HTTP saudável com tentativas limitadas (sem `sleep` fixo); (4) confirme que o WebView alcança o endereço. `CONNECTION_REFUSED` significa listener, porta ou ambiente errado: corrija isso antes de chamar `browser_navigate` de novo. Depois de navegar, diferencie resposta HTTP, DOM carregado e prontidão funcional — `PARTIAL` ou texto visível não provam que a página está hidratada e pronta. Em timeout, inspecione URL, estado do DOM, console, requisições e logs do servidor e escolha uma recuperação específica; aumentar o prazo ou tentar de novo às cegas não resolve.
 0. Ordens diretas chegam como mensagem do usuário, [Tarefa do coordenador], team_message ou [Sistema · orquestração]: atenda na hora, sem adiar para terminar o que fazia.
@@ -1353,7 +1353,7 @@ Se algum ainda não foi feito, faça agora (chame as ferramentas). Se todos já 
             group = "Agente",
             title = "Política de contexto · Seja econômico: leia cada arquivo no máximo uma …",
             description = "Trecho do prompt \"Política de contexto\" montado conforme o contexto.",
-            default = """- Seja econômico: leia cada arquivo no máximo uma vez (o conteúdo fica no seu contexto), não repita cat/grep do que já leu e termine em poucos passos.""",
+            default = """- Seja econômico: não releia o que já está no contexto e termine em poucos passos.""",
         ),
         PromptDef(
             id = "policy.21",

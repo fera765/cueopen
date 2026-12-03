@@ -248,6 +248,7 @@ fun FluwyNav(nav: NavHostController, startOnboarding: Boolean) {
         )) { e -> ComputerScreen(nav, e.arguments!!.getString("id")!!, e.arguments?.getString("tab")) }
         composable("replay/{id}") { e -> ReplayScreen(nav, e.arguments!!.getString("id")!!) }
         composable("settings/agent") { GeneralAgentScreen(nav) }
+        composable("settings/learning") { dev.fluwy.app.ui.settings.AgentLearningScreen(nav) }
         composable("importdata") { ImportDataScreen(nav) }
         composable("skills") { SkillsScreen(nav) }
         composable("skill/{name}") { e -> SkillFilesScreen(nav, e.arguments!!.getString("name")!!) }

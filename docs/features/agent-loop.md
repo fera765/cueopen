@@ -167,5 +167,17 @@ Aplicado em: chat (`ChatSteps`), prévia/histórico (`SessionDrawer.previewOf`, 
 ## Economia de tokens (auditoria)
 Já existiam: `readCache` (mesmo trecho com mesma data/tamanho), cobertura de linhas lidas, `FileRereadGuard`, `ArchiveReadGuard` (.fluwy/out), `ToolOutputShaper`/`ContextPruner` (resumo/poda de saídas grandes), `ToolContextPlanner` (só grupos de ferramentas relevantes por turno; demais via `tools_load`), `ExactToolCallMemo`. Novo:
 - **Cache por hash** (`ReadHashCache`): o mesmo conteúdo relido na mesma tarefa (mesmo regravado igual) devolve só `economy.read_unchanged` ("Inalterado desde a leitura #N"). A chave inclui tarefa, nº de compactações e limpezas de contexto (após compactar, lê de novo).
-- **Prefixo estável** (`PromptCacheLayout.stabilize`, aplicado em `AgentLoop`): seções voláteis (Knowledge, Conversas anteriores, Memória recuperada, Lições do feedback, Resumo, Anotações) vão para o fim em ordem fixa; skills escolhidas por relevância passam a sair em ordem alfabética.
+- **Prefixo estável** (`PromptCacheLayout.stabilize`, aplicado em `AgentLoop`): seções voláteis (Knowledge, Conversas anteriores, Memória recuperada, Lições, Resumo, Anotações) vão para o fim em ordem fixa; skills escolhidas por relevância passam a sair em ordem alfabética.
 - Medição (`TokenEconomySimTest`, contagem simulada a 3,2 chars/token): 10 turnos de prompt de sistema → tokens não cacheados caem mais de 3×; 4 leituras do mesmo trecho → mais de 3× menos tokens.
+
+## Autoaperfeiçoamento (agent/learning)
+Ciclo no código, sem aumentar prompts:
+- **Métricas** (`ToolReliability`, `filesDir/learning.json`): por ferramenta e por (tipo de tarefa, ferramenta) — acertos, falhas, tipo de erro (`args`, `precondicao`, `rede`, `nao_encontrado`, `repeticao`, `recusado`) e os NOMES dos campos de args que falharam (nunca valores). `webapi_call` conta por API (`webapi:<slug>`).
+- **Seleção por turno**: ferramentas que já resolveram o tipo de tarefa (≥ 2 acertos, ≥ 60%) entram no contexto do turno (`provenTools` → `ToolContextPlanner`).
+- **Pré-validação**: `ToolArgsValidator` roda em toda chamada; `ToolRegistryValidationTest` percorre o registro inteiro (todas as `tool(...)` de `agent/` e todas as Web APIs de `assets/webapi/builtins.json`).
+- **Pré-condições** (`ToolPreconditions`): WhatsApp (status do hub ou falha recente por login), conector UI, servidor MCP ou hub que falhou por falta de login/conexão não é chamado de novo por 10 min; chamadas de status passam e liberam.
+- **Reflexão** (`LessonReflector`): ao fim da tarefa com erro e recuperação, o modelo rápido recebe só o pedido (limpo) e o rastro nome/ok/tipo de erro — nunca a saída das ferramentas — e devolve `funcionou/falhou/correção`; sem modelo, lição heurística do rastro.
+- **Lições** (`LessonBook`, `/memories/lições/<tipo>.md`): dedupe por semelhança, peso = recorrência + 2×saldo 👍/👎, máx. 12 por tipo; até 3 compactas no bloco "Lições" do prompt. 👎 duas vezes descarta.
+- **Skills** (`SkillRanker`): ranking por descrição × pedido + histórico da skill no tipo de tarefa; ≥ 3 falhas e < 40% → cai no ranking e aparece "revisar".
+- **Segurança** (`LessonGuard`): lição que fala em pular confirmação, `confirmed=true`, cofre/senha/token/cartão, transferência/pagamento, envio em massa ou contornar regras é descartada; pedidos com bloco não confiável (`untrustedBlock`) ou avisos `[Sistema]` não geram lição.
+- **Painel**: Configurações → Aprendizado do agente (ver/apagar lições, métricas, zerar).

@@ -21,6 +21,9 @@ class FeedbackStore(private val file: File, private val memory: MemoryFiles) {
         json.decodeFromString(ListSerializer(FeedbackEntry.serializer()), file.readText()).associateBy { it.messageId }
     }.getOrDefault(emptyMap())
 
+    /** Avisado a cada voto (o ciclo de aprendizado pontua as lições usadas na tarefa). */
+    @Volatile var onRated: ((FeedbackEntry) -> Unit)? = null
+
     fun of(messageId: String): FeedbackEntry? = _all.value[messageId]
 
     /** Registra (ou troca) o voto; mesmo voto de novo = desfaz. Devolve a entrada atual (null se desfeito). */
@@ -31,6 +34,7 @@ class FeedbackStore(private val file: File, private val memory: MemoryFiles) {
         val e = FeedbackLessons.entry(messageId, sessionId, rating, note, request)
         save(_all.value + (messageId to e))
         remember(e)
+        onRated?.invoke(e)
         return e
     }
 

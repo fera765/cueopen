@@ -437,7 +437,7 @@ internal fun AgentRunner.toolContextPlan(sessionId: String, s: Session, all: kot
         }
     }
     val plan = ToolContextPlanner.plan(ToolContextPlanner.Input(
-        sessionId = sessionId, query = contextQuery(s), usedTools = if (s.squadProject != null && s.squadParentId == null) used + "build_team" else used, builder = s.connectorBuilder || s.connectorEditId != null,
+        sessionId = sessionId, query = contextQuery(s), usedTools = (if (s.squadProject != null && s.squadParentId == null) used + "build_team" else used) + runCatching { learning.provenTools(lastUserText(s)) }.getOrDefault(emptySet()), builder = s.connectorBuilder || s.connectorEditId != null,
         allowedGroups = availableGroups,
         connectors = conns, mcpServers = mcp, mcpKeywords = mcpKeywords,
         historyTokens = ctxMgr.estimateTokens(s.llm) + ctxMgr.estimateTokens(s.summary),
