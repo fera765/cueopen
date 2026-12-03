@@ -104,6 +104,13 @@ Modo `webApiBuilder`: `webapi_probe` (lista fetch/XHR e estados JSON embutidos c
 - Mensagens aceitas vão para "recentes" (30), para o `WaLocalServer` e disparam fluxos com gatilho "Mensagem no WhatsApp" (`nodeMatches`: conversa, tipo, palavra-chave). Mensagens que chegam com o fluxo rodando ficam pendentes e disparam em ordem.
 - `policyJson` (regras do usuário) é sempre injetado pelo app, nunca pelo modelo.
 
+### Histórico e mídia (`assets/webapi/wa-history.js`, anexado ao helpers.js)
+- `whatsapp_history {chat, limit≤100, before, after, from_me, types, search, max_seconds}`: `chat` aceita número (com/sem DDI e o 9), nome (ambíguo → erro com ids para `ask_select`), jid `@c.us`/`@lid` (número acha a conversa indexada por @lid) ou id de grupo. Política `__wa_policy` vale para o id e para o telefone por trás do @lid.
+- Carrega mensagens antigas com `WPP.chat.getMessages(chat, {direction:'before', id})` em lotes de 50 até `limit`, `max_seconds` (3–60) ou 5000 varridas; `reached_start` quando `noEarlierMsgs`. Próxima página: `before=<cursor>` (`<epoch>|<id>`); `timed_out` devolve cursor para continuar.
+- Mensagem: `{id, ts, from, from_me, type, text≤max_chars, author/author_name/author_phone (grupos; @lid→número via ContactStore), quoted, media{type,mime,filename,size}}`; nunca o body de mídia (miniatura base64). Notificações de sistema saem, salvo em `types`. Acima de ~24 KB os textos encurtam e vem `summary`.
+- `whatsapp_download_media {msg_id, max_mb≤64}`: baixa sob demanda; o `data_url` vira arquivo em `webapi_files/`.
+- Testes: `WaHistoryJsTest` roda o JS real em node com payloads do WA-JS (`test/resources/wa/`); pulado sem node.
+
 ## Servidor local (WaLocalServer)
 
 | Rota | Função |

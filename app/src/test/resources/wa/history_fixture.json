@@ -1,0 +1,27 @@
+{
+ "chats": [
+  {"id": {"server": "lid", "user": "187654321098765", "_serialized": "187654321098765@lid"}, "name": "Maria Silva", "isGroup": false, "t": 1764600000,
+   "contact": {"id": {"server": "lid", "user": "187654321098765", "_serialized": "187654321098765@lid"}, "name": "Maria Silva", "pushname": "Mari", "phoneNumber": {"server": "c.us", "user": "5511987654321", "_serialized": "5511987654321@c.us"}}},
+  {"id": {"server": "c.us", "user": "5521912345678", "_serialized": "5521912345678@c.us"}, "name": "João Pedro", "isGroup": false, "t": 1764500000,
+   "contact": {"id": {"server": "c.us", "user": "5521912345678", "_serialized": "5521912345678@c.us"}, "name": "João Pedro"}},
+  {"id": {"server": "g.us", "user": "120363041234567890", "_serialized": "120363041234567890@g.us"}, "name": "Família", "formattedTitle": "Família", "isGroup": true, "t": 1764400000},
+  {"id": {"server": "g.us", "user": "120363049999999999", "_serialized": "120363049999999999@g.us"}, "name": "Família Souza", "isGroup": true, "t": 1764300000},
+  {"id": {"server": "c.us", "user": "5511955550000", "_serialized": "5511955550000@c.us"}, "name": "Maria Souza", "isGroup": false, "t": 1764200000}
+ ],
+ "messages": [
+  {"id": {"fromMe": false, "remote": {"server": "g.us", "user": "120363041234567890", "_serialized": "120363041234567890@g.us"}, "id": "3EB0A1", "participant": {"server": "lid", "user": "187654321098765", "_serialized": "187654321098765@lid"}, "_serialized": "false_120363041234567890@g.us_3EB0A1_187654321098765@lid"},
+   "t": 1764400100, "type": "chat", "body": "Bom dia, família! Alguém viu a chave do carro?", "from": {"_serialized": "120363041234567890@g.us"}, "author": {"server": "lid", "user": "187654321098765", "_serialized": "187654321098765@lid"}, "notifyName": "Mari", "ack": 3},
+  {"id": {"fromMe": false, "remote": "120363041234567890@g.us", "id": "3EB0A2", "_serialized": "false_120363041234567890@g.us_3EB0A2_5521912345678@c.us"},
+   "t": 1764400200, "type": "image", "body": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAoHBwgHBgoICAgLCgoLDhgQDg0NDh0VFhEYIx8lJCIfIiEmKzcvJik0KSEhMEExNDk7Pj4+JS5ESUM8SDc9Pjv",
+   "caption": "Achei aqui", "mimetype": "image/jpeg", "size": 183422, "from": "120363041234567890@g.us", "author": "5521912345678@c.us",
+   "quotedStanzaID": "3EB0A1", "quotedParticipant": {"_serialized": "187654321098765@lid"}, "quotedMsg": {"type": "chat", "body": "Bom dia, família! Alguém viu a chave do carro?"}},
+  {"id": {"fromMe": false, "remote": "120363041234567890@g.us", "id": "3EB0A3", "_serialized": "false_120363041234567890@g.us_3EB0A3"},
+   "t": 1764400250, "type": "gp2", "subtype": "add", "from": "120363041234567890@g.us"},
+  {"id": {"fromMe": true, "remote": "120363041234567890@g.us", "id": "3EB0A4", "_serialized": "true_120363041234567890@g.us_3EB0A4"},
+   "t": 1764400300, "type": "document", "body": "JVBERi0xLjQK", "caption": "", "filename": "boleto-dezembro.pdf", "mimetype": "application/pdf", "size": 52011, "from": "120363041234567890@g.us"},
+  {"id": {"fromMe": false, "remote": "120363041234567890@g.us", "id": "3EB0A5", "_serialized": "false_120363041234567890@g.us_3EB0A5_5521912345678@c.us"},
+   "t": 1764400400, "type": "ptt", "body": "T2dnUwACAAAA", "mimetype": "audio/ogg; codecs=opus", "size": 9120, "duration": "7", "from": "120363041234567890@g.us", "author": "5521912345678@c.us"},
+  {"id": {"fromMe": false, "remote": "120363041234567890@g.us", "id": "3EB0A6", "_serialized": "false_120363041234567890@g.us_3EB0A6_187654321098765@lid"},
+   "t": 1764400400, "type": "chat", "body": "Valeu! Chave encontrada.", "from": "120363041234567890@g.us", "author": "187654321098765@lid"}
+ ]
+}
