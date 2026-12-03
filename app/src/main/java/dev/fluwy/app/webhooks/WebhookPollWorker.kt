@@ -82,8 +82,10 @@ class WebhookPollWorker(ctx: Context, params: WorkerParameters) : CoroutineWorke
                     retryUntil = if (ra != null) nx.at else 0, pollStatus = nx.status) }
                 WebhookHub.touch()
                 ErrorLog.log("webhooks", "poll falhou ($slug, falha ${h.failures + 1}): $msg")
+                runCatching { dev.fluwy.app.agent.learning.TuneHooks.onPoll(slug, false, raw) }
                 return Outcome(false, "erro: $msg", ra)
             }
+            runCatching { dev.fluwy.app.agent.learning.TuneHooks.onPoll(slug, true, "") }
             val d = TriggerLogic.diff(items, h.seen, "")
             val nx = WebhookPollPolicy.next(h, now, ok = true, retryAfterMs = null)
             q.updateHook(slug) { it.copy(seen = d.seen, baselineDone = true, lastPollAt = now, lastError = "", failures = 0, retryUntil = 0,

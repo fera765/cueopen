@@ -404,11 +404,11 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
     // Busca, leitura HTTP e Web APIs não usam o browser da sessão: valem também para workers e fluxos
     // (sem elas, os nós de fluxo tentavam raspar sites com curl e estouravam o limite de passos).
     if (agent?.useBrowser != false) {
-        add(tool("web_search", "Busca na web (Google + Bing + DuckDuckGo ao mesmo tempo, em segundos, sem abrir o browser da sessão): devolve título, URL e trecho. Sempre use esta ferramenta para pesquisar — não abra buscadores com browser_navigate. Depois leia os relevantes com web_fetch. Use o browser só para sites com login, JavaScript pesado ou interação.",
+        add(tool("web_search", "Busca na web (Google+Bing+DuckDuckGo, sem abrir o browser): título, URL e trecho. Use-a para pesquisar, nunca buscadores via browser_navigate; leia os relevantes com web_fetch. Browser só para login, JS pesado ou interação.",
             buildJsonObject { put("query", str("Termos da busca")); put("max", int("Quantidade de resultados (padrão 8)")) }, listOf("query")))
         add(tool("webapi_get", dev.fluwy.app.prompts.Prompts.render("webapi.schema_get"),
             buildJsonObject { put("api", str("slug da API (veja webapi_list)")) }, listOf("api")))
-        add(tool("webapi_list", "Lista as Web APIs do hub (scrapers prontos sobre sites, criados pelo usuário) com argumentos. Prefira-as a navegar no browser quando houver uma que sirva.", buildJsonObject {}))
+        add(tool("webapi_list", "Lista as Web APIs do hub (scrapers do usuário) e argumentos. Prefira-as ao browser.", buildJsonObject {}))
         add(tool("webapi_call", "Chama uma Web API do hub e recebe JSON estruturado (com paginação: passe page/next_page). Roda num WebView separado, com a sessão e o proxy do browser. " +
             "args = objeto JSON com EXATAMENTE os nomes de parâmetro da API (veja webapi_list ou o bloco 'Web APIs do hub' do prompt); obrigatórios marcados. Ações externas (enviar, apagar) exigem confirmed=true só quando o usuário pediu. Binários (imagem/áudio) voltam como arquivo em webapi_files/.",
             buildJsonObject { put("api", str("slug da API (veja webapi_list)")); put("args", str("Argumentos em JSON, ex.: {\"query\":\"notebook\",\"page\":1}")) }, listOf("api")))

@@ -114,7 +114,7 @@ internal fun AgentRunner.systemPrompt(
     val skills: List<dev.fluwy.app.skills.SkillPackage> = runCatching { dev.fluwy.app.FluwyApp.instance.skills.enabled() }.getOrDefault(emptyList())
         .let { all -> SpecialistScope.visible(session, all) { it.name } }
         // Ranking: descrição × pedido + histórico de sucesso da skill no tipo de tarefa (agent/learning/SkillRanker).
-        .let { all -> dev.fluwy.app.agent.learning.SkillRanker.rank(all, query, learning.typeOf(lastUser), learning.stats()) { sk ->
+        .let { all -> dev.fluwy.app.agent.learning.SkillRanker.rank(all, query, learning.typeOf(lastUser), learning.stats(), { learning.param("skill:$it", 0.0) }) { sk ->
             dev.fluwy.app.agent.learning.SkillRanker.Cand(sk.name, sk.description, sk.name in pinned) } }
         .take(contextPlan?.skillsShown ?: Int.MAX_VALUE)
         // Ordem fixa (alfabética) depois de escolher as relevantes: o bloco de skills não muda a cada pedido (cache de prefixo).

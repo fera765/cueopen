@@ -35,7 +35,16 @@ internal fun AgentRunner.learnToolResult(sessionId: String, call: ToolCall, raw:
 /** Fim da tarefa: reflexão curta e assíncrona no modelo rápido; a lição passa pela guarda de segurança antes de ser gravada. */
 internal fun AgentRunner.learnTaskEnd(sessionId: String, success: Boolean) {
     val s = store.session(sessionId) ?: return
-    val r = runCatching { learning.endTask(sessionId, lastUserText(s), success) }.getOrNull() ?: return
+    val agent = store.agent(s.agentId)
+    val r0 = runCatching { learning.endTask(sessionId, lastUserText(s), success, stepModel(agent, sessionId)) }
+    runCatching {
+        val models = (listOf(primaryModel(agent)) + fallbackChain().split(',', ';', '\n').map { it.trim() }).filter { it.isNotBlank() }.distinct()
+        val sensitive = dev.fluwy.app.browser.WebApiHub.all(ctx).filter { it.sensitive }.map { it.slug }.toSet()
+        learning.autoTune(dev.fluwy.app.agent.learning.AutoTune.Input(emptyMap(), sensitive, models, primaryModel(agent))).forEach { a ->
+            dev.fluwy.app.diag.ActivityLog.write("autoajuste", "${a.key}: ${a.before} → ${a.after} (${a.reason})", sessionId)
+        }
+    }.onFailure { dev.fluwy.app.diag.ErrorLog.log("learning", it, "autoajuste") }
+    val r = r0.getOrNull() ?: return
     scope.launch {
         val reply = runCatching {
             llm.quick(dev.fluwy.app.prompts.Prompts.render("learning.reflect", mapOf(

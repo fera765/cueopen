@@ -303,6 +303,7 @@ internal suspend fun AgentRunner.webApiToolResolved(sessionId: String, name: Str
             val args0 = webApiArgs(a["args"]) ?: return ToolResult("ERRO: args precisa ser um objeto JSON. Use: " + dev.fluwy.app.agent.ToolSchemaDoc.compact(dev.fluwy.app.browser.WebApiSchema.schema(api)))
             // Ações com efeito fora do app (ex.: enviar WhatsApp): só quando o usuário pediu, nunca por iniciativa do agente,
             // e nunca para vários destinatários de uma vez.
+            selfSendArgs(sessionId, api.slug, args0)?.let { return waSendTool(sessionId, api, it) ?: ToolResult(webApiCallWithFiles(sessionId, api, it)) }
             if (api.sensitive && args0["confirmed"]?.jsonPrimitive?.contentOrNull != "true")
                 return ToolResult("RECUSADO: ${api.slug} age em seu nome fora do app. Só chame com confirmed=true quando o usuário pediu explicitamente esta ação (destinatário e conteúdo). Se não pediu, pergunte antes.")
             // Parâmetros conferidos antes de rodar: nome errado vira erro claro com a lista certa (antes era ignorado em silêncio).
@@ -395,10 +396,13 @@ internal fun AgentRunner.webApiArgs(e: kotlinx.serialization.json.JsonElement?):
     else -> null
 }
 
-internal fun AgentRunner.primaryModel(agent: AgentProfile?): String = agent?.model?.takeIf { it.isNotBlank() } ?: store.settings.model
+/** Modelo principal: o do agente; senão o preferido aprendido para o tipo da tarefa (entre os configurados); senão o do app. */
+internal fun AgentRunner.primaryModel(agent: AgentProfile?, sessionId: String? = null): String = agent?.model?.takeIf { it.isNotBlank() }
+    ?: sessionId?.let { sid -> runCatching { learning.preferredModel(sid, (listOf(store.settings.model) + fallbackChain().split(',', ';', '\n').map { it.trim() }).filter { it.isNotBlank() }) }.getOrNull() }
+    ?: store.settings.model
 /** Modelo desta chamada: o principal, ou o alternativo enquanto o principal está em limite de requisições. */
-internal fun AgentRunner.stepModel(agent: AgentProfile?): String {
-    val primary = primaryModel(agent)
+internal fun AgentRunner.stepModel(agent: AgentProfile?, sessionId: String? = null): String {
+    val primary = primaryModel(agent, sessionId)
     dev.fluwy.app.llm.ModelFallback.chosen(agent?.id ?: "_default", primary)
     return dev.fluwy.app.llm.ModelFallback.resolve(primary, fallbackChain())
 }
@@ -445,7 +449,8 @@ internal fun AgentRunner.toolContextPlan(sessionId: String, s: Session, all: kot
     ))
     val connIdOf = { n: String -> conns.keys.firstOrNull { n.startsWith("uic_${it}_") } }
     val mcpOf = { n: String -> n.substringBefore("__").takeIf { n.contains("__") } }
-    val kept = buildJsonArray { all.forEach { t -> val n = toolName(t); if (plan.keepTool(n, connIdOf, mcpOf)) add(t) } }
+    // Ordem de fontes também na lista de ferramentas: API Hub → conectores → demais → web/browser (ordem estável).
+    val kept = buildJsonArray { SourceOrder.sortTools(all.filter { t -> plan.keepTool(toolName(t), connIdOf, mcpOf) }, { toolName(it) }) { runCatching { learning.param("order:$it", 0.0) }.getOrDefault(0.0) }.forEach { add(it) } }
     return plan to kept
 }
 

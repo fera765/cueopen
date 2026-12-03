@@ -37,6 +37,13 @@ object NativeImage {
     private val RESPONSES_HOSTS = setOf("chatgpt.com", "api.openai.com")
     private val RESPONSES_IMAGE_TOOL = Regex("(?i)^(?:gpt-4o|gpt-4\\.1|gpt-5|o3)")
 
+    const val CHATGPT = "chatgpt.com"; const val OPENAI = "api.openai.com"
+    const val DEFAULT_IMAGE_MODEL = "gpt-image-1"; const val DEFAULT_CHATGPT = "gpt-5"
+
+    /** Plano B se o 1º caminho falhar: na OpenAI com chave, Responses → Images API (gpt-image-1). */
+    fun fallback(baseUrl: String, failed: Plan): Plan? =
+        if (host(baseUrl) == OPENAI && failed.kind == Kind.RESPONSES_TOOL) Plan(Kind.IMAGES_API, DEFAULT_IMAGE_MODEL) else null
+
     private fun host(baseUrl: String) = runCatching { URI(baseUrl.trim()).host?.lowercase() }.getOrNull().orEmpty()
 
     /** Caminho nativo: o modelo ativo primeiro; senão um modelo de imagem do catálogo do mesmo provedor; null = sem suporte. */
@@ -46,8 +53,14 @@ object NativeImage {
         val m = catalog.firstOrNull { it.id == id }
         if (IMAGE_MODEL.containsMatchIn(id) && wire == WireProtocol.CHAT_COMPLETIONS) return Plan(Kind.IMAGES_API, id)
         if (m != null && "image" in m.outputModalities) return Plan(Kind.CHAT_MODALITIES, id)
+        // Sign in with ChatGPT (backend Codex): a ferramenta image_generation da Responses API, como o Codex/OpenBot,
+        // sem depender do nome do modelo nem de catálogo em cache.
+        if (h == CHATGPT) return Plan(Kind.RESPONSES_TOOL, id.ifBlank { DEFAULT_CHATGPT })
         if (wire == WireProtocol.RESPONSES && h in RESPONSES_HOSTS && RESPONSES_IMAGE_TOOL.containsMatchIn(id)) return Plan(Kind.RESPONSES_TOOL, id)
         if (wire == WireProtocol.ANTHROPIC_MESSAGES) return null
+        // Chave de API OpenAI: /v1/images/generations com gpt-image (catálogo se houver; senão o padrão), mesmo sem cache.
+        if (h == OPENAI) return Plan(Kind.IMAGES_API, if (IMAGE_MODEL.containsMatchIn(id)) id
+            else catalog.map { it.id }.filter { IMAGE_MODEL.containsMatchIn(it) && !it.contains("mini", true) && !it.contains("dall-e", true) }.maxOrNull() ?: DEFAULT_IMAGE_MODEL)
         if (wire == WireProtocol.CHAT_COMPLETIONS && m == null && NAMED_IMAGE_OUTPUT.containsMatchIn(id)) return Plan(Kind.CHAT_MODALITIES, id)
         if (wire != WireProtocol.CHAT_COMPLETIONS) return null
         catalog.firstOrNull { IMAGE_MODEL.containsMatchIn(it.id) && !it.id.contains("mini", true) }

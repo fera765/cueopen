@@ -42,7 +42,8 @@ fun AgentLearningScreen(nav: NavController) {
     var reload by remember { mutableIntStateOf(0) }
     var lessons by remember { mutableStateOf(emptyList<TaskLesson>()) }
     var stats by remember { mutableStateOf(emptyMap<String, ToolStat>()) }
-    LaunchedEffect(reload) { withContext(Dispatchers.IO) { lessons = learning.allLessons(); stats = learning.stats() } }
+    var tunes by remember { mutableStateOf(emptyList<dev.fluwy.app.agent.learning.TuneAdjust>()) }
+    LaunchedEffect(reload) { withContext(Dispatchers.IO) { lessons = learning.allLessons(); stats = learning.stats(); tunes = learning.tuneLog().reversed() } }
     val tools = stats.filter { (k, _) -> '|' !in k && !k.startsWith("skill:") }.toList().sortedByDescending { it.second.total }.take(15)
     val skills = stats.filter { (k, _) -> k.startsWith("skill:") }.toList().sortedByDescending { it.second.total }
     val weak = ToolReliability.unreliable(stats)
@@ -57,6 +58,16 @@ fun AgentLearningScreen(nav: NavController) {
             item {
                 Text("O agente reflete ao fim de cada tarefa e guarda lições curtas em /memories/lições. Até 3 lições parecidas entram no início de novas tarefas; 👍/👎 sobe ou derruba as lições usadas. Lições nunca relaxam confirmações, cofre ou ações externas.",
                     fontSize = 12.sp, color = c.ink2, modifier = Modifier.padding(top = 8.dp))
+            }
+            item { SectionLabel("Ajustes automáticos (${tunes.size})") }
+            item { Text("Parâmetros (ordem de ferramentas, ranking de skills, tempo e tentativas de Web APIs de leitura, modelo por tipo de tarefa entre os seus, intervalo de webhooks). Cada ajuste é avaliado: se a taxa de sucesso piorar, desliga sozinho. Nunca muda confirmações, cofre, envios ou limites anti-spam.", fontSize = 12.sp, color = c.ink2) }
+            items(tunes, key = { "a" + it.id }) { a ->
+                FluwyCard(Modifier.fillMaxWidth()) {
+                    Text("${a.key} · ${a.status}", fontSize = 11.sp, color = if (a.status == "desligado") c.warn else c.ink2)
+                    Text("${a.before} → ${a.after}", fontSize = 13.sp, color = c.ink, fontWeight = FontWeight.Medium)
+                    Text("Motivo: ${a.reason}", fontSize = 12.sp, color = c.ink2)
+                    if (a.status == "ativo" || a.status == "mantido") Row { TextButton({ learning.revertTune(a.id); reload++ }) { Text("Reverter") } }
+                }
             }
             item { SectionLabel("Lições aprendidas (${lessons.size})") }
             if (lessons.isEmpty()) item { Text("Nenhuma lição ainda.", color = c.ink2, fontSize = 13.sp) }

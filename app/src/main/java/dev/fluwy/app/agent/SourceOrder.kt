@@ -13,6 +13,19 @@ object SourceOrder {
 
     val WEB_TOOLS = setOf("web_search", "web_fetch", "browser_navigate")
 
+    /** Camada da ferramenta na ordem de fontes: 0 API Hub, 1 conectores, 2 demais, 3 web/browser. */
+    fun tier(tool: String): Int = when {
+        tool.startsWith("webapi_") -> 0
+        tool.startsWith("conector") || tool.startsWith("uic_") || tool.startsWith("mcp_") || tool.contains("__") -> 1
+        tool in WEB_TOOLS || tool.startsWith("browser_") || tool.startsWith("web_") -> 3
+        else -> 2
+    }
+
+    /** Ordena por camada; dentro da camada, o ajuste aprendido ([boost], limitado) e depois a ordem original. */
+    fun <T> sortTools(items: List<T>, name: (T) -> String, boost: (String) -> Double = { 0.0 }): List<T> =
+        items.withIndex().sortedWith(compareBy<IndexedValue<T>> { tier(name(it.value)) }
+            .thenByDescending { boost(name(it.value)).coerceIn(-1.0, 1.0) }.thenBy { it.index }).map { it.value }
+
     /** Conectores cujas palavras-chave aparecem no pedido (≥ 1 palavra de 4+ letras em comum), mais aderentes primeiro. */
     fun relevantConnectors(query: String, conns: List<Pair<Src, Set<String>>>, max: Int = 4): List<Src> {
         val words = ToolContextPlanner.norm(query).split(Regex("[^a-z0-9]+")).filter { it.length >= 4 }.toSet()

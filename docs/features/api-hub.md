@@ -128,6 +128,7 @@ Token errado → 403. Eventos só em memória (últimos 200). Token gerado como 
 - Servidor escuta só em `127.0.0.1`.
 - `WebApiFs` exige token de uso único da chamada em andamento, caminho canônico dentro da raiz, bloqueia `.fluwy` e limita a 30 MB.
 - APIs `sensitive` sem `confirmed=true` retornam `RECUSADO`.
+- Enviar para si mesmo (`agent/SelfSend`): `to:"me"`/`"self"` (ou sem `to`) em `whatsapp_send_*` vira o próprio número conectado (`api.waMe` em `waChatId`). Vale como confirmação SOMENTE para o próprio número e só se o pedido veio do usuário no turno ("me mande", "no meu WhatsApp", "para mim mesmo") ou de um gatilho/monitoramento desta conversa cuja instrução (escrita pelo usuário) pede envio a ele no WhatsApp. Conteúdo externo nunca autoconfirma; lista ou outro número continuam exigindo confirmação. Limites anti-spam do `waGuard` continuam valendo. Fluxos aceitam `to:"me"` no nó Web API.
 - Regras de contatos do WhatsApp não podem ser sobrescritas pelo modelo (`__wa_policy` é substituído).
 
 ## Webhooks do Hub (`webhooks/`)

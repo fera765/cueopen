@@ -64,12 +64,20 @@ object NativeImageClient {
             put("input", buildJsonArray { add(buildJsonObject {
                 put("role", "user"); put("content", buildJsonArray { add(buildJsonObject { put("type", "input_text"); put("text", prompt) }) })
             }) })
-            put("tools", buildJsonArray { add(buildJsonObject { put("type", "image_generation") }) })
+            put("tools", buildJsonArray { add(buildJsonObject { put("type", "image_generation"); put("output_format", "png") }) })
         }
     }
 
+    /** Gera pelo [plan]; se falhar e houver plano B ([NativeImage.fallback]), tenta por ele. */
+    suspend fun generate(s: Settings, model: String, plan: NativeImage.Plan, prompt: String): List<NativeImage.Out.Bytes> = try {
+        generateOnce(s, model, plan, prompt)
+    } catch (e: IOException) {
+        val alt = NativeImage.fallback(ProviderRoute.route(s, model.ifBlank { s.model }).first.baseUrl, plan) ?: throw e
+        generateOnce(s, model, alt, prompt)
+    }
+
     /** Gera e devolve as imagens já baixadas (bytes + mime). Lança IOException com mensagem segura. */
-    suspend fun generate(s: Settings, model: String, plan: NativeImage.Plan, prompt: String): List<NativeImage.Out.Bytes> = withContext(Dispatchers.IO) {
+    private suspend fun generateOnce(s: Settings, model: String, plan: NativeImage.Plan, prompt: String): List<NativeImage.Out.Bytes> = withContext(Dispatchers.IO) {
         val (rs, _) = ProviderRoute.route(s, model.ifBlank { s.model })
         val key = ProviderAuth.bearer(KeyPool.current(rs.apiKey))
         val (path, json) = body(plan, prompt)

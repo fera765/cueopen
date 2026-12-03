@@ -51,6 +51,8 @@ internal object DefaultsWebhooks {
             "Escolhas do usuário (não pergunte de novo):\n{{summary}}\nId do alvo: {{target}}\nComplete o que falta (ex.: ação de leitura) e crie o gatilho."),
         d("setup.flow_ready", "Guiado · fluxo", "Dados do fluxo.",
             "Escolhas do usuário (não pergunte de novo):\n{{summary}}\nId do alvo: {{target}} (WhatsApp: trigger_whatsapp chat).\nCrie com workflow_manage create + workflow_json e siga o roteiro."),
+        d("setup.intent_flow", "Intenção fluxo", "Recusa.", "ERRO: pedido é de FLUXO: use workflow_manage create."),
+        d("setup.intent_trigger", "Intenção gatilho", "Recusa.", "ERRO: pedido é de GATILHO do chat: use chat_webhook_trigger."),
         d("webhook.trigger_confirm_no", "Gatilho de chat · opção cancelar", "Descrição da opção Cancelar.", "Não criar"),
     )
 }

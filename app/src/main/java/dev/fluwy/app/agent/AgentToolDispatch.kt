@@ -206,9 +206,14 @@ internal suspend fun AgentRunner.runTool(
             if (existing != null) store.replaceItem(sessionId, plan.copy(id = existing.id)) else store.addItem(sessionId, plan)
             return ToolResult("Plano atualizado.")
         }
-        "trigger_create", "trigger_list", "trigger_delete" -> return ToolResult(triggerTool(sessionId, call.name, a))
+        "trigger_create", "trigger_list", "trigger_delete" -> {
+            if (call.name == "trigger_create") intentConflict(sessionId, dev.fluwy.app.triggers.guided.GuidedSetup.Kind.TRIGGER)?.let { return it }
+            return ToolResult(triggerTool(sessionId, call.name, a))
+        }
         // workflow_manage create sem workflow_json: o app conduz a criação guiada e devolve o resumo para o modelo montar o fluxo.
-        "workflow_manage" -> if (s("action") == "create" && a["workflow_json"].let { it == null || (it as? kotlinx.serialization.json.JsonPrimitive)?.content?.isBlank() == true } &&
+        "workflow_manage" -> if (s("action") == "create" && intentConflict(sessionId, dev.fluwy.app.triggers.guided.GuidedSetup.Kind.FLOW) != null)
+            return intentConflict(sessionId, dev.fluwy.app.triggers.guided.GuidedSetup.Kind.FLOW)!!
+        else if (s("action") == "create" && a["workflow_json"].let { it == null || (it as? kotlinx.serialization.json.JsonPrimitive)?.content?.isBlank() == true } &&
             !autoSectionSession(sessionId)) return startGuidedSetup(sessionId, dev.fluwy.app.triggers.guided.GuidedSetup.Kind.FLOW, "")
         in WebhookToolSchemas.NAMES -> {
             if (call.name == "chat_webhook_trigger") return chatWebhookTriggerTool(sessionId, a)

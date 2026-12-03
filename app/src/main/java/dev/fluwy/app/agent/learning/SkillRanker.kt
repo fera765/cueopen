@@ -23,8 +23,9 @@ object SkillRanker {
         return match + h - penalty + if (c.pinned) 0.5 else 0.0
     }
 
-    fun <T> rank(items: List<T>, request: String, type: String, stats: Map<String, ToolStat>, cand: (T) -> Cand): List<T> {
+    /** [boost] = ajuste aprendido pelo AutoTune (chave "skill:<nome>", limitado a ±1). */
+    fun <T> rank(items: List<T>, request: String, type: String, stats: Map<String, ToolStat>, boost: (String) -> Double = { 0.0 }, cand: (T) -> Cand): List<T> {
         val q = LessonBook.words(request)
-        return items.sortedByDescending { score(cand(it), q, type, stats) }
+        return items.sortedByDescending { val c = cand(it); score(c, q, type, stats) + boost(c.name).coerceIn(-1.0, 1.0) }
     }
 }

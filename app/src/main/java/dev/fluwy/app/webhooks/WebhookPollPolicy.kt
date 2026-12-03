@@ -17,7 +17,9 @@ object WebhookPollPolicy {
     /** Sobreposição da consulta incremental (relógios e atrasos de indexação da fonte); o diff elimina repetidos. */
     const val CURSOR_OVERLAP_S = 600L
 
-    fun intervalMs(h: HubWebhook): Long = h.intervalSeconds.let { if (it <= 0) DEFAULT_INTERVAL_S else it }.coerceIn(MIN_INTERVAL_S, MAX_INTERVAL_S) * 1000L
+    /** Intervalo do usuário × ajuste aprendido (só espaça, 1..8×, após falhas; ver AutoTune). */
+    fun intervalMs(h: HubWebhook): Long = (h.intervalSeconds.let { if (it <= 0) DEFAULT_INTERVAL_S else it }.coerceIn(MIN_INTERVAL_S, MAX_INTERVAL_S) * 1000L *
+        dev.fluwy.app.agent.learning.TuneHooks.pollFactor(h.slug)).toLong().coerceAtMost(MAX_INTERVAL_S * 1000L)
 
     /** Espera após [failures] falhas seguidas: intervalo × 2^(n-1), teto 30 min, jitter ±20 %. */
     fun backoffMs(baseMs: Long, failures: Int, rnd: Random = Random.Default): Long {
