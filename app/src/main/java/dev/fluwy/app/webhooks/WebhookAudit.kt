@@ -27,7 +27,8 @@ object WebhookAudit {
             val why = if (!n.enabled) "fluxo desativado" else WebhookFilterLogic.explain(n.filter, payload)
             out += "  fluxo ${n.workflowId.take(8)}/${n.nodeId.take(8)}: " + (if (why == null) "CASOU" else "não casou — $why")
         }
-        if (chats.none { it.slug == slug } && flows.none { it.slug == slug }) out += "  nenhum gatilho de chat ou fluxo usa este webhook"
+        if (chats.none { it.slug == slug } && flows.none { it.slug == slug }) out += if (slug == HubWebhook.WHATSAPP_SLUG) "  nenhum gatilho de chat ou fluxo \"Webhook do API Hub\" usa este webhook (fluxos trigger_whatsapp: ver linhas \"fluxo whatsapp\")"
+            else "  nenhum gatilho de chat ou fluxo usa este webhook"
         return out
     }
 

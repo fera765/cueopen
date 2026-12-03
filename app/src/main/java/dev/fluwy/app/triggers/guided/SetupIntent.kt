@@ -25,6 +25,14 @@ object SetupIntent {
         }
     }
 
+    /**
+     * Intenção vigente na conversa: a do pedido mais recente que diz fluxo ou gatilho. Respostas curtas a perguntas
+     * (nome do grupo, "sim") não apagam a intenção do pedido original.
+     */
+    fun fromHistory(userTexts: List<String>): GuidedSetup.Kind? = userTexts.asReversed().firstNotNullOfOrNull { classify(it) }
+
     /** Ferramenta de [tool] contra a intenção do pedido: devolve a intenção conflitante (null = ok). */
     fun conflict(tool: GuidedSetup.Kind, request: String): GuidedSetup.Kind? = classify(request)?.takeIf { it != tool }
+
+    fun conflict(tool: GuidedSetup.Kind, history: List<String>): GuidedSetup.Kind? = fromHistory(history)?.takeIf { it != tool }
 }

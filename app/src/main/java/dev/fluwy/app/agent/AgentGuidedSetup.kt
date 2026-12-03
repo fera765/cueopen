@@ -60,7 +60,7 @@ object GuidedSetupRunner {
 internal suspend fun AgentRunner.startGuidedSetup(sessionId: String, kind: GuidedSetup.Kind, hint: String): AgentRunner.ToolResult {
     val lastUser = store.session(sessionId)?.items?.lastOrNull { it is ChatItem.User }?.let { (it as ChatItem.User).text }.orEmpty()
     // A intenção do pedido manda: "crie um fluxo" nunca vira gatilho de chat (e vice-versa).
-    val k = dev.fluwy.app.triggers.guided.SetupIntent.classify(lastUser) ?: kind
+    val k = dev.fluwy.app.triggers.guided.SetupIntent.fromHistory(userRequests(sessionId)) ?: kind
     GuidedSetupRunner.start(sessionId, GuidedSetup.Draft(k, source = GuidedSetup.detectSource("$hint $lastUser")))
     postGuidedStep(sessionId)
     return AgentRunner.ToolResult(Prompts.render("setup.started"), SessionStatus.WAITING_USER)
@@ -83,9 +83,13 @@ internal suspend fun AgentRunner.postGuidedStep(sessionId: String) {
 internal fun AgentRunner.lastUserRequest(sessionId: String): String =
     store.session(sessionId)?.items?.lastOrNull { it is ChatItem.User }?.let { (it as ChatItem.User).text }.orEmpty()
 
+/** Pedidos visíveis do usuário (mais antigos primeiro; últimos 12). */
+internal fun AgentRunner.userRequests(sessionId: String): List<String> =
+    store.session(sessionId)?.items?.filterIsInstance<ChatItem.User>()?.map { it.text }.orEmpty().takeLast(12)
+
 /** Ferramenta de [tool] usada para um pedido do outro tipo: erro curto (null = ok). */
 internal fun AgentRunner.intentConflict(sessionId: String, tool: GuidedSetup.Kind): AgentRunner.ToolResult? =
-    dev.fluwy.app.triggers.guided.SetupIntent.conflict(tool, lastUserRequest(sessionId))?.let {
+    dev.fluwy.app.triggers.guided.SetupIntent.conflict(tool, userRequests(sessionId))?.let {
         AgentRunner.ToolResult(Prompts.render(if (it == GuidedSetup.Kind.FLOW) "setup.intent_flow" else "setup.intent_trigger"), isError = true)
     }
 

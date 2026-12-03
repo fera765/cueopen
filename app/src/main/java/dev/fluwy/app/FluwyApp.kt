@@ -142,6 +142,11 @@ class FluwyApp : Application() {
         dev.fluwy.app.diag.ErrorLog.init(this)
         dev.fluwy.app.diag.ActivityLog.init(this)
         registerBrowserMemoryCallbacks()
+        val imgPrefs = getSharedPreferences("image_capability", MODE_PRIVATE)
+        dev.fluwy.app.llm.ImageCapability.store = object : dev.fluwy.app.llm.ImageCapability.Store {
+            override fun load(): Set<String> = imgPrefs.getStringSet("denied", emptySet()).orEmpty().toSet()
+            override fun save(keys: Set<String>) { imgPrefs.edit().putStringSet("denied", keys).apply() }
+        }
         // Chave Demo opcional da CoinGecko (gratuita) para o mercado, se o usuário tiver configurado.
         runCatching {
             dev.fluwy.app.wallet.MarketApiConfig.geckoApiKey = getSharedPreferences("solana_wallet_settings", MODE_PRIVATE)
