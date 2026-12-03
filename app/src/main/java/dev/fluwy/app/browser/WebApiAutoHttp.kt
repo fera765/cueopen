@@ -18,7 +18,7 @@ object WebApiAutoHttp {
     private val tried = ConcurrentHashMap<String, Long>()
 
     fun eligible(a: WebApi, browserOut: String, now: Long = System.currentTimeMillis()): Boolean =
-        a.mode != "http" && !a.sensitive && !a.slug.startsWith("whatsapp_") &&
+        (a.http != null || a.code.isNotBlank()) && a.mode != "http" && !a.sensitive && !a.slug.startsWith("whatsapp_") &&
             WebApiRetryPolicy.idempotent(a.slug, a.sensitive) && browserOut.contains("\"ok\":true") && !browserOut.contains("\"empty\":true") &&
             (tried[a.slug]?.let { now - it > 86_400_000 } ?: true)
 
