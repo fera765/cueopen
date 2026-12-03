@@ -528,7 +528,7 @@ internal suspend fun AgentRunner.executeTool(
         SolanaNetwork.valueOf(stored)
     }.getOrNull()
     val inv = ToolInvocation(sessionId, call, a, cwd, step, title, kind, executionId, model, visualInspectionUsed, accessibilityReadScreenCompleted)
-    (walletTools(inv) ?: workspaceTools(inv) ?: browserTools(inv) ?: deviceTools(inv))?.let { return it }
+    (walletTools(inv) ?: nativeImageTools(inv) ?: workspaceTools(inv) ?: browserTools(inv) ?: deviceTools(inv))?.let { return it }
     return when (call.name) {
         "build_team" -> runBuildTeam(sessionId, call.argsJson)
         "workflow_manage" -> workflowTool(call.argsJson)

@@ -356,6 +356,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
         put("allow_multiple", bool("true apenas para substituir todas as ocorrências; padrão false"))
     }, listOf("path", "old_text", "new_text")))
     add(tool("complete_step", "Marca a próxima fase do plano como concluída. Chame ao terminar cada fase, antes de começar a seguinte.", buildJsonObject { put("note", str("O que foi feito")) }))
+    nativeImageTool(stepModel(agentIn))?.let { add(it) }
     add(tool("show_file", "Mostra ao usuário, direto no chat, um arquivo gerado (imagem, SVG, HTML, PDF ou código).", buildJsonObject {
         put("path", str("Caminho do arquivo")); put("caption", str("Legenda curta"))
     }, listOf("path")))
