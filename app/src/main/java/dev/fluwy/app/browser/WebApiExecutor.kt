@@ -106,7 +106,7 @@ object WebApiExecutor {
             if (dry || !WebApiHttpFallback.structural(h) || a.code.isBlank()) h
             else { engine.fellBack(a, WebApiHttpFallback.reason(h)); engine.browser(a.copy(mode = "browser"), args, o.workspace, o.onChunk, o.forceKey) }
         } else engine.browser(a, args, o.workspace, o.onChunk, o.forceKey)
-        rec.mark(Stage.EXECUTE, out.contains("\"ok\":true") || out.contains("__DRYRUN_OK__"), if (out.contains("\"ok\":true")) "" else WebApiHttpFallback.reason(out))
+        rec.mark(Stage.EXECUTE, out.contains("\"ok\":true") || out.contains("__DRYRUN_OK__") || out.contains("\"needs_human\":true"), if (out.contains("\"ok\":true")) "" else WebApiHttpFallback.reason(out))
         val human = dev.fluwy.app.agent.HumanVerifications.needsHuman(out)
         if (human) HostVerificationGate.hold(tplUrl, o.clock())
         rec.mark(Stage.DETECT_BLOCK, !human, if (human) "needs_human" else "")
