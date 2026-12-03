@@ -7,6 +7,8 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -43,18 +45,21 @@ object Fluwy { val c: FluwyColors @Composable get() = LocalFluwy.current }
 @Composable
 fun FluwyTheme(mode: ThemeMode, content: @Composable () -> Unit) {
     val dark = when (mode) { ThemeMode.SYSTEM -> isSystemInDarkTheme(); ThemeMode.DARK -> true; ThemeMode.LIGHT -> false }
-    val c = if (dark) DarkFluwy else LightFluwy
+    val evoVersion by dev.fluwy.app.evolution.Evolution.version.collectAsState()
+    val evo = androidx.compose.runtime.remember(evoVersion, dark) { EvolvedTheme.tokens(dark) }
+    val c = EvolvedTheme.apply(if (dark) DarkFluwy else LightFluwy, evo)
+    val fs = evo.fontScale
     val scheme = if (dark) darkColorScheme(primary = c.accent, background = c.bg, surface = c.surface, onSurface = c.ink, onBackground = c.ink, surfaceVariant = c.surface2, outline = FieldStyle.border(c), onSurfaceVariant = c.ink3)
                  else lightColorScheme(primary = c.accent, background = c.bg, surface = c.surface, onSurface = c.ink, onBackground = c.ink, surfaceVariant = c.surface2, outline = FieldStyle.border(c), onSurfaceVariant = c.ink3)
     val base = TextStyle(fontFamily = FontFamily.SansSerif)
     val typo = Typography(
-        headlineLarge = base.copy(fontSize = 28.sp, fontWeight = FontWeight.Bold, lineHeight = 34.sp, letterSpacing = (-0.5).sp),
-        headlineSmall = base.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold),
-        titleLarge = base.copy(fontSize = 18.sp, fontWeight = FontWeight.SemiBold),
-        titleMedium = base.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
-        bodyLarge = base.copy(fontSize = 16.sp, lineHeight = 24.sp),
-        bodyMedium = base.copy(fontSize = 14.sp, lineHeight = 20.sp),
-        labelMedium = base.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium, color = c.ink2),
+        headlineLarge = base.copy(fontSize = 28.sp * fs, fontWeight = FontWeight.Bold, lineHeight = 34.sp, letterSpacing = (-0.5).sp),
+        headlineSmall = base.copy(fontSize = 22.sp * fs, fontWeight = FontWeight.Bold),
+        titleLarge = base.copy(fontSize = 18.sp * fs, fontWeight = FontWeight.SemiBold),
+        titleMedium = base.copy(fontSize = 16.sp * fs, fontWeight = FontWeight.SemiBold),
+        bodyLarge = base.copy(fontSize = 16.sp * fs, lineHeight = 24.sp),
+        bodyMedium = base.copy(fontSize = 14.sp * fs, lineHeight = 20.sp),
+        labelMedium = base.copy(fontSize = 12.sp * fs, fontWeight = FontWeight.Medium, color = c.ink2),
     )
     androidx.compose.runtime.CompositionLocalProvider(LocalFluwy provides c, androidx.compose.material3.LocalContentColor provides c.ink) {
         MaterialTheme(colorScheme = scheme, typography = typo) {

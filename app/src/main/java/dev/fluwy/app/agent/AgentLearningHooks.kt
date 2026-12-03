@@ -27,6 +27,7 @@ internal fun AgentRunner.preconditionGuard(call: ToolCall): ToolResult? = runCat
 /** Depois de executar: métrica por ferramenta (args só como nomes de campos; nada da saída é guardado). */
 internal fun AgentRunner.learnToolResult(sessionId: String, call: ToolCall, raw: String, isError: Boolean) {
     runCatching { learning.recordTool(sessionId, call.name, apiSlugOf(call), call.argsJson, !isError, raw) }
+    runCatching { dev.fluwy.app.evolution.Evolution.onTool(sessionId, call.name, !isError) }
     if (call.name == "skill_load" && !isError) runCatching {
         (lenient.parseToJsonElement(call.argsJson) as JsonObject)["name"]?.jsonPrimitive?.contentOrNull?.let { learning.skillLoaded(sessionId, it) }
     }
@@ -36,6 +37,7 @@ internal fun AgentRunner.learnToolResult(sessionId: String, call: ToolCall, raw:
 internal fun AgentRunner.learnTaskEnd(sessionId: String, success: Boolean) {
     val s = store.session(sessionId) ?: return
     val agent = store.agent(s.agentId)
+    runCatching { dev.fluwy.app.evolution.Evolution.onTaskEnd(sessionId, success, s.tokensIn + s.tokensOut) }.onFailure { dev.fluwy.app.diag.ErrorLog.log("evolution", it, "fim da tarefa") }
     val r0 = runCatching { learning.endTask(sessionId, lastUserText(s), success, stepModel(agent, sessionId)) }
     runCatching {
         val models = (listOf(primaryModel(agent)) + fallbackChain().split(',', ';', '\n').map { it.trim() }).filter { it.isNotBlank() }.distinct()

@@ -134,6 +134,7 @@ class FluwyApp : Application() {
         // Processo ":restart" (só reabre o app depois de importar dados): nada do app sobe nele.
         if (dev.fluwy.app.backup.RestartActivity.isRestartProcess(this)) return
         instance = this
+        runCatching { dev.fluwy.app.evolution.EvolutionBoot.start(this) }
         dev.fluwy.app.vault.PixAttach.cleanup(cacheDir)
         LegacyMigration.run(this)
         dev.fluwy.app.prompts.Prompts.init(filesDir)

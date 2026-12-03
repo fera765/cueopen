@@ -1,6 +1,6 @@
 package dev.fluwy.app.agent
 
-import dev.fluwy.app.agent.selfimprove.selfImproveTool
+import dev.fluwy.app.evolution.evolveTool
 import dev.fluwy.app.browser.BrowserHost
 import dev.fluwy.app.data.AgentProfile
 import dev.fluwy.app.data.ChatItem
@@ -220,7 +220,7 @@ internal suspend fun AgentRunner.runTool(
             if (call.name == "chat_webhook_trigger") return chatWebhookTriggerTool(sessionId, a)
             return ToolResult(webhookTool(sessionId, call.name, a))
         }
-        "self_improve" -> return selfImproveTool(sessionId, s("goal"), s("evidence"))
+        "evolve" -> return evolveTool(sessionId, a)
         "cron_add" -> return ToolResult(cronAddTool(sessionId, a))
         "cron_update" -> return ToolResult(cronUpdateTool(sessionId, a))
         "cron_list" -> {

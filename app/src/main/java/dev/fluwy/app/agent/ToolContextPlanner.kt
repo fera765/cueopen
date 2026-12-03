@@ -26,7 +26,7 @@ object ToolContextPlanner {
             "notes_write", "notes_read", "exploration_note", "knowledge_search", "memory_save", "memory_search", "memory", "skill_load", "skill_create", "skill_edit", "agent_set_avatar", "ask_user", "ask_question", "ask_select", "ask_secure", "finish", "tools_load", "show_cards", "notify", "reply_audio",
             "conectores_listar", "conector_acoes", "conector_executar"),
         "web_dev" to setOf("browser_js", "browser_network", "browser_console", "browser_download"),
-        "self" to setOf("self_improve"),
+        "self" to setOf("evolve"),
         "agents" to setOf("multi_agents"),
         "build" to setOf("build_team"),
         "workflow" to setOf("workflow_manage"),

@@ -249,7 +249,7 @@ fun FluwyNav(nav: NavHostController, startOnboarding: Boolean) {
         composable("replay/{id}") { e -> ReplayScreen(nav, e.arguments!!.getString("id")!!) }
         composable("settings/agent") { GeneralAgentScreen(nav) }
         composable("settings/learning") { dev.fluwy.app.ui.settings.AgentLearningScreen(nav) }
-        composable("settings/self_improve") { dev.fluwy.app.ui.settings.SelfImproveScreen(nav) }
+        composable("settings/evolution") { dev.fluwy.app.ui.settings.EvolutionScreen(nav) }
         composable("importdata") { ImportDataScreen(nav) }
         composable("skills") { SkillsScreen(nav) }
         composable("skill/{name}") { e -> SkillFilesScreen(nav, e.arguments!!.getString("name")!!) }

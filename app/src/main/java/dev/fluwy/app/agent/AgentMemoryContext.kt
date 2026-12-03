@@ -13,7 +13,9 @@ internal fun AgentRunner.memoryAndFeedbackContext(lastUser: String, sessionId: S
     runCatching {
         // Feedback 👍/👎 + até 3 lições aprendidas de tarefas parecidas (agent/learning), no mesmo bloco curto.
         val learned = if (sessionId == null || request.isBlank()) "" else runCatching {
-            learning.beginTask(sessionId, request); learning.lessonsFor(sessionId, request)
+            learning.beginTask(sessionId, request)
+            runCatching { dev.fluwy.app.evolution.Evolution.onTaskBegin(sessionId, learning.typeOf(request), store.session(sessionId)?.let { it.tokensIn + it.tokensOut } ?: 0L) }
+            learning.lessonsFor(sessionId, request)
         }.getOrDefault("")
         val lessons = listOf(feedback.lessonsFor(lastUser), learned).filter { it.isNotBlank() }.joinToString("\n")
         if (lessons.isNotBlank()) append("\n\n").append(dev.fluwy.app.prompts.Prompts.render("feedback.section",
