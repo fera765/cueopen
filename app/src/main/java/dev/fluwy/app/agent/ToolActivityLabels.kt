@@ -17,6 +17,7 @@ object ToolActivityLabels {
         "browser_type" -> "Digitando" to Activity.Kind.BROWSER
         "browser_scroll" -> "Rolando página" to Activity.Kind.BROWSER
         "browser_back" -> "Voltando" to Activity.Kind.BROWSER
+        "browser_download" -> "Baixando arquivo" to Activity.Kind.BROWSER
         "browser_js" -> "Executando script na página" to Activity.Kind.BROWSER
         "remember", "memory_save" -> "Salvando na memória" to Activity.Kind.THINKING
         "memory_search" -> "Buscando na memória" to Activity.Kind.THINKING

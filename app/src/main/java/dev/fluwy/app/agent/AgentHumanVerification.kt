@@ -36,16 +36,24 @@ internal fun AgentRunner.humanVerificationWait(sessionId: String): AgentRunner.T
     return AgentRunner.ToolResult("AGUARDANDO: verificação humana pendente em ${p.domain}. O app retoma esta tarefa quando o usuário concluir.", SessionStatus.WAITING_USER)
 }
 
-/** Concluir: reexecuta UMA vez a chamada que falhou; resolvida → retoma o agente com o resultado. */
+/**
+ * Concluir: 1) confere na MESMA aba (pool ou Browser do app) se o desafio sumiu — ainda lá = volta a pendente sem
+ * bater no site; 2) livre → refaz UMA vez a chamada na mesma aba; 3) resolvida → libera o site na trava, destrava a
+ * aba e retoma o agente com o resultado.
+ */
 fun AgentRunner.completeHumanVerification(id: String) {
     val p = HumanVerifications.beginCheck(id) ?: return
     scope.launch {
+        val tabAlive = dev.fluwy.app.browser.HumanVerifyTab.alive(p.tab)
+        val checkKey = HumanVerifications.screenKey(p, dev.fluwy.app.browser.BrowserFeatures.LOGIN_BROWSER_KEY, tabAlive)
+        val still = runCatching { dev.fluwy.app.browser.HumanVerifyTab.challenge(checkKey) }.getOrNull()
+        if (!still.isNullOrEmpty()) { HumanVerifications.stillBlocked(id, still); return@launch }
         val out = runCatching {
             val args = (kotlinx.serialization.json.Json.parseToJsonElement(p.argsJson) as? kotlinx.serialization.json.JsonObject) ?: kotlinx.serialization.json.JsonObject(emptyMap())
             val checkArgs = kotlinx.serialization.json.JsonObject(args + (dev.fluwy.app.browser.HostVerificationGate.CHECK_ARG to kotlinx.serialization.json.JsonPrimitive("true")))
             // Mesma aba física e mesma API (inclusive o rascunho "teste" do webapi_test, que não está no hub).
-            val onTab = p.tab.takeIf { it.isNotBlank() }?.let { dev.fluwy.app.browser.WebApiRunner.blockedApiOn(it) }
-            if (onTab != null) dev.fluwy.app.browser.WebApiRunner.run(ctx, onTab, checkArgs, workspace = workspace(p.sessionId), forceKey = p.tab)
+            val onTab = p.tab.takeIf { tabAlive }?.let { dev.fluwy.app.browser.WebApiRunner.blockedApiOn(it) }
+            if (onTab != null) dev.fluwy.app.browser.WebApiHub.execute(ctx, onTab, args, workspace(p.sessionId), forceKey = p.tab)
             else {
                 val api = dev.fluwy.app.browser.WebApiHub.find(ctx, p.slug) ?: return@runCatching "{\"ok\":false,\"needs_human\":true}"
                 // Conferência do usuário: no máximo uma por site a cada 10 s (toques repetidos não martelam o site).
@@ -53,6 +61,8 @@ fun AgentRunner.completeHumanVerification(id: String) {
             }
         }.getOrElse { dev.fluwy.app.diag.ErrorLog.log("webapi", it, "retomar após verificação", p.sessionId); "{\"needs_human\":true}" }
         if (HumanVerifications.finishCheck(id, out)) {
+            dev.fluwy.app.browser.HostVerificationGate.release(p.url)
+            dev.fluwy.app.browser.WebApiRunner.blockedApiOn(p.tab)?.let { dev.fluwy.app.browser.HostVerificationGate.release(it.urlTemplate) }
             if (p.tab.isNotBlank()) runCatching { dev.fluwy.app.browser.WebApiRunner.unpinTab(p.tab) }
             store.addItem(p.sessionId, ChatItem.Step(tool = "login_done", title = "Verificação de ${p.domain} concluída", args = p.domain, result = "o agente continua", status = StepStatus.OK))
             send(p.sessionId, "<webapi_result>" + SecretVault.redact(p.sessionId, out).take(6000) + "</webapi_result>", showUserMessage = false)

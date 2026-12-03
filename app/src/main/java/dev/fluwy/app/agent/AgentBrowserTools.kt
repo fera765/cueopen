@@ -109,6 +109,7 @@ internal suspend fun AgentRunner.browserTools(inv: ToolInvocation): String? = wi
     } else sessionId
     when (call.name) {
         "browser_sessions" -> BrowserSessionPicker.list(openBrowserEntries(), sessionId)
+        "browser_download" -> browserDownloadTool(sessionId, s("url"), b("from_page"))
         "browser_navigate" -> {
             // Caminhos do sandbox (/root, /public, /home ou file:///root/…) viram o arquivo real do aparelho:
             // o WebView não enxerga o filesystem do proot (era a causa de net::ERR_FILE_NOT_FOUND).

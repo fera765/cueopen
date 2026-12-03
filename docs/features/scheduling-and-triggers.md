@@ -60,6 +60,10 @@ flowchart TD
 - **Resultados**: cada execução guarda `ScheduledRun.summary` (resposta final sem partes internas, `ScheduleFeed`) e envia notificação "⏰ título" com o resultado (sem novidades = silenciosa; falha = alta). A lista mostra a próxima execução e o último resultado; o editor mostra o feed "Resultados e histórico".
 - Testes: `NaturalScheduleTest`.
 
+## Disparos perdidos de fluxos (WfSchedulePlan)
+- `workflow/WfSchedulePlan.kt` decide o próximo horário ao reagendar (abrir app, boot, reinício, edição): horário pendente no futuro com a mesma config é mantido; horário que passou sem disparar (processo morto/aparelho desligado) dispara **uma vez** já (até 12 h de atraso), em vez de sumir até o dia seguinte. Alarme + reserva do WorkManager continuam deduplicados por `WfLogic.shouldFire`.
+- Auditoria com relógio simulado: `TriggerTimelineTest` (alarme+reserva, reinício, boot após perda, intervalo ancorado, tarefa agendada RUN_ONCE/SKIP, webhooks com reinício: sem duplicar, sem perder, dead-letter).
+
 ## Gatilhos (TriggerEngine)
 
 ```mermaid

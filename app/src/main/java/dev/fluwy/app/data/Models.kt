@@ -742,6 +742,14 @@ data class WebApi(
     val outputSchema: Map<String, String> = emptyMap(),
     /** Cache curto (s) de respostas idênticas (mesmos args) para leituras; 0 = sem cache. Reduz requisições ao site. */
     val cacheTtlS: Int = 30,
+    /** Ciclo de vida (WebApiLifecycle): draft/tested/active/broken; vazio = API antiga (ativa). */
+    val state: String = "",
+    /** Versão da definição (sobe quando template/código/http/params mudam). */
+    val version: Int = 1,
+    /** Falhas seguidas que contam como quebra (zera no sucesso). */
+    val failStreak: Int = 0,
+    /** Teste de contrato (args de exemplo + asserts) rodado antes de salvar/promover. */
+    val contract: dev.fluwy.app.browser.WebApiContract? = null,
     val enabled: Boolean = true,
     val builtin: Boolean = false,
     val source: String = "manual",

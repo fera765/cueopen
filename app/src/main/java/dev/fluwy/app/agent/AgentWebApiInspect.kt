@@ -48,6 +48,8 @@ internal suspend fun AgentRunner.webApiExtraTool(sessionId: String, name: String
                 args, workspace(sessionId), secrets = secrets)
             val v = WebApiPromotion.compare(browserOut, httpOut)
             if (!v.ok) return ToolResult(Prompts.render("webapi.promote_kept", mapOf("reason" to v.reason)))
+            // Contrato da API (args de exemplo + asserts) também precisa passar na versão http antes de promover.
+            dev.fluwy.app.browser.WebApiLifecycle.gate(api.contract, httpOut)?.let { return ToolResult(Prompts.render("webapi.promote_kept", mapOf("reason" to "contrato: $it"))) }
             val base = store.state.value.webApis.firstOrNull { it.slug == api.slug } ?: api
             store.upsertWebApi(base.copy(builtin = false, code = api.code, urlTemplate = spec.url, params = api.params, description = api.description, mode = "http", http = spec, source = "ia"))
             ToolResult(Prompts.render("webapi.promote_ok", mapOf("slug" to api.slug, "reason" to v.reason)))

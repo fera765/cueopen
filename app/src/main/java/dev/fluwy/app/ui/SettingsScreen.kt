@@ -79,6 +79,7 @@ fun SettingsScreen(nav: NavController) {
             WorkerLimitsSettings(s)
             SettingsLink(Icons.Rounded.SmartToy, "Agente", "Nome, instruções, modelo, permissões, carteira, autonomia e confirmações") { nav.navigate("settings/agent") }
             SettingsLink(Icons.Rounded.School, "Aprendizado do agente", "Lições aprendidas e taxa de sucesso por ferramenta e skill") { nav.navigate("settings/learning") }
+            SettingsLink(Icons.Rounded.School, "Autoevolução", "Propor melhorias no código do Fluwy por Pull Request (desligado por padrão)") { nav.navigate("settings/self_improve") }
             SettingsLink(Icons.Rounded.Psychology, "Memória de longo prazo", "${settingsSnapshot.second} itens") { nav.navigate("memory") }
             SettingsLink(Icons.Rounded.EditNote, "Prompts", "Ver e editar os textos enviados aos modelos") { nav.navigate("prompts") }
             SectionLabel("Carteira")
@@ -109,6 +110,7 @@ fun SettingsScreen(nav: NavController) {
             ToggleRow("Avisar ao concluir tarefas agendadas", "", s.notifyOnDone) { v -> app.store.updateSettings { it.copy(notifyOnDone = v) } }
             SectionLabel("Rede")
             SettingsLink(Icons.Rounded.SettingsEthernet, "Proxy", "Perfis e seleções independentes para Browser, Terminal e Agent/API") { nav.navigate("proxy") }
+            dev.fluwy.app.ui.settings.BrowserDownloadSettings()
             SectionLabel("Computador")
             SettingsLink(Icons.Rounded.Computer, "Sandbox Linux", "Instalar, pacotes, reinstalar") { nav.navigate("sandbox") }
             SettingsLink(Icons.Rounded.Terminal, "Abrir terminal", "Shell interativo no Alpine") { nav.navigate("terminal") }

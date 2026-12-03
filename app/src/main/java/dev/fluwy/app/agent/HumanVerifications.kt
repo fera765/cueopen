@@ -70,8 +70,23 @@ object HumanVerifications {
         ok
     }
 
-    /** Para onde o Resolver/Concluir vão: a aba do pool quando conhecida; senão o browser de login (mesmo perfil). */
-    fun screenKey(p: Pending, loginKey: String): String = p.tab.ifBlank { loginKey }
+    /**
+     * Concluir conferiu a aba e o desafio ainda está lá: volta a PENDING sem refazer a chamada (nenhuma requisição ao site).
+     */
+    fun stillBlocked(id: String, reason: String): Boolean = synchronized(this) {
+        val p = _all.value[id] ?: return false
+        put(p.copy(status = Status.PENDING, note = "A verificação ainda aparece na página ($reason). Resolva-a e toque em Concluir de novo."))
+        true
+    }
+
+    /**
+     * Para onde o Resolver/Concluir vão: a aba travada do pool quando ela ainda existe ([tabAlive]); senão o Browser
+     * do app (mesmo perfil/cookie store) abrindo a mesma URL.
+     */
+    fun screenKey(p: Pending, loginKey: String, tabAlive: Boolean = true): String = p.tab.takeIf { it.isNotBlank() && tabAlive } ?: loginKey
+
+    /** Resolver vai mostrar o Browser do app (fallback) em vez da aba do pool? */
+    fun usesFallback(p: Pending, tabAlive: Boolean): Boolean = p.tab.isBlank() || !tabAlive
 
     fun resetForTests() = synchronized(this) { _all.value = emptyMap() }
 }

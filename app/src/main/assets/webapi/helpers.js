@@ -31,11 +31,14 @@ api.rss = async (u) => {
 api.blocked = () => {
   const u = location.href, t = (document.title + ' ' + (document.body ? document.body.innerText.slice(0, 3000) : '')).toLowerCase();
   if (/google\.[a-z.]+\/sorry\//.test(u) || /tráfego incomum|unusual traffic/.test(t)) return 'google: verificação anti-robô';
-  if (document.querySelector('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], .g-recaptcha, .h-captcha, #captcha-form')) return 'captcha na página';
-  if (/cf-chl|challenge-platform/.test(document.documentElement.innerHTML.slice(0, 20000)) || /just a moment|verificando se você é humano|verify you are human/.test(t)) return 'cloudflare: verificação';
+  // Só widget de desafio VISÍVEL e interativo conta (reCAPTCHA invisível/v3, elementos ocultos e textos em scripts não).
+  const vis = (e) => { if (!e) return false; const r = e.getBoundingClientRect(), cs = getComputedStyle(e); return r.width > 30 && r.height > 30 && cs.visibility !== 'hidden' && cs.display !== 'none' && +cs.opacity !== 0 && !/size=invisible/.test(e.src || '') && e.getAttribute('data-size') !== 'invisible'; };
+  if (Array.from(document.querySelectorAll('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="challenges.cloudflare.com"], .g-recaptcha, .h-captcha, .cf-turnstile, #captcha-form')).some(vis)) return 'captcha na página';
+  if (/just a moment|verificando se você é humano|verify you are human/.test(t)) return 'cloudflare: verificação';
   if (/amazon\./.test(u) && (/validatecaptcha|errors\/validatecaptcha/.test(u) || /digite os caracteres|type the characters|robot check/.test(t))) return 'amazon: captcha';
   if (/if this persists, please email us|blocked by network security|you've been blocked|acesso negado|access denied|request blocked/.test(t)) return 'site bloqueou o acesso automático';
   if (/amazon\./.test(u) && /algo deu errado|something went wrong/.test(t) && !document.querySelector("[data-component-type='s-search-result']")) return 'amazon: bloqueio temporário';
+  if (/(mercadolivre|mercadolibre)\.[a-z.]+\/.*(captcha|\/wall\b)/.test(u)) return 'mercado livre: captcha/wall';
   if (/mercadolivre\.com\.br\/gz\/account-verification|mercadolibre\.com.*account-verification/.test(u)) return 'mercado livre: pede login/verificação da conta';
   if (/are you a robot|você é um robô|confirme que você é humano|account-verification|security check/.test(t)) return 'verificação anti-robô';
   return '';

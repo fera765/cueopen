@@ -66,16 +66,27 @@ internal fun HumanVerifyCard(s: ChatItem.Step, nav: NavController?) {
     }
 }
 
-/** Página bloqueada em tela cheia: a própria aba do pool de Web API (ao sair, a view volta ao palco offscreen do pool). */
+/**
+ * Página bloqueada em tela cheia: a PRÓPRIA aba travada do pool de Web API (mesma instância e URL, sem recarregar),
+ * reanexada à tela com foco, toque e teclado. Aba reciclada/sem chave → fallback: Browser do app (mesmo cookie store)
+ * abrindo a mesma URL. Concluir confere nesta aba; resolvida → fecha sozinha; ainda com desafio → fica com o aviso.
+ */
 @Composable
 fun HumanVerifyScreen(nav: NavController, id: String) {
     val c = Fluwy.c
     val app = FluwyApp.instance
-    val p = HumanVerifications.get(id)
-    // Mesma WebView física da Web API (aba do pool, já no desafio): reanexada à tela SEM recarregar. Sem aba conhecida
-    // (versão antiga), cai no browser de login — mesmo perfil/cookie store — e abre a URL.
-    val key = p?.let { HumanVerifications.screenKey(it, BrowserFeatures.LOGIN_BROWSER_KEY) } ?: BrowserFeatures.LOGIN_BROWSER_KEY
-    LaunchedEffect(id) { p?.takeIf { it.tab.isBlank() }?.let { runCatching { app.browserFor(BrowserFeatures.LOGIN_BROWSER_KEY).navigate(it.url) } } }
+    val all by HumanVerifications.all.collectAsStateWithLifecycle()
+    val p = all[id]
+    val tabAlive = androidx.compose.runtime.remember(id) { p?.let { dev.fluwy.app.browser.HumanVerifyTab.alive(it.tab) } ?: false }
+    val key = p?.let { HumanVerifications.screenKey(it, BrowserFeatures.LOGIN_BROWSER_KEY, tabAlive) } ?: BrowserFeatures.LOGIN_BROWSER_KEY
+    val fallback = p?.let { HumanVerifications.usesFallback(it, tabAlive) } ?: true
+    LaunchedEffect(id) {
+        val pp = p ?: return@LaunchedEffect
+        runCatching { if (fallback) app.browserFor(key).navigate(pp.url) else dev.fluwy.app.browser.HumanVerifyTab.prepare(key, pp.url) }
+            .onFailure { dev.fluwy.app.diag.ErrorLog.log("webapi", it, "abrir verificação humana") }
+    }
+    // Resolvida: a tela fecha sozinha (o card mostra "Verificação concluída").
+    LaunchedEffect(p?.status) { if (p == null || p.status == Status.RESOLVED) nav.popBackStack() }
     // Ao fechar: a view sai da tela e volta ao palco offscreen do pool (a aba continua viva, travada até Concluir).
     androidx.compose.runtime.DisposableEffect(key) {
         onDispose {
@@ -86,15 +97,28 @@ fun HumanVerifyScreen(nav: NavController, id: String) {
     }
     Scaffold(containerColor = c.bg, topBar = {
         FluwyTopBar(p?.let { "Verificação — ${it.domain}" } ?: "Verificação", { nav.popBackStack() }) {
-            TextButton({ p?.let { app.agent.completeHumanVerification(it.id) }; nav.popBackStack() }) {
-                Text("Concluir", color = c.accent, fontWeight = FontWeight.SemiBold)
+            TextButton({ p?.let { app.agent.completeHumanVerification(it.id) } }, enabled = p?.status == Status.PENDING) {
+                Text(if (p?.status == Status.CHECKING) "Conferindo…" else "Concluir", color = c.accent, fontWeight = FontWeight.SemiBold)
             }
         }
     }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
-            Text("Resolva a verificação na página (só você faz isso) e toque em Concluir.", fontSize = 12.sp, color = c.ink2,
+            Text(HumanVerifyText.screenHint(p, fallback), fontSize = 12.sp, color = if (p?.note.isNullOrBlank()) c.ink2 else c.err,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
-            Box(Modifier.weight(1f)) { BrowserPane(key) }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                androidx.compose.ui.viewinterop.AndroidView(factory = { ctx2 -> attachForHuman(app.browserFor(key).view(ctx2)) }, modifier = Modifier.fillMaxSize())
+            }
         }
     }
+}
+
+/** Anexa a WebView à tela: tira de qualquer pai anterior, ocupa tudo e recebe foco/toque/teclado. */
+private fun attachForHuman(v: android.webkit.WebView): android.webkit.WebView {
+    (v.parent as? android.view.ViewGroup)?.removeView(v)
+    v.layoutParams = android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
+    v.visibility = android.view.View.VISIBLE
+    v.alpha = 1f
+    v.isFocusable = true; v.isFocusableInTouchMode = true; v.isClickable = true
+    v.post { v.requestFocus(android.view.View.FOCUS_DOWN) }
+    return v
 }

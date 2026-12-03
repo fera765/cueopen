@@ -31,8 +31,14 @@ object WebApiHub {
         val mine = FluwyApp.instance.store.state.value.webApis
         val bySlug = mine.associateBy { it.slug }
         // Cópia salva de uma nativa guarda só ligado/estatísticas; o código vem sempre da versão do app. Versão editada (builtin=false) vale inteira.
-        return builtins(ctx).map { b -> bySlug[b.slug]?.let { m -> if (m.builtin) b.copy(enabled = m.enabled, runs = m.runs, errors = m.errors, lastError = m.lastError, lastRunAt = m.lastRunAt) else m } ?: b } + mine.filter { m -> builtins(ctx).none { it.slug == m.slug } }
+        return builtins(ctx).map { b -> bySlug[b.slug]?.let { m -> if (m.builtin || supersedes(b, m)) b.copy(enabled = m.enabled, runs = m.runs, errors = m.errors, lastError = m.lastError, lastRunAt = m.lastRunAt, state = m.state, failStreak = m.failStreak) else m } ?: b } + mine.filter { m -> builtins(ctx).none { it.slug == m.slug } }
     }
+    /**
+     * Builtin mais nova substitui a cópia instalada pelo usuário (ex.: mercadolivre_busca enviada como pacote e depois
+     * incorporada ao app): mantém ligado/estatísticas. Cópia editada depois (versão ≥ a do app) continua valendo.
+     */
+    fun supersedes(b: WebApi, m: WebApi): Boolean = b.builtin && !m.builtin && b.version > m.version && m.source in setOf("upload", "manual", "ia")
+
     fun enabled(ctx: Context) = all(ctx).filter { it.enabled }
     fun find(ctx: Context, slug: String) = all(ctx).firstOrNull { it.slug == slug.trim() }
 
@@ -44,7 +50,7 @@ object WebApiHub {
     }.ifBlank { "(nenhuma API ativa no hub)" }
 
     /** Documentação de uma API para o modelo: o que faz, quando é ação externa e cada argumento com tipo e descrição. */
-    fun doc(a: WebApi): String = "- ${a.slug}${if (a.sensitive) " [AÇÃO EXTERNA: só com pedido explícito do usuário, confirmed=true]" else ""}: ${a.description}\n" +
+    fun doc(a: WebApi): String = "- ${a.slug}${if (WebApiLifecycle.state(a) == WebApiLifecycle.BROKEN) " [quebrada: falhou ${a.failStreak}x seguidas]" else ""}${if (a.sensitive) " [AÇÃO EXTERNA: só com pedido explícito do usuário, confirmed=true]" else ""}: ${a.description}\n" +
         a.params.filter { it.name != "confirmed" }.joinToString("\n") { p -> "    · " + p.name + " (" + p.type + (if (p.required) ", obrigatório" else "") + (if (p.default.isNotBlank()) ", padrão " + p.default else "") + "): " + p.description } +
         (if (a.params.any { it.name != "confirmed" }) "\n    · args " + dev.fluwy.app.agent.ToolSchemaDoc.compact(WebApiSchema.schema(a)) else "")
 
@@ -75,51 +81,46 @@ object WebApiHub {
         })))
     }.toString()
 
-    /**
-     * Roda no modo certo: "http" (requisição direta, sem WebView) ou "browser" (WebView + code).
-     * [secrets] resolve `{{secret:x}}` da sessão que chamou (sem sessão, a chamada http com segredo é recusada).
-     */
-    suspend fun execute(ctx: Context, a: WebApi, args: JsonObject, workspace: java.io.File? = null, onChunk: ((String) -> Unit)? = null,
-                        secrets: (String) -> String = { it }, dryRun: Boolean = false): String =
-        if (WebApiModeAdvisor.effectiveMode(a) == "http") WebApiHttpRunner.run(a, args, secrets,
+    /** Motores reais do [WebApiExecutor]: OkHttp (modo http) e WebView do pool (modo browser). */
+    private class AppEngine(private val ctx: Context) : WebApiExecutor.Engine {
+        override suspend fun http(a: WebApi, args: JsonObject, secrets: (String) -> String, dryRun: Boolean) = WebApiHttpRunner.run(a, args, secrets,
             cookies = { u -> runCatching { BrowserFeatures.sharedCookies().getCookie(u) }.getOrNull() },
             client = { FluwyApp.instance.proxyHttpClient(dev.fluwy.app.proxy.ProxyScope.BROWSER, it) }, dryRun = dryRun)
-            .let { out ->
-                // http primeiro; browser só quando o http falhou por motivo estrutural e a API tem code de browser.
-                if (dryRun || !WebApiHttpFallback.structural(out) || a.code.isBlank()) out
-                else WebApiRunner.run(ctx, a.copy(mode = "browser"), args, workspace = workspace, onChunk = onChunk)
-                    .also { dev.fluwy.app.diag.ActivityLog.write("webapi", "${a.slug}: http falhou (${WebApiHttpFallback.reason(out)}); usado o browser") }
-            }
-        else WebApiRunner.run(ctx, a, args, workspace = workspace, onChunk = onChunk)
+        override suspend fun browser(a: WebApi, args: JsonObject, workspace: java.io.File?, onChunk: ((String) -> Unit)?, forceKey: String?) =
+            WebApiRunner.run(ctx, a, args, workspace = workspace, onChunk = onChunk, forceKey = forceKey)
+        override fun fellBack(a: WebApi, reason: String) = dev.fluwy.app.diag.ActivityLog.write("webapi", "${a.slug}: http falhou ($reason); usado o browser")
+    }
 
-    /** Executa e registra estatísticas. */
-    suspend fun call(ctx: Context, a: WebApi, args0: JsonObject, workspace: java.io.File? = null, secrets: (String) -> String = { it }, onChunk: ((String) -> Unit)? = null): String {
-        val missing = a.params.filter { it.required && (args0[it.name] as? JsonPrimitive)?.content.isNullOrBlank() }.map { it.name }
-        if (missing.isNotEmpty()) return """{"api":"${a.slug}","ok":false,"error":"faltam argumentos: ${missing.joinToString()}"}"""
+    /** Executa pelo núcleo único e registra a telemetria por etapa no diagnóstico. */
+    suspend fun run(ctx: Context, a: WebApi, args: JsonObject, opts: WebApiExecutor.Opts): String {
+        val r = WebApiExecutor.run(a, args, opts.copy(emptyHint = opts.emptyHint.ifBlank { runCatching { dev.fluwy.app.prompts.Prompts.render("webapi.empty_hint") }.getOrDefault("") }), AppEngine(ctx))
+        if (!r.trace.ok) runCatching { dev.fluwy.app.diag.ActivityLog.write("webapi", "etapas: " + r.trace.line()) }
+        return r.out
+    }
+
+    /** Execução crua (rascunhos, comparação, criação guiada): sem trava de site, cache nem estatísticas. */
+    suspend fun execute(ctx: Context, a: WebApi, args: JsonObject, workspace: java.io.File? = null, onChunk: ((String) -> Unit)? = null,
+                        secrets: (String) -> String = { it }, dryRun: Boolean = false, forceKey: String? = null): String =
+        run(ctx, a, if (dryRun) JsonObject(args + ("__dry_run" to JsonPrimitive("true"))) else args,
+            WebApiExecutor.Opts(workspace = workspace, onChunk = onChunk, secrets = secrets, draft = true, forceKey = forceKey))
+
+    /** Chamada real (agente, fluxos, gatilhos, servidor local): núcleo único + estatísticas e estado da API. */
+    suspend fun call(ctx: Context, a: WebApi, args0: JsonObject, workspace: java.io.File? = null, secrets: (String) -> String = { it },
+                     forceKey: String? = null, strict: Boolean = false, onChunk: ((String) -> Unit)? = null): String {
         // Regras do usuário para o WhatsApp (bloqueados / só permitidos / sem grupos): sempre do app, nunca do modelo.
         val userCheck = (args0[HostVerificationGate.CHECK_ARG] as? JsonPrimitive)?.content == "true"
         val args = (if (a.slug.startsWith("whatsapp_")) JsonObject(args0 - "__wa_policy" + ("__wa_policy" to WhatsAppHub.policyJson(ctx))) else args0)
             .let { if (userCheck) JsonObject(it - HostVerificationGate.CHECK_ARG) else it }
-        // Verificação humana pendente neste site: nenhum caminho (agente, worker, fluxo, gatilho, retry) bate de novo nele.
-        if (!HostVerificationGate.allow(a.urlTemplate, userCheck)) return HostVerificationGate.blockedJson(a.slug, a.urlTemplate)
-        val dry = args["__dry_run"]?.let { (it as? JsonPrimitive)?.content == "true" } == true
-        // Leitura repetida com os mesmos args dentro do TTL: devolve do cache (menos requisições → menos bloqueios).
-        val cacheable = !dry && onChunk == null && WebApiRetryPolicy.idempotent(a.slug, a.sensitive) && !a.slug.startsWith("whatsapp_")
-        val ck = WebApiResponseCache.key(a.slug, args)
-        if (cacheable) WebApiResponseCache.get(ck)?.let { return WebApiResponseCache.markCached(it) }
-        val out = dryOk(a.slug, execute(ctx, a, args, workspace, onChunk, secrets, dryRun = dry))
-            // ok:true sem dado = resultado vazio EXPLÍCITO (empty:true + dica), não sucesso silencioso.
-            .let { WebApiEmptyResult.mark(it, dev.fluwy.app.prompts.Prompts.render("webapi.empty_hint")) }
+        val dry = (args["__dry_run"] as? JsonPrimitive)?.content == "true"
+        val out = run(ctx, a, args, WebApiExecutor.Opts(workspace = workspace, onChunk = onChunk, secrets = secrets, forceKey = forceKey, strict = strict, userCheck = userCheck))
             .also { if (a.slug.startsWith("whatsapp_send")) WaSelfChat.rememberFromResult(it) }
+        if (out.contains("\"pending_verification\"") || out.contains("faltam argumentos")) return out
         val ok = out.contains("\"ok\":true")
-        if (dev.fluwy.app.agent.HumanVerifications.needsHuman(out)) HostVerificationGate.hold(a.urlTemplate)
-        else if (ok) HostVerificationGate.release(a.urlTemplate)
-        if (!dry) runCatching { WebApiAutoHttp.maybeMigrate(ctx, a, args, out) }
-        if (cacheable && !out.contains("\"empty\":true")) WebApiResponseCache.put(ck, out, a.cacheTtlS)
+        if (!dry && !out.contains("\"cached\":true")) runCatching { WebApiAutoHttp.maybeMigrate(ctx, a, args, out) }
         val store = FluwyApp.instance.store
         val err = if (ok) "" else Regex("\"error\":\"([^\"]*)").find(out)?.groupValues?.get(1).orEmpty()
         val base = store.state.value.webApis.firstOrNull { it.slug == a.slug } ?: a
-        store.upsertWebApi(base.copy(runs = base.runs + 1, errors = base.errors + if (ok) 0 else 1, lastError = err, lastRunAt = System.currentTimeMillis()))
+        store.upsertWebApi(WebApiLifecycle.afterCall(base, out).copy(runs = base.runs + 1, errors = base.errors + if (ok) 0 else 1, lastError = err, lastRunAt = System.currentTimeMillis()))
         return out
     }
 }

@@ -59,6 +59,7 @@ fun AgentLearningScreen(nav: NavController) {
                 Text("O agente reflete ao fim de cada tarefa e guarda lições curtas em /memories/lições. Até 3 lições parecidas entram no início de novas tarefas; 👍/👎 sobe ou derruba as lições usadas. Lições nunca relaxam confirmações, cofre ou ações externas.",
                     fontSize = 12.sp, color = c.ink2, modifier = Modifier.padding(top = 8.dp))
             }
+            selfImproveItems(this) { nav.navigate("settings/self_improve") }
             item { SectionLabel("Ajustes automáticos (${tunes.size})") }
             item { Text("Parâmetros (ordem de ferramentas, ranking de skills, tempo e tentativas de Web APIs de leitura, modelo por tipo de tarefa entre os seus, intervalo de webhooks). Cada ajuste é avaliado: se a taxa de sucesso piorar, desliga sozinho. Nunca muda confirmações, cofre, envios ou limites anti-spam.", fontSize = 12.sp, color = c.ink2) }
             items(tunes, key = { "a" + it.id }) { a ->

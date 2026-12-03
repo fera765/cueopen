@@ -101,3 +101,7 @@ Resultados: passo de UI (até 4000 chars), `ToolExecutionManager` (12 000 chars)
 
 ## Ordem de fontes na lista de ferramentas
 `SourceOrder.sortTools` ordena as ferramentas expostas por camada: API Hub (`webapi_*`) → conectores (`conector_*`, `uic_*`, MCP) → demais → web/browser (ordem estável). O assistente guiado lista as origens Web API → WhatsApp → Webhook → Conector → Gmail e o catálogo de nós do fluxo mostra "Web API do hub" antes de "Conector" e "HTTP".
+
+## Autoevolução (`self_improve`)
+
+`agent/selfimprove/`: só para o agente geral, desligada por padrão (Configurações > Autoevolução: owner/repo + token GitHub cifrado no `CredentialVault`). 1ª chamada clona/atualiza o repo em `/root/workspace/fluwy-self` e cria `fluwy-self/<data>-<slug>`; o agente edita; 2ª chamada confere `git diff --name-status` com `SelfImprovePolicy` (allowlist: `agent/**`, testes de `agent/`, `ui/Chat*|Agent*`, `docs/features/`; denylist vence: prompts, schemas, cofre, confirmações/aprovações, guards, `selfimprove/`, manifesto, gradle, CI, assets), faz commit e mostra o cartão "Proposta de melhoria" (diff) + `Approval`. Só depois da aprovação: testes JVM locais se houver JDK+SDK, push da branch (nunca main) e PR via API. Máx. 1 PR aberto; histórico no painel Aprendizado. Um APK não se reescreve: o código novo só chega pelo CI após o merge feito pelo usuário.

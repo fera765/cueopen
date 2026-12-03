@@ -44,7 +44,7 @@ class ContextManager(private val store: Store, private val sandbox: Sandbox, pri
     private val browserSnapshots = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     /** Ferramentas cujo resultado é um retrato da página naquele instante. */
-    fun isBrowserSnapshotTool(name: String?): Boolean = name != null && name.startsWith("browser_") && name != "browser_network" && name != "browser_console"
+    fun isBrowserSnapshotTool(name: String?): Boolean = name != null && name.startsWith("browser_") && name != "browser_network" && name != "browser_console" && name != "browser_download"
 
     private fun markBrowserSnapshot(path: String) {
         browserSnapshots.putIfAbsent(path.substringAfterLast('/'), System.currentTimeMillis())

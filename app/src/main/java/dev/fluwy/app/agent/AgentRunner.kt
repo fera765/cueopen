@@ -1003,6 +1003,8 @@ class AgentRunner(
     internal val repeatLastOutput = java.util.concurrent.ConcurrentHashMap<String, String>()
     /** Última versão de Web API que passou no teste, por sessão (salvar exige teste aprovado do mesmo código). */
     internal val webApiPassed = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    /** Args e saída do último webapi_test que passou (base do teste de contrato no save). */
+    internal val webApiPassedOut = java.util.concurrent.ConcurrentHashMap<String, Pair<kotlinx.serialization.json.JsonObject, String>>()
     internal val webApiTests = java.util.concurrent.ConcurrentHashMap<String, Int>()
     /** url_template do último webapi_test que PASSOU e do último usado, por sessão (herança e mensagens de erro). */
     internal val webApiPassedTemplate = java.util.concurrent.ConcurrentHashMap<String, String>()
