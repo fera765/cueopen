@@ -31,8 +31,14 @@ object WebApiHub {
         val mine = FluwyApp.instance.store.state.value.webApis
         val bySlug = mine.associateBy { it.slug }
         // Cópia salva de uma nativa guarda só ligado/estatísticas; o código vem sempre da versão do app. Versão editada (builtin=false) vale inteira.
-        return builtins(ctx).map { b -> bySlug[b.slug]?.let { m -> if (m.builtin) b.copy(enabled = m.enabled, runs = m.runs, errors = m.errors, lastError = m.lastError, lastRunAt = m.lastRunAt, state = m.state, failStreak = m.failStreak) else m } ?: b } + mine.filter { m -> builtins(ctx).none { it.slug == m.slug } }
+        return builtins(ctx).map { b -> bySlug[b.slug]?.let { m -> if (m.builtin || supersedes(b, m)) b.copy(enabled = m.enabled, runs = m.runs, errors = m.errors, lastError = m.lastError, lastRunAt = m.lastRunAt, state = m.state, failStreak = m.failStreak) else m } ?: b } + mine.filter { m -> builtins(ctx).none { it.slug == m.slug } }
     }
+    /**
+     * Builtin mais nova substitui a cópia instalada pelo usuário (ex.: mercadolivre_busca enviada como pacote e depois
+     * incorporada ao app): mantém ligado/estatísticas. Cópia editada depois (versão ≥ a do app) continua valendo.
+     */
+    fun supersedes(b: WebApi, m: WebApi): Boolean = b.builtin && !m.builtin && b.version > m.version && m.source in setOf("upload", "manual", "ia")
+
     fun enabled(ctx: Context) = all(ctx).filter { it.enabled }
     fun find(ctx: Context, slug: String) = all(ctx).firstOrNull { it.slug == slug.trim() }
 

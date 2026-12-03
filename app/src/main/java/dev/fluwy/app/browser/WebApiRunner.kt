@@ -209,11 +209,14 @@ object WebApiRunner {
             var blocked = blockedNow()
             // Página reaproveitada ainda mostra o desafio antigo (ex.: resolvido no Browser, mesmo cookie store): recarrega 1× e confere.
             if (reused && blocked.isNotBlank() && !blocked.startsWith("ERROR")) { h.navigate(url); blocked = blockedNow() }
-            if (blocked.isNotBlank() && !blocked.startsWith("ERROR")) return@withTimeoutOrNull buildJsonObject {
+            if (blocked.startsWith("ERROR")) blocked = ""
+            fun blockedJson() = buildJsonObject {
                 runCatching { java.net.URI(url).host?.let { HostPacing.strike(it.removePrefix("www.")) } }
                 put("api", a.slug); put("ok", false); put("blocked", true); put("needs_human", true); put("args", full); put("url", url); put("error", blocked)
                 put("hint", "O site pediu verificação humana. O usuário pode resolvê-la uma vez no Browser (mesma sessão); depois a API volta a funcionar.")
             }.toString()
+            // URL de desafio = bloqueio já; outros sinais só depois da extração (dados reais na página = não é bloqueio).
+            if (blocked.isNotBlank() && CaptchaDetect.challengeUrl(h.currentUrl().ifBlank { url })) return@withTimeoutOrNull blockedJson()
             // 3) wait_for
             if (a.waitFor.isNotBlank()) {
                 stage = "esperar o seletor wait_for (${a.waitFor})"
@@ -227,7 +230,14 @@ object WebApiRunner {
                 "return JSON.stringify({ok:true,url:location.href,data:r===undefined?null:r})}catch(e){return JSON.stringify({ok:false,url:location.href,error:String(e&&e.message||e)})}})()", promiseTimeoutMs = (timeoutMs - 10_000).coerceAtLeast(30_000))
             val o = runCatching { json.parseToJsonElement(r).jsonObject }.getOrNull()
                 ?: return@withTimeoutOrNull err(a, full, "o código não devolveu JSON: ${r.take(300)}", url)
-            if (o["ok"]?.jsonPrimitive?.contentOrNull != "true") return@withTimeoutOrNull err(a, full, o["error"]?.jsonPrimitive?.contentOrNull ?: "erro no código", o["url"]?.jsonPrimitive?.contentOrNull)
+            val codeOk = o["ok"]?.jsonPrimitive?.contentOrNull == "true"
+            val nRes = ((o["data"] as? JsonObject)?.get("results") as? kotlinx.serialization.json.JsonArray)?.size ?: 0
+            when (CaptchaDetect.decide(blocked, o["url"]?.jsonPrimitive?.contentOrNull ?: url, codeOk, nRes)) {
+                CaptchaDetect.Verdict.BLOCKED -> return@withTimeoutOrNull blockedJson()
+                CaptchaDetect.Verdict.WARN -> runCatching { dev.fluwy.app.diag.ActivityLog.write("webapi", "${a.slug}: sinal \"$blocked\" ignorado — a página trouxe $nRes resultado(s)") }
+                CaptchaDetect.Verdict.OK -> {}
+            }
+            if (!codeOk) return@withTimeoutOrNull err(a, full, o["error"]?.jsonPrimitive?.contentOrNull ?: "erro no código", o["url"]?.jsonPrimitive?.contentOrNull)
             envelope(a, full, o["url"]?.jsonPrimitive?.contentOrNull.orEmpty(), o["data"], System.currentTimeMillis() - started, dismissed)
         }
         val res = (out ?: err(a, full, "tempo esgotado (${timeoutMs / 1000}s) na etapa: " + WebApiRetryPolicy.stageLabel(stage, timedOut = true)))

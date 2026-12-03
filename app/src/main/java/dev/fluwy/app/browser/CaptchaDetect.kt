@@ -25,6 +25,22 @@ object CaptchaDetect {
         Regex("are you a robot|você é um robô|não sou um robô|i'm not a robot|robot check|digite os caracteres|type the characters") to "verificação anti-robô",
     )
 
+    /** URL de desafio (a página É a verificação), independente do conteúdo. */
+    fun challengeUrl(url: String): Boolean = url.lowercase().let { u -> URL_RULES.any { it.first.containsMatchIn(u) } || Regex("/captcha(/|\\?|$)|/challenge(/|\\?|$)").containsMatchIn(u) }
+
+    enum class Verdict { OK, WARN, BLOCKED }
+
+    /**
+     * Extração primeiro: sinal de bloqueio na página só vale se a URL for de desafio ou se a extração não trouxe
+     * resultados válidos. Com dados reais → no máximo aviso (falso positivo do Mercado Livre com "captcha" em scripts).
+     */
+    fun decide(blockReason: String, url: String, extractedOk: Boolean, results: Int): Verdict = when {
+        blockReason.isBlank() -> Verdict.OK
+        challengeUrl(url) -> Verdict.BLOCKED
+        extractedOk && results > 0 -> Verdict.WARN
+        else -> Verdict.BLOCKED
+    }
+
     /** Motivo do desafio ainda presente, ou null (página livre). */
     fun detect(s: Signals): String? {
         val u = s.url.lowercase()

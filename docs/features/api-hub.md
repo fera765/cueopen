@@ -32,6 +32,9 @@ Estado e versão (`WebApiLifecycle`): `state` draft/tested/active/broken (vazio 
 
 Teste de contrato (`WebApiContract`: args de exemplo + mínimo de resultados + campos preenchidos): derivado do `webapi_test` que passou e conferido no `webapi_save`; `webapi_promote` exige que a versão http também passe; vai no `.fluwyapi.json` (`contract`, `api_version`; ausentes em pacotes antigos). Testes: `WebApiExecutorTest`, `WebApiLifecycleTest`.
 
+## Nativa: mercadolivre_busca
+Pacote do usuário incorporado em `assets/webapi/builtins.json` (`version: 2`, `state: active`, contrato `{"query":"notebook"}` → ≥1 resultado com `title`/`url`, `outputSchema` title/price/url). Cópia instalada antes (upload/manual/ia com versão menor) é substituída pela nativa mantendo ligado/estatísticas (`WebApiHub.supersedes`); edição posterior do usuário continua valendo. Teste: `MercadoLivreBuiltinTest`.
+
 ## Modelo de dados
 
 - Slug válido: `^[a-z][a-z0-9_]{2,39}$`.
@@ -102,6 +105,7 @@ Fazemos (legítimo):
 - **Sessão do usuário**: `use_cookies` envia os cookies do Browser do app só para o domínio da própria URL (APIs de contas do próprio usuário).
 - **Detecção precoce**: página de captcha/Cloudflare/“tráfego incomum” (http: corpo/cabeçalhos; browser: `api.blocked()`) devolve `blocked:true, needs_human:true` com URL. No chat aparece o card “Verificação necessária — <site>” (`HUMAN_VERIFY_STEP`, estado em `agent/HumanVerifications`): **Resolver** abre a página exata em tela cheia (`humanverify/{id}`, browser do app com os mesmos cookies); **Concluir** fecha a tela, reexecuta UMA vez a chamada que falhou e, se o bloqueio saiu, retoma o agente com o resultado (senão o card volta a pendente com aviso). Enquanto pendente, o agente pausa (WAITING_USER) e novas `webapi_call` da conversa não executam. Notificação “Verificação necessária” abre o chat (NotificationRouter). O app nunca resolve captcha. Teste: `HumanVerificationsTest`.
   - **Resolver** (`ui/HumanVerifyUi.kt`): mostra a WebView travada do pool (mesma instância/URL), tirada de qualquer pai, em tela cheia, com foco/toque/teclado; antes `HumanVerifyTab.prepare` desliga o modo lite (imagens do desafio), dispara `resume` e, se o desafio carregou no lite, recarrega 1×. Aba reciclada → fallback: Browser do app (mesmo cookie store) na mesma URL, com aviso.
+  - **Falso positivo** (Mercado Livre com "captcha" em scripts/reCAPTCHA invisível): `api.blocked()` só conta widget de desafio visível (>30 px, não oculto, não `size=invisible`); o runner bloqueia já apenas em URL de desafio (`CaptchaDetect.challengeUrl`: `/captcha/`, `/captcha/wall`, `/challenge`, Google /sorry…); outros sinais só depois da extração (`CaptchaDetect.decide`: resultados válidos → aviso no ActivityLog, não bloqueio). Teste: `CaptchaFalsePositiveTest` (fixtures `test/resources/webapi/ml_*.html`).
   - **Concluir**: `CaptchaDetect` (reCAPTCHA, hCaptcha, Turnstile, Cloudflare, Google /sorry, Amazon, Mercado Livre captcha/wall; ignora reCAPTCHA invisível) confere a MESMA aba; desafio ainda visível → volta a pendente com o motivo, sem requisição; livre → refaz 1× na mesma aba (`forceKey`), libera o site no `HostVerificationGate` e destrava a aba. A tela fecha sozinha ao resolver. Teste: `HumanVerifyFlowTest`, `CaptchaDetectTest`.
 - **Sem padrões que irritam o site**: uma aba de API por vez (lock), recarga só quando a URL muda, repetição automática só em queda do renderer.
 
