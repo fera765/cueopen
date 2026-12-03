@@ -17,6 +17,8 @@ internal fun AgentRunner.requestHumanVerification(sessionId: String, output: Str
     val url = HumanVerifications.urlOf(output)
     val domain = dev.fluwy.app.browser.BrowserPolicies.hostOf(url).removePrefix("www.")
     if (domain.isBlank()) return false
+    // Um único card por site: outra conversa com pendência aberta para o mesmo site já tem o card.
+    HumanVerifications.activeForDomain(domain)?.takeIf { it.sessionId != sessionId }?.let { return true }
     val (p, fresh) = HumanVerifications.open(sessionId, slug, argsJson, url, domain)
     if (!fresh) return true
     store.addItem(sessionId, ChatItem.Step(tool = HUMAN_VERIFY_STEP, title = "Verificação necessária — $domain", args = p.id,
@@ -38,7 +40,8 @@ fun AgentRunner.completeHumanVerification(id: String) {
         val out = runCatching {
             val api = dev.fluwy.app.browser.WebApiHub.find(ctx, p.slug) ?: return@runCatching "{\"ok\":false}"
             val args = (kotlinx.serialization.json.Json.parseToJsonElement(p.argsJson) as? kotlinx.serialization.json.JsonObject) ?: kotlinx.serialization.json.JsonObject(emptyMap())
-            webApiCallWithFiles(p.sessionId, api, args)
+            // Conferência do usuário: no máximo uma por site a cada 10 s (toques repetidos não martelam o site).
+            webApiCallWithFiles(p.sessionId, api, kotlinx.serialization.json.JsonObject(args + (dev.fluwy.app.browser.HostVerificationGate.CHECK_ARG to kotlinx.serialization.json.JsonPrimitive("true"))))
         }.getOrElse { dev.fluwy.app.diag.ErrorLog.log("webapi", it, "retomar após verificação", p.sessionId); "{\"needs_human\":true}" }
         if (HumanVerifications.finishCheck(id, out)) {
             store.addItem(p.sessionId, ChatItem.Step(tool = "login_done", title = "Verificação de ${p.domain} concluída", args = p.domain, result = "o agente continua", status = StepStatus.OK))

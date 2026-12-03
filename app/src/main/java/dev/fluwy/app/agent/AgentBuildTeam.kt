@@ -270,6 +270,9 @@ internal suspend fun AgentRunner.runBuildTeam(sessionId: String, argsJson: Strin
                     // Só conta como cortado se a ÚLTIMA resposta é a de corte (uma rodada seguinte pode ter concluído).
                     val cut = (fin?.items?.lastOrNull { it is ChatItem.Assistant } as? ChatItem.Assistant)?.text?.startsWith("Progresso parcial preservado") == true
                     ok = (st == SessionStatus.DONE || st == SessionStatus.IDLE) && lastIsAnswer && !cut
+                    // Worker que não chamou o modelo (0 tokens) é FALHA, nunca concluído (diag10).
+                    if (ok && (fin?.llmCalls ?: 0) <= 0) { ok = false; store.addItemUnique(w.sessionId, ChatItem.Error(text = "Worker não executou: nenhuma chamada ao modelo."))
+                        BuildSquad.editWorker(squadId, n) { it.copy(doing = "parou antes de terminar (sem chamada ao modelo)") } }
                     // Componente da tarefa precisa continuar exportando default (o App importa assim).
                     val compBroken = componentFiles[t.id]?.first?.takeIf { Regex("""\.(jsx|tsx)$""").containsMatchIn(it) }?.let { g -> runCatching { sandbox.hostFile(g, sessionId).readText() }.getOrNull() }
                         ?.let { !Regex("""export\s+default\b""").containsMatchIn(it) } == true

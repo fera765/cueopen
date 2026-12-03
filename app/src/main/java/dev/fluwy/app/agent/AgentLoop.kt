@@ -97,7 +97,7 @@ import dev.fluwy.app.agent.AgentRunner.LoopGuards.memoizeConnectorBuilderCall
 import dev.fluwy.app.agent.AgentRunner.LoopGuards.repeatToolThreshold
 import dev.fluwy.app.agent.AgentRunner.LoopGuards.similar
 
-internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? = null, tokenBudgetOverride: Long? = null) {
+internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? = null, tokenBudgetOverride: Long? = null, budgetCountsOutputOnly: Boolean = false) {
     store.session(sessionId)?.let { existing ->
         if (AccessibilityToolHistory.sanitizePersistedSession(existing) != existing)
             store.editSession(sessionId) { AccessibilityToolHistory.sanitizePersistedSession(it) }
@@ -107,6 +107,15 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
     val maxSteps = if (sessionId in finalDelivery) maxSteps0.coerceAtMost(15) else maxSteps0
     val sectionMember = store.session(sessionId)?.let { s -> s.sectionId != null && store.section(s.sectionId)?.sessionId != sessionId } == true
     val startingTokens = store.session(sessionId)?.let { it.tokensIn + it.tokensOut } ?: 0L
+    val startingOut = store.session(sessionId)?.tokensOut ?: 0L
+    val startingCalls = store.session(sessionId)?.llmCalls ?: 0
+    // Orçamento esgotado sem NENHUMA chamada nesta execução: é falha visível, nunca DONE silencioso (diag10).
+    fun budgetFailNoCall(): Boolean {
+        if ((store.session(sessionId)?.llmCalls ?: 0) > startingCalls) return false
+        store.addItemUnique(sessionId, ChatItem.Error(text = "Orçamento de tokens insuficiente para a primeira chamada ao modelo; nada foi executado."))
+        store.editSession(sessionId) { it.copy(status = SessionStatus.ERROR) }
+        return true
+    }
     var steps = 0
     val itemsAtRunStart = store.session(sessionId)?.items?.size ?: 0
     var multiRequestChecked = false
@@ -143,9 +152,11 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
     val controlTools = setOf("tools_load", "sleep", "set_schedule", "ask_user", "ask_question", "ask_select", "ask_secure", "finish", "complete_step", "notes_write", "notes_read")
     while (scope.isActive) {
         val workerUsed = if (tokenBudgetOverride != null) {
-            ((store.session(sessionId)?.let { it.tokensIn + it.tokensOut } ?: startingTokens) - startingTokens).coerceAtLeast(0)
+            if (budgetCountsOutputOnly) ((store.session(sessionId)?.tokensOut ?: startingOut) - startingOut).coerceAtLeast(0)
+            else ((store.session(sessionId)?.let { it.tokensIn + it.tokensOut } ?: startingTokens) - startingTokens).coerceAtLeast(0)
         } else 0L
         if (tokenBudgetOverride != null && workerUsed >= tokenBudgetOverride - 128L) {
+            if (budgetFailNoCall()) return
             // Finalização segura: não faz outra chamada que possa ultrapassar o orçamento.
             val partial = store.session(sessionId)?.items?.lastOrNull { it is ChatItem.Assistant } as? ChatItem.Assistant
             if (partial == null || partial.text.isBlank()) store.addItem(sessionId, ChatItem.Assistant(
@@ -207,7 +218,10 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
         var history = ctxMgr.microCompact(activeHistory, sessionId)
         if (history.firstOrNull()?.role != "user") history = listOf(LlmMessage("user", dev.fluwy.app.prompts.Prompts.render("loop.18", mapOf<String, Any?>("lb" to "{{")))) + history
         // Resiliência: tenta a chamada; em erro, reenvia (backoff) e só desiste após 3 falhas.
-        val replyTokenLimit = tokenBudgetOverride?.let { budget ->
+        val replyTokenLimit = if (tokenBudgetOverride != null && budgetCountsOutputOnly) {
+            WorkerRunPolicy.replyLimit(tokenBudgetOverride, ((store.session(sessionId)?.tokensOut ?: startingOut) - startingOut))
+                ?: run { if (!budgetFailNoCall()) store.editSession(sessionId) { it.copy(status = SessionStatus.DONE) }; return }
+        } else tokenBudgetOverride?.let { budget ->
             val used = ((store.session(sessionId)?.let { it.tokensIn + it.tokensOut } ?: startingTokens) - startingTokens).coerceAtLeast(0)
             val remaining = budget - used
             val estimatedInput = ctxMgr.estimateTokens(listOf(sys) + history).toLong()
@@ -215,7 +229,7 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
             // quando o orçamento restante é menor do que isso.
             val safeOutput = remaining - estimatedInput - 128L
             if (safeOutput < 128L) {
-                store.editSession(sessionId) { it.copy(status = SessionStatus.DONE) }
+                if (!budgetFailNoCall()) store.editSession(sessionId) { it.copy(status = SessionStatus.DONE) }
                 return
             }
             // 2048 cortava o file_write de um componente inteiro: os argumentos chegavam vazios ({}) ou sem content.

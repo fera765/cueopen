@@ -18,7 +18,7 @@ object WebApiAutoHttp {
     private val tried = ConcurrentHashMap<String, Long>()
 
     fun eligible(a: WebApi, browserOut: String, now: Long = System.currentTimeMillis()): Boolean =
-        a.http != null && a.mode != "http" && !a.sensitive && !a.slug.startsWith("whatsapp_") &&
+        (a.http != null || a.code.isNotBlank()) && a.mode != "http" && !a.sensitive && !a.slug.startsWith("whatsapp_") &&
             WebApiRetryPolicy.idempotent(a.slug, a.sensitive) && browserOut.contains("\"ok\":true") && !browserOut.contains("\"empty\":true") &&
             (tried[a.slug]?.let { now - it > 86_400_000 } ?: true)
 
@@ -27,12 +27,16 @@ object WebApiAutoHttp {
         tried[a.slug] = System.currentTimeMillis()
         scope.launch {
             runCatching {
-                val httpOut = WebApiHub.execute(ctx, a.copy(mode = "http"), args)
+                // Sem especificação: gera a partir do tráfego fetch/XHR real da página (inspetor de rede).
+                val spec = a.http ?: WebApiSpecDiscovery.discover(a, args, browserOut, WebApiRunner.network()) { WebApiHub.execute(ctx, it, args) }
+                    ?: return@runCatching
+                val httpOut = WebApiHub.execute(ctx, a.copy(mode = "http", http = spec), args)
                 val v = WebApiPromotion.compare(browserOut, httpOut)
                 if (!v.ok) return@runCatching
                 val store = dev.fluwy.app.FluwyApp.instance.store
                 val base = store.state.value.webApis.firstOrNull { it.slug == a.slug } ?: a
-                store.upsertWebApi(base.copy(builtin = false, mode = "http"))
+                // O code do browser é mantido: vira o plano B se o http falhar por motivo estrutural.
+                store.upsertWebApi(base.copy(builtin = false, mode = "http", http = spec))
                 dev.fluwy.app.diag.ActivityLog.write("webapi", "${a.slug}: migrada automaticamente para modo http (${v.reason})")
             }.onFailure { dev.fluwy.app.diag.ErrorLog.log("webapi", it, "migração automática para http de ${a.slug}") }
         }
