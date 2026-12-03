@@ -7,7 +7,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 
 /**
- * Interpretador da DSL de políticas (módulos policy/*.json). Roda em "sandbox": só enxerga [Ctx] (tipo da tarefa,
+ * Interpretador da DSL de políticas (módulos policy/NOME.json). Roda em "sandbox": só enxerga [Ctx] (tipo da tarefa,
  * ferramenta em questão e taxa de falha agregada) — sem segredos, sem rede, sem arquivos; limite de passos e de tempo.
  *
  * Formato: {"params": {chave: valor}, "rules": [{"when": {type, tool, failRateAbove, failRateBelow}, "set": {chave: valor}}]}.
