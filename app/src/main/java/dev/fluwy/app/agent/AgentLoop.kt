@@ -202,7 +202,7 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
         val exposedToolNames = stepTools.mapNotNull(::toolName).toSet()
         ExecutionLedger.setAllowed(sessionId, exposedToolNames)
         val sys = LlmMessage("system", PromptCacheLayout.stabilize(systemPrompt(sessionId, agent, s, contextPlan, allowDeviceTools = tokenBudgetOverride == null) +
-            memoryAndFeedbackContext(s.llm.lastOrNull { it.role == "user" }?.content.orEmpty())))
+            memoryAndFeedbackContext(s.llm.lastOrNull { it.role == "user" }?.content.orEmpty(), sessionId, lastUserText(s))))
         val activeHistory = s.llm.map { AccessibilityToolHistory.forActiveModel(it, transientAccessibilityOutputs) }
         var history = ctxMgr.microCompact(activeHistory, sessionId)
         if (history.firstOrNull()?.role != "user") history = listOf(LlmMessage("user", dev.fluwy.app.prompts.Prompts.render("loop.18", mapOf<String, Any?>("lb" to "{{")))) + history
@@ -364,6 +364,7 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
             }
             store.editSession(sessionId) { it.copy(status = SessionStatus.DONE) }
             if (tokenBudgetOverride == null) store.session(sessionId)?.let { done -> scope.launch { ctxMgr.extractMemories(done) } }
+            if (tokenBudgetOverride == null) learnTaskEnd(sessionId, success = true)
             // Modo voz da conversa: a resposta final também vem falada.
             if (store.session(sessionId)?.voiceReplies == true) speakLastAnswer(sessionId)
             return
@@ -494,6 +495,7 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
         if (finalStatus != null) {
             store.editSession(sessionId) { it.copy(status = finalStatus, continuous = if (finalStatus == SessionStatus.DONE) false else it.continuous) }
             if (finalStatus == SessionStatus.DONE && tokenBudgetOverride == null) store.session(sessionId)?.let { done -> scope.launch { ctxMgr.extractMemories(done) } }
+            if (tokenBudgetOverride == null && (finalStatus == SessionStatus.DONE || finalStatus == SessionStatus.ERROR)) learnTaskEnd(sessionId, success = finalStatus == SessionStatus.DONE)
             return
         }
         val sl = sleepReq
@@ -954,7 +956,7 @@ internal suspend fun AgentRunner.runRoundTools(
         val cachedConnectorResult = if (cacheConnectorResult) connectorBuilderResults[cacheKey] else null
         val gate = if (!callWasExposed || blockedSnapshotReuse || cachedTradeResult != null || cachedConnectorResult != null) null
             else if (awaitingApproval) ToolResult("NÃO EXECUTADO: uma ação anterior desta resposta aguarda a confirmação do usuário. Espere a resposta antes de continuar.")
-            else repeatGuard(sessionId, call) ?: runCatching { actionGate(sessionId, call) }.getOrNull()
+            else repeatGuard(sessionId, call) ?: preconditionGuard(call) ?: runCatching { actionGate(sessionId, call) }.getOrNull()
         if (gate?.stop == SessionStatus.WAITING_USER) awaitingApproval = true
         // Bloqueio por assinatura: mesma ferramenta + mesmos args de uma chamada que já falhou (persistido na sessão).
         val ledgerCheck = if (callWasExposed && gate == null && argCheck.error == null && cachedTradeResult == null && cachedConnectorResult == null)
@@ -1024,6 +1026,7 @@ internal suspend fun AgentRunner.runRoundTools(
         // isError estruturado, calculado do resultado BRUTO (antes de prefixos/notas/envelopes); vale para guard, advisor e registro.
         val rawIsError = rawResult.failed(call.name)
         ledgerRecord(sessionId, call, rawResult.output, rawIsError, ledgerBlocked)
+        if (!ledgerBlocked && gate == null && callWasExposed) learnToolResult(sessionId, call, rawResult.output, rawIsError)
         if (!ledgerBlocked && rawResult.output.isNotBlank()) repeatLastOutput[sessionId + "\u0000" + call.name + "\u0000" + normArgs(call.argsJson)] = rawResult.output.take(600)
         val consumedWait = if (tradeResultTool) IqTradeWaitDirective.consume(rawResult.output) else null
         val outputText = consumedWait?.output ?: rawResult.output

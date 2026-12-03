@@ -8,7 +8,7 @@ package dev.fluwy.app.agent
 object PromptCacheLayout {
     /** Cabeçalhos das seções voláteis, na ordem em que ficam no fim. */
     val VOLATILE = listOf(
-        "## Knowledge do usuário", "## Conversas anteriores relacionadas", "## Memória recuperada", "## Lições do feedback",
+        "## Knowledge do usuário", "## Conversas anteriores relacionadas", "## Memória recuperada", "## Lições",
         "## Resumo da sessão", "## Anotações da tarefa",
     )
 

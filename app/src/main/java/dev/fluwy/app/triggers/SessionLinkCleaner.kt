@@ -5,7 +5,7 @@ import dev.fluwy.app.webhooks.SessionLinkCleanup
 import dev.fluwy.app.webhooks.SessionLinkCleanup.Link
 import dev.fluwy.app.webhooks.WebhookHub
 
-/** Aplica [SessionLinkCleanup]: na exclusão de um chat e na inicialização (órfãos de exclusões antigas). */
+/** Aplica [SessionLinkCleanup] só na exclusão explícita de um chat; na inicialização apenas registra órfãos. */
 object SessionLinkCleaner {
     /** [deleted] = sessões que acabaram de ser apagadas; null = varre órfãos contra as sessões existentes. */
     fun run(app: FluwyApp, deleted: Set<String>? = null) = runCatching {
@@ -21,6 +21,12 @@ object SessionLinkCleaner {
             app.store.state.value.scheduled.map { Link(it.id, it.sourceSessionId) },
             q.state().hooks.map { it.slug }, flowSlugs)
         if (p.empty) return@runCatching
+        // Varredura de boot NUNCA apaga: um estado carregado parcial/padrão (ex.: falha ao ler o arquivo) fazia todas as
+        // conversas parecerem apagadas e levava os gatilhos junto. Só registra; a tela mostra "conversa não encontrada".
+        if (deleted == null) {
+            dev.fluwy.app.webhooks.WebhookAudit.log("varredura: ${p.chatTriggerIds.size + p.pollTriggerIds.size + p.scheduledIds.size} gatilho(s) sem conversa mantidos (remova pela tela)")
+            return@runCatching
+        }
         p.chatTriggerIds.forEach { q.removeChatTrigger(it) }
         p.pollTriggerIds.forEach { TriggerEngine.cancel(app, it); TriggerStore.remove(app, it) }
         p.scheduledIds.forEach { dev.fluwy.app.scheduler.Scheduler.cancel(app, it); app.store.deleteScheduled(it) }

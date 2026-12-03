@@ -1,0 +1,46 @@
+package dev.fluwy.app.agent
+
+import dev.fluwy.app.agent.AgentRunner.ToolResult
+import dev.fluwy.app.llm.ToolCall
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
+
+/** Ligações do ciclo de aprendizado ([dev.fluwy.app.agent.learning.AgentLearning]) com o loop do agente. */
+private val lenient = Json { ignoreUnknownKeys = true; isLenient = true }
+
+private fun apiSlugOf(call: ToolCall): String? = if (call.name != "webapi_call") null else runCatching {
+    val o = lenient.parseToJsonElement(call.argsJson) as JsonObject
+    (o["api"] ?: o["slug"])?.jsonPrimitive?.contentOrNull
+}.getOrNull()
+
+/** Antes de executar: WhatsApp/conector que acabou de falhar por falta de login não é chamado de novo. */
+internal fun AgentRunner.preconditionGuard(call: ToolCall): ToolResult? = runCatching {
+    val wa = runCatching { dev.fluwy.app.browser.WhatsAppHub.status.value }.getOrDefault("")
+    learning.precondition(call.name, apiSlugOf(call), wa)?.let { b ->
+        ToolResult(dev.fluwy.app.prompts.Prompts.render("learning.precondition", mapOf("what" to b.what, "why" to b.why)), isError = true)
+    }
+}.getOrNull()
+
+/** Depois de executar: métrica por ferramenta (args só como nomes de campos; nada da saída é guardado). */
+internal fun AgentRunner.learnToolResult(sessionId: String, call: ToolCall, raw: String, isError: Boolean) {
+    runCatching { learning.recordTool(sessionId, call.name, apiSlugOf(call), call.argsJson, !isError, raw) }
+    if (call.name == "skill_load" && !isError) runCatching {
+        (lenient.parseToJsonElement(call.argsJson) as JsonObject)["name"]?.jsonPrimitive?.contentOrNull?.let { learning.skillLoaded(sessionId, it) }
+    }
+}
+
+/** Fim da tarefa: reflexão curta e assíncrona no modelo rápido; a lição passa pela guarda de segurança antes de ser gravada. */
+internal fun AgentRunner.learnTaskEnd(sessionId: String, success: Boolean) {
+    val s = store.session(sessionId) ?: return
+    val r = runCatching { learning.endTask(sessionId, lastUserText(s), success) }.getOrNull() ?: return
+    scope.launch {
+        val reply = runCatching {
+            llm.quick(dev.fluwy.app.prompts.Prompts.render("learning.reflect", mapOf(
+                "type" to r.type, "request" to r.request, "trace" to r.trace, "status" to if (r.success) "concluída" else "não concluída")), maxTokens = 160)
+        }.getOrNull()
+        runCatching { learning.learn(r, reply) }.onFailure { dev.fluwy.app.diag.ErrorLog.log("learning", it) }
+    }
+}

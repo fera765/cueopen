@@ -362,7 +362,9 @@ internal fun AgentRunner.askQuestionGuard(sessionId: String): ToolResult? = run 
             val rounds = items.drop(lastUser + 1).count { it is ChatItem.Question }
             val pending = items.drop(lastUser + 1).filterIsInstance<ChatItem.Question>().any { it.state == "pending" }
             if (pending) return@run ToolResult("RECUSADO: ainda há perguntas sem resposta. Aguarde o usuário.", SessionStatus.WAITING_USER)
-            if (rounds >= (if (interview) 4 else 1)) return@run ToolResult("RECUSADO: você já fez perguntas para este pedido. Use as respostas recebidas (ou uma suposição razoável) e continue a tarefa.")
+            val asked = items.drop(lastUser + 1).filterIsInstance<ChatItem.Question>().flatMap { q -> q.questions.map { it.header + " " + it.question } + q.answers.flatten() }
+            val max = dev.fluwy.app.triggers.guided.SetupQuestionPolicy.maxRounds(interview, (items[lastUser] as ChatItem.User).text, asked)
+            if (rounds >= max) return@run ToolResult("RECUSADO: você já fez perguntas para este pedido. Use as respostas recebidas (ou uma suposição razoável) e continue a tarefa.")
             null
 }
 

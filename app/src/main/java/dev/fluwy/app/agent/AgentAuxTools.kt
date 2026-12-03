@@ -179,7 +179,7 @@ internal suspend fun AgentRunner.triggerTool(sessionId: String, name: String, a:
             if (fonte == "connector" && (s("conector").isBlank() || s("acao").isBlank())) return ("ERRO: fonte connector precisa de conector e acao (de leitura).")
             if (fonte == "site" && !s("url").startsWith("http")) return ("ERRO: fonte site precisa de url http(s).")
             val campos = dev.fluwy.app.connectors.HubConnectors.fields(a["campos"]) ?: return ("ERRO: campos precisa ser objeto JSON.")
-            val t = dev.fluwy.app.triggers.Trigger(name = s("nome").take(60), sessionId = sessionId, agentId = store.session(sessionId)?.agentId,
+            val t = dev.fluwy.app.triggers.Trigger(name = s("nome").take(60), sessionId = dev.fluwy.app.triggers.TriggerRegistry.canonicalSession(ctx, sessionId), agentId = store.session(sessionId)?.agentId,
                 source = fonte, piece = s("conector"), action = s("acao"), input = campos.toString(), connection = s("conexao"), url = s("url"),
                 filter = s("filtro").take(200), instruction = s("instrucao").take(800), intervalMinutes = (i("intervalo_min") ?: 15).coerceIn(15, 1440))
             dev.fluwy.app.triggers.TriggerStore.upsert(ctx, t)
@@ -187,15 +187,12 @@ internal suspend fun AgentRunner.triggerTool(sessionId: String, name: String, a:
             val first = dev.fluwy.app.triggers.TriggerEngine.check(ctx.applicationContext as dev.fluwy.app.FluwyApp, t.id)
             return ("Gatilho \"${t.name}\" criado (id ${t.id}), verifica a cada ${t.intervalMinutes} min e acorda esta conversa com os eventos novos. 1ª verificação: $first. O usuário gerencia em Agenda › Gatilhos.")
         }
-        "trigger_list" -> {
-            val mine = dev.fluwy.app.triggers.TriggerStore.load(ctx).filter { it.sessionId == sessionId }
-            return (if (mine.isEmpty()) "Nenhum gatilho nesta conversa." else mine.joinToString("\n") { t ->
-                "- ${t.id} · ${t.name} · ${if (t.enabled) "ativo" else "pausado"} · a cada ${t.intervalMinutes} min · " +
-                    (if (t.source == "site") t.url else "${t.piece}/${t.action}") + (t.lastError?.let { " · último erro: ${it.take(100)}" } ?: "") +
-                    " · eventos: ${t.history.sumOf { it.count }}"
-            })
-        }
+        // Fonte única: todos os tipos de gatilho desta conversa (webhook/WhatsApp/poll, conector/página, agenda) com estado.
+        "trigger_list" -> return dev.fluwy.app.triggers.TriggerStatus.list(dev.fluwy.app.triggers.TriggerRegistry.forSession(ctx, sessionId))
         "trigger_delete" -> {
+            val q = dev.fluwy.app.webhooks.WebhookHub.queue(ctx)
+            q.state().chatTriggers.firstOrNull { it.id == s("id") && dev.fluwy.app.triggers.TriggerRegistry.mine(ctx, sessionId, it.sessionId) }
+                ?.let { q.removeChatTrigger(it.id); return "Gatilho ${it.id} removido." }
             val t = dev.fluwy.app.triggers.TriggerStore.get(ctx, s("id")) ?: return ("ERRO: gatilho não encontrado (veja trigger_list).")
             dev.fluwy.app.triggers.TriggerEngine.cancel(ctx, t.id); dev.fluwy.app.triggers.TriggerStore.remove(ctx, t.id)
             return ("Gatilho ${t.name} removido.")

@@ -110,4 +110,4 @@ Arestas explícitas (`links` + `[[wikilinks]]`) e automáticas (tags e palavras 
 ## Feedback 👍/👎 (`agent/feedback/`)
 - Botões ao lado de copiar/compartilhar na resposta final (`ui/FeedbackButtons.kt`); estado por mensagem em `feedback.json` (`FeedbackStore`); tocar de novo desfaz; 👎 abre "O que faltou?" (opcional).
 - Cada voto vira uma linha em `/memories/feedback/<tipo>.md` (tipos: compras, pesquisa, codigo, escrita, arquivos, agenda, automacao, geral — `FeedbackLessons.taskType`), com pedido e nota passados por `SensitiveText.scrub`.
-- Nas próximas respostas do mesmo tipo entra um bloco compacto "Lições do feedback" (contagem + até 3 👎 e 2 👍, ≤ 600 chars), no fim do prompt (seção volátil do `PromptCacheLayout`). Testes: `FeedbackStoreTest`.
+- Nas próximas respostas do mesmo tipo entra um bloco compacto "Lições" (contagem + até 3 👎 e 2 👍, ≤ 600 chars, mais até 3 lições aprendidas — ver agent-loop.md › Autoaperfeiçoamento), no fim do prompt (seção volátil do `PromptCacheLayout`). Testes: `FeedbackStoreTest`.

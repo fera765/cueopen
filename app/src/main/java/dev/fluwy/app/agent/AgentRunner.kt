@@ -713,6 +713,7 @@ class AgentRunner(
         if (cur.state != "pending") return
         store.replaceItem(sessionId, cur.copy(answers = answers, state = "answered"))
         if (dev.fluwy.app.skills.creator.SkillCreatorRunner.onAnswered(sessionId, AskTools.answersMessage(cur.questions, answers))) return
+        if (GuidedSetupRunner.onQuestion(this, sessionId, cur.id, answers)) return  // etapa do assistente guiado
         send(sessionId, AskTools.answersMessage(cur.questions, answers), showUserMessage = false)
     }
 
@@ -721,6 +722,7 @@ class AgentRunner(
         if (cur.state != "pending") return
         store.replaceItem(sessionId, cur.copy(state = "dismissed"))
         if (dev.fluwy.app.skills.creator.SkillCreatorRunner.onAnswered(sessionId, null)) return
+        if (GuidedSetupRunner.onQuestion(this, sessionId, cur.id, emptyList())) return
         send(sessionId, AskTools.DISMISSED_MESSAGE, showUserMessage = false)
     }
 
@@ -971,7 +973,9 @@ class AgentRunner(
     /** Memória em arquivos por tópico (/memories), estilo memory tool da Anthropic. */
     internal val memFiles by lazy { dev.fluwy.app.agent.memfiles.MemoryFiles(java.io.File(ctx.filesDir, "memories")).also { m -> runCatching { dev.fluwy.app.agent.memfiles.MemoryFilesCurator.curate(m) } } }
     /** 👍/👎 por mensagem; vira lição em /memories/feedback e bloco compacto no prompt. */
-    val feedback by lazy { dev.fluwy.app.agent.feedback.FeedbackStore(java.io.File(ctx.filesDir, "feedback.json"), memFiles) }
+    val feedback by lazy { dev.fluwy.app.agent.feedback.FeedbackStore(java.io.File(ctx.filesDir, "feedback.json"), memFiles).also { f -> f.onRated = { e -> runCatching { learning.onFeedback(e.sessionId, e.rating) } } } }
+    /** Ciclo de aprendizado: métricas por ferramenta/skill, pré-condições e lições (agent/learning). */
+    val learning by lazy { dev.fluwy.app.agent.learning.AgentLearning(java.io.File(ctx.filesDir, "learning.json"), memFiles) }
 
     /** Mesma leitura (arquivo, offset, limite) sem o arquivo ter mudado e sem compactação no meio: devolve um aviso curto em vez do trecho de novo. */
     internal val fileReadSeen = java.util.concurrent.ConcurrentHashMap<String, String>()

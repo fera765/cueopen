@@ -85,6 +85,79 @@
   "source": "nativa"
  },
  {
+  "urlTemplate": "https://web.whatsapp.com/",
+  "waitFor": "",
+  "desktop": true,
+  "inject": [
+   "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
+  ],
+  "builtin": true,
+  "source": "nativa",
+  "slug": "whatsapp_history",
+  "name": "WhatsApp · histórico",
+  "description": "Histórico de conversa/grupo com paginação (cursor), carregando mensagens antigas; filtros de data, tipo, autor e texto.",
+  "code": "await api.waReady(40000, args);\nreturn await api.waHistory(args);",
+  "params": [
+   {
+    "name": "chat",
+    "type": "string",
+    "description": "Número, nome, jid ou id do grupo",
+    "required": true,
+    "default": ""
+   },
+   {
+    "name": "limit",
+    "type": "integer",
+    "description": "Máx. mensagens (até 100)",
+    "required": false,
+    "default": "30"
+   },
+   {
+    "name": "before",
+    "type": "string",
+    "description": "Cursor, id de mensagem ou data: mais antigas que isso",
+    "required": false,
+    "default": ""
+   },
+   {
+    "name": "after",
+    "type": "string",
+    "description": "Data ou epoch: só depois disso",
+    "required": false,
+    "default": ""
+   },
+   {
+    "name": "from_me",
+    "type": "string",
+    "description": "true/false (opcional)",
+    "required": false,
+    "default": ""
+   },
+   {
+    "name": "types",
+    "type": "string",
+    "description": "ex.: chat,image,media,document",
+    "required": false,
+    "default": ""
+   },
+   {
+    "name": "search",
+    "type": "string",
+    "description": "Texto contido",
+    "required": false,
+    "default": ""
+   },
+   {
+    "name": "max_seconds",
+    "type": "integer",
+    "description": "Tempo máx. carregando (padrão 20)",
+    "required": false,
+    "default": "20"
+   }
+  ],
+  "sensitive": false
+ },
+ {
   "slug": "whatsapp_unread",
   "name": "WhatsApp · não lidas",
   "description": "Mensagens não lidas de todas as conversas (sem marcar como lidas).",
@@ -718,20 +791,34 @@
   "source": "nativa",
   "slug": "whatsapp_download_media",
   "name": "WhatsApp · baixar mídia",
-  "description": "Baixa a mídia de uma mensagem (foto, vídeo, áudio, documento) e salva na área de trabalho.",
-  "code": "await api.waReady(40000, args);\nconst id = String(args.message_id || ''); if (!id) throw new Error('message_id obrigatório');\nconst blob = await WPP.chat.downloadMedia(id);\nif (!blob) throw new Error('mensagem sem mídia');\nif (blob.size > 16 * 1024 * 1024) throw new Error('mídia maior que 16 MB');\nconst data = await api.blobToDataUrl(blob);\nlet fn = ''; try { const m = await WPP.chat.getMessageById(id); fn = (m && (m.filename || m.mediaData && m.mediaData.filename)) || ''; } catch (e) {}\nreturn { results: [{ ok: true, message_id: id, mime: blob.type, size: blob.size, filename: fn, data_url: data }] };",
+  "description": "Baixa a mídia de uma mensagem (msg_id) para a área de trabalho; limite max_mb.",
+  "code": "await api.waReady(40000, args);\nreturn await api.waDownload(args);",
   "params": [
+   {
+    "name": "msg_id",
+    "type": "string",
+    "description": "Id da mensagem (whatsapp_history)",
+    "required": false,
+    "default": ""
+   },
    {
     "name": "message_id",
     "type": "string",
-    "description": "Id da mensagem com mídia",
-    "required": true,
+    "description": "Alias de msg_id",
+    "required": false,
     "default": ""
+   },
+   {
+    "name": "max_mb",
+    "type": "integer",
+    "description": "Limite em MB (padrão 16, máx. 64)",
+    "required": false,
+    "default": "16"
    },
    {
     "name": "save_as",
     "type": "string",
-    "description": "Opcional: nome do arquivo na área de trabalho",
+    "description": "Opcional: nome do arquivo",
     "required": false,
     "default": ""
    }

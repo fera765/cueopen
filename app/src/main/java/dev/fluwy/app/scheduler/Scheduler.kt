@@ -128,6 +128,7 @@ class AutonomyWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
         if (dev.fluwy.app.AppExit.exited(applicationContext)) return Result.success()
         dev.fluwy.app.scheduler.Heartbeat.rescheduleAll(applicationContext)
         runCatching { Scheduler.syncAll(applicationContext) }
+        dev.fluwy.app.triggers.TriggerWatchdog.sweep(applicationContext, minGapMs = 0)
         return Result.success()
     }
     companion object {
@@ -138,7 +139,7 @@ class AutonomyWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
     }
 }
 
-/** Após reiniciar o celular, religa os agentes autônomos. */
+/** Após reiniciar o celular, atualizar o app ou mudar hora/fuso: religa agentes, alarmes, fluxos, webhooks e gatilhos. */
 class BootReceiver : android.content.BroadcastReceiver() {
     override fun onReceive(context: Context, intent: android.content.Intent) {
         // criar a Application já chama startAutonomy(); aqui só garantimos o worker
@@ -150,6 +151,9 @@ class BootReceiver : android.content.BroadcastReceiver() {
         runCatching { dev.fluwy.app.workflow.WorkflowStore.init(context.filesDir); dev.fluwy.app.workflow.WorkflowScheduler.syncAll(context) }
         // Webhooks do API Hub: retoma o loop de poll, a fila e (se o usuário deixou ligado) o túnel.
         runCatching { dev.fluwy.app.webhooks.WebhookHub.start(context) }
+        // Gatilhos clássicos (conector/página): o WorkManager persiste, mas reafirma após atualização/mudança de hora.
+        runCatching { dev.fluwy.app.triggers.TriggerStore.load(context).filter { it.enabled }.forEach { dev.fluwy.app.triggers.TriggerEngine.schedule(context, it) } }
+        dev.fluwy.app.triggers.TriggerWatchdog.sweep(context, minGapMs = 0)
     }
 }
 

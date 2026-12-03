@@ -53,7 +53,7 @@ object WebApiRunner {
     }
     private val json = Json { ignoreUnknownKeys = true }
     @Volatile private var helpersJs: String? = null
-    internal fun helpers(ctx: Context): String = helpersJs ?: ctx.assets.open("webapi/helpers.js").bufferedReader().readText().also { helpersJs = it }
+    internal fun helpers(ctx: Context): String = helpersJs ?: (ctx.assets.open("webapi/helpers.js").bufferedReader().readText() + "\n" + ctx.assets.open("webapi/wa-history.js").bufferedReader().readText()).also { helpersJs = it }
     internal fun host(key: String = KEY): BrowserHost = FluwyApp.instance.browserFor(key)
 
     /** Acesso exclusivo à página das APIs (ex.: webhook do WhatsApp lendo a fila de mensagens) sem disputar com uma chamada. */

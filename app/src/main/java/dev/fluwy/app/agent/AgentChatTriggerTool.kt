@@ -11,7 +11,11 @@ import kotlinx.serialization.json.JsonObject
  * chat_webhook_trigger no chat: escolha do webhook (cartão), prévia com cartão Confirmar/Cancelar e pausa até o
  * usuário responder. Sem a pausa o modelo repetia a prévia sozinho (diag3: 7-8 chamadas seguidas).
  */
-internal fun AgentRunner.chatWebhookTriggerTool(sessionId: String, a: JsonObject): AgentRunner.ToolResult {
+internal suspend fun AgentRunner.chatWebhookTriggerTool(sessionId: String, a: JsonObject): AgentRunner.ToolResult {
+    // Sem webhook nem condição: o app conduz a criação guiada (origem → alvo real → condição → ação → confirmar).
+    if (WebhookTriggerArgs.action(a) in setOf("preview", "create") && WebhookTriggerArgs.webhookKey(a).isBlank() &&
+        WebhookTriggerArgs.condition(a).isBlank() && a["filter"] == null && !WebhookTriggerArgs.confirmed(a))
+        return startGuidedSetup(sessionId, dev.fluwy.app.triggers.guided.GuidedSetup.Kind.TRIGGER, "")
     chatWebhookAskCard(sessionId, a)?.let { return it }
     val out = chatWebhookTrigger(sessionId, a)
     if (!out.preview) return AgentRunner.ToolResult(out.text)

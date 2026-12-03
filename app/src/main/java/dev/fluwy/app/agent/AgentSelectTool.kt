@@ -31,7 +31,7 @@ internal suspend fun AgentRunner.askSelectTool(sessionId: String, a: JsonObject)
 }
 
 /** Provedores de itens: WhatsApp (contatos/grupos/conversas), arquivos do workspace, qualquer Web API do Hub. */
-private suspend fun AgentRunner.selectSource(sessionId: String, src: String, args: JsonObject?): List<SelectOption> {
+internal suspend fun AgentRunner.selectSource(sessionId: String, src: String, args: JsonObject?): List<SelectOption> {
     if (src == "files") {
         val ws = workspace(sessionId).canonicalFile
         return ws.walkTopDown().onEnter { it.name != ".fluwy" }.filter { it.isFile }.take(SelectModel.MAX_ITEMS).map {
@@ -60,6 +60,7 @@ fun AgentRunner.answerSelect(sessionId: String, item: ChatItem.Select, selected:
     if (cur.state != "pending") return
     val ids = SelectModel.answer(cur.items, selected, cur.multi)
     store.replaceItem(sessionId, cur.copy(selected = ids, state = "answered"))
+    if (GuidedSetupRunner.onSelect(this, sessionId, cur.id, ids)) return  // etapa do assistente guiado
     send(sessionId, Prompts.render("select.answered", mapOf("n" to ids.size, "ids" to ids.joinToString(", "))), showUserMessage = false)
 }
 
@@ -67,5 +68,6 @@ fun AgentRunner.dismissSelect(sessionId: String, item: ChatItem.Select) {
     val cur = store.session(sessionId)?.items?.firstOrNull { it.id == item.id } as? ChatItem.Select ?: return
     if (cur.state != "pending") return
     store.replaceItem(sessionId, cur.copy(state = "dismissed"))
+    if (GuidedSetupRunner.onSelect(this, sessionId, cur.id, emptyList())) return  // dispensar = "qualquer"
     send(sessionId, Prompts.render("select.dismissed"), showUserMessage = false)
 }
