@@ -500,6 +500,7 @@ fun sessionMarkdown(s: Session): String = buildString {
             is ChatItem.ConnectorProposal -> appendLine("🧩 Conector ${i.name} (${i.host})${if (i.installed) " — instalado" else ""}\n")
             is ChatItem.ConnectorEditProposal -> appendLine("⚙️ Atualização de ${i.connectorName}: ${i.summary}${if (i.applied) " — aplicada" else " — pendente"}\n")
             is ChatItem.Question -> { i.questions.forEachIndexed { n, q -> appendLine("❓ ${q.question} → ${i.answers.getOrNull(n)?.joinToString().orEmpty().ifBlank { "—" }}") }; appendLine() }
+            is ChatItem.Select -> appendLine("☑ ${i.title}: ${if (i.state == "answered") "Selecionados: " + i.selected.size else i.state}\n")
             is ChatItem.SecureForm -> appendLine("🔒 ${i.title}: ${if (i.state == "submitted") "enviado com segurança (" + i.submitted.joinToString() + ")" else i.state}\n")
             is ChatItem.Media -> appendLine("🖼 ${i.caption} (${java.io.File(i.path).name})\n")
             is ChatItem.Cards -> { appendLine("🗂 ${i.title.ifBlank { i.kind }}"); i.items.forEachIndexed { n, e -> appendLine("${n + 1}. ${e.title}${if (e.price.isNotBlank()) " — " + e.price else ""}${if (e.url.isNotBlank()) " — " + e.url else ""}${if (n == i.selected) " ✅" else ""}") }; appendLine() }

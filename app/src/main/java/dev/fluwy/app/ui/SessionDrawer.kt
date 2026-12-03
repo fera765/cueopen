@@ -317,6 +317,7 @@ fun previewOf(i: dev.fluwy.app.data.ChatItem): String = when (i) {
     is dev.fluwy.app.data.ChatItem.LlmRecovery -> "⚠ Falha do modelo: " + i.category
     is dev.fluwy.app.data.ChatItem.ConnectorEditProposal -> "Atualização de " + i.connectorName
     is dev.fluwy.app.data.ChatItem.Question -> "❓ " + (i.questions.firstOrNull()?.question ?: "Pergunta")
+    is dev.fluwy.app.data.ChatItem.Select -> "☑ " + i.title
     is dev.fluwy.app.data.ChatItem.SecureForm -> "🔒 " + i.title
     is dev.fluwy.app.data.ChatItem.Approval -> "🛡 " + i.summary
     is dev.fluwy.app.data.ChatItem.SectionSetup -> "📁 Seção " + i.sectionName
