@@ -36,8 +36,8 @@ object WebhookSchema {
             put("required", JsonArray(e.filterValues { it !is JsonNull }.keys.map { JsonPrimitive(it) }))
         }
         is JsonArray -> buildJsonObject { put("type", "array"); e.firstOrNull()?.let { put("items", infer(it)) } }
+        JsonNull -> buildJsonObject { put("type", ""); put("nullable", true) }
         is JsonPrimitive -> buildJsonObject { put("type", typeOf(e)) }
-        else -> buildJsonObject { put("type", ""); put("nullable", true) }
     }
 
     /** Tipo declarado (aceita "type": ["string","null"]). */
