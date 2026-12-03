@@ -105,8 +105,8 @@ object WebApiHub {
             WebApiExecutor.Opts(workspace = workspace, onChunk = onChunk, secrets = secrets, draft = true, forceKey = forceKey))
 
     /** Chamada real (agente, fluxos, gatilhos, servidor local): núcleo único + estatísticas e estado da API. */
-    suspend fun call(ctx: Context, a: WebApi, args0: JsonObject, workspace: java.io.File? = null, secrets: (String) -> String = { it }, onChunk: ((String) -> Unit)? = null,
-                     forceKey: String? = null, strict: Boolean = false): String {
+    suspend fun call(ctx: Context, a: WebApi, args0: JsonObject, workspace: java.io.File? = null, secrets: (String) -> String = { it },
+                     forceKey: String? = null, strict: Boolean = false, onChunk: ((String) -> Unit)? = null): String {
         // Regras do usuário para o WhatsApp (bloqueados / só permitidos / sem grupos): sempre do app, nunca do modelo.
         val userCheck = (args0[HostVerificationGate.CHECK_ARG] as? JsonPrimitive)?.content == "true"
         val args = (if (a.slug.startsWith("whatsapp_")) JsonObject(args0 - "__wa_policy" + ("__wa_policy" to WhatsAppHub.policyJson(ctx))) else args0)
