@@ -326,7 +326,9 @@ internal suspend fun AgentRunner.workspaceTools(inv: ToolInvocation): String? = 
                 // Caminho fora do workspace: em vez de um erro que leva a novas tentativas, mostra a raiz real.
                 d == null -> "AVISO: '$path' está fora do workspace (só /root/workspace e /root/connectors/<id>/workspace são listáveis). " +
                     "Conteúdo de /root/workspace — use estes caminhos relativos:\n" + listing(root)
-                !d.exists() || !d.isDirectory -> "ERRO: diretório não existe: $path. Conteúdo de /root/workspace:\n" + listing(root)
+                !d.exists() && d.startsWith(root) && FileListMissingDir.shouldCreate(path) && d.mkdirs() ->
+                    dev.fluwy.app.prompts.Prompts.render("file_list.created", mapOf("path" to path)) + "\n" + listing(root)
+                !d.exists() || !d.isDirectory -> dev.fluwy.app.prompts.Prompts.render("file_list.missing", mapOf("path" to path)) + "\n" + listing(root)
                 else -> relNote(root, path, d) + listing(d)
             }
         }

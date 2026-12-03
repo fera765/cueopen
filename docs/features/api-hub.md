@@ -20,6 +20,18 @@ O API Hub transforma sites em "APIs" chamáveis pelo agente, por fluxos e por ou
 | `data/Models.kt` | `WebApi` (slug, urlTemplate, code, params, waitFor, desktop, inject, sensitive, mode, http, estatísticas). |
 | `browser/WebApiHttp*.kt`, `WebApiModeAdvisor.kt`, `agent/AgentWebApiHttp.kt` | Modo http (sem WebView): segurança, template/mapeamento, motor OkHttp, decisão de modo, ferramentas. |
 
+## Núcleo de execução (WebApiExecutor)
+
+Toda execução passa por `browser/WebApiExecutor.kt` (agente, workers, fluxos, gatilhos, servidor local, `webapi_test`, criação guiada, promoção e o Concluir da verificação humana). `WebApiHub.call` = chamada real (trava de site, cache, estatísticas e estado); `WebApiHub.execute` = rascunho (`draft`: sem trava/cache/schema de saída). Motores entram por `Engine` (OkHttp em `WebApiHttpRunner`, WebView do pool em `WebApiRunner`), então o pipeline é testável na JVM.
+
+Etapas: resolver args (obrigatórios + padrões) → validar schema (`WebApiSchema`; estrito só no agente) → trava `HostVerificationGate` → cache → plano (http | browser) → executar (http com queda estrutural para browser) → detectar bloqueio (`needs_human` segura o site) → extrair (dry-run, vazio explícito, **host final esperado** `WebApiHostCheck`: proxy/tradutor como `*.translate.goog` ou outro site = `ok:false, unexpected_host:true` com erro claro) → validar saída (`outputSchema`) → gravar cache.
+
+Telemetria por etapa: `WebApiTelemetry` (últimas 40 chamadas; `report()` para o diagnóstico; falhas vão para o ActivityLog como `etapas: …`).
+
+Estado e versão (`WebApiLifecycle`): `state` draft/tested/active/broken (vazio = antiga = ativa); `version` sobe no `Store.upsertWebApi` quando template/código/http/params mudam; 3 falhas seguidas reais (não verificação humana, ritmo ou args faltando) → `broken` (marcado no catálogo), um sucesso volta a `active`. Pacote importado entra como `draft` e vira `active` ao passar no teste.
+
+Teste de contrato (`WebApiContract`: args de exemplo + mínimo de resultados + campos preenchidos): derivado do `webapi_test` que passou e conferido no `webapi_save`; `webapi_promote` exige que a versão http também passe; vai no `.fluwyapi.json` (`contract`, `api_version`; ausentes em pacotes antigos). Testes: `WebApiExecutorTest`, `WebApiLifecycleTest`.
+
 ## Modelo de dados
 
 - Slug válido: `^[a-z][a-z0-9_]{2,39}$`.
@@ -89,6 +101,8 @@ Fazemos (legítimo):
 - **Ritmo por domínio**: `HostPacing` (intervalo mínimo + recuo 10 s/30 s/60 s/…) é o mesmo para browser, modo http e `WebApiRunner`. Em 429/403/503 o http registra o recuo (respeitando `Retry-After`, via `HostPacing.cooldown`) e devolve `retry_after_s`, sem repetir em loop.
 - **Sessão do usuário**: `use_cookies` envia os cookies do Browser do app só para o domínio da própria URL (APIs de contas do próprio usuário).
 - **Detecção precoce**: página de captcha/Cloudflare/“tráfego incomum” (http: corpo/cabeçalhos; browser: `api.blocked()`) devolve `blocked:true, needs_human:true` com URL. No chat aparece o card “Verificação necessária — <site>” (`HUMAN_VERIFY_STEP`, estado em `agent/HumanVerifications`): **Resolver** abre a página exata em tela cheia (`humanverify/{id}`, browser do app com os mesmos cookies); **Concluir** fecha a tela, reexecuta UMA vez a chamada que falhou e, se o bloqueio saiu, retoma o agente com o resultado (senão o card volta a pendente com aviso). Enquanto pendente, o agente pausa (WAITING_USER) e novas `webapi_call` da conversa não executam. Notificação “Verificação necessária” abre o chat (NotificationRouter). O app nunca resolve captcha. Teste: `HumanVerificationsTest`.
+  - **Resolver** (`ui/HumanVerifyUi.kt`): mostra a WebView travada do pool (mesma instância/URL), tirada de qualquer pai, em tela cheia, com foco/toque/teclado; antes `HumanVerifyTab.prepare` desliga o modo lite (imagens do desafio), dispara `resume` e, se o desafio carregou no lite, recarrega 1×. Aba reciclada → fallback: Browser do app (mesmo cookie store) na mesma URL, com aviso.
+  - **Concluir**: `CaptchaDetect` (reCAPTCHA, hCaptcha, Turnstile, Cloudflare, Google /sorry, Amazon, Mercado Livre captcha/wall; ignora reCAPTCHA invisível) confere a MESMA aba; desafio ainda visível → volta a pendente com o motivo, sem requisição; livre → refaz 1× na mesma aba (`forceKey`), libera o site no `HostVerificationGate` e destrava a aba. A tela fecha sozinha ao resolver. Teste: `HumanVerifyFlowTest`, `CaptchaDetectTest`.
 - **Sem padrões que irritam o site**: uma aba de API por vez (lock), recarga só quando a URL muda, repetição automática só em queda do renderer.
 
 Não fazemos (e por quê): resolver ou contornar captcha, falsificar fingerprint/UA por chamada, rodízio de IP/identidade/contas para fugir de bloqueio. Isso viola os termos dos sites, pode bloquear a conta do usuário e é o que os mecanismos anti-bot existem para impedir; a verificação é sempre do usuário.

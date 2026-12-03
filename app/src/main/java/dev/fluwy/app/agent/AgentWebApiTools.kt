@@ -344,12 +344,12 @@ internal suspend fun AgentRunner.webApiToolResolved(sessionId: String, name: Str
             // Funções que agem fora do app (envio, edição, exclusão) testam em modo seguro: validam tudo e não executam.
             val acts = Regex("waGuard|sendTextMessage|sendFileMessage|sendLocationMessage|deleteMessage|editMessage|sendReaction|forwardMessage|sendCreatePoll|sendVCard").containsMatchIn(s("code"))
             val targs = if (acts) JsonObject(args + mapOf("__dry_run" to JsonPrimitive("true"), "confirmed" to JsonPrimitive("true"))) else args
-            val out = dev.fluwy.app.browser.WebApiHub.dryOk("teste", dev.fluwy.app.browser.WebApiRunner.run(ctx, draft, targs, workspace = workspace(sessionId)))
+            val out = dev.fluwy.app.browser.WebApiHub.execute(ctx, draft, targs, workspace(sessionId))
                 .let { materializeBinary(sessionId, s("slug").ifBlank { "teste" }, it) }
             val argMiss = WebApiSaveGate.urlMissesArgs(s("url_template"), Regex("\"requested_url\":\"([^\"]*)\"").find(out)?.groupValues?.get(1), args)
             val passed = out.contains("\"ok\":true") && Regex("\"results\":\\[\\s*\\{").containsMatchIn(out) && argMiss == null
             if (argMiss != null) return ToolResult("FALHOU — motivo: $argMiss:\n" + out.take(4_000))
-            if (passed) { webApiPassed[sessionId] = WebApiSaveGate.key(s("url_template"), s("code")); webApiTests.remove(sessionId) }
+            if (passed) { webApiPassed[sessionId] = WebApiSaveGate.key(s("url_template"), s("code")); webApiTests.remove(sessionId); webApiPassedOut[sessionId] = args to out }
             val net = runCatching { dev.fluwy.app.browser.WebApiRunner.network() }.getOrDefault("").takeIf { it.isNotBlank() && !it.startsWith("(sem valor") }
             return ToolResult((if (passed) "PASSOU" else "FALHOU — motivo: " + dev.fluwy.app.browser.WebApiPackage.failureReason(out)) + (if (passed) "" else " (falha seguida $nTests/12)") +
                 (if (net != null) "\nRequisições fetch/XHR que a página fez (dados podem vir prontos daqui — use api.replay/api.waitResponse):\n${net.take(3000)}" else "") +
@@ -362,9 +362,13 @@ internal suspend fun AgentRunner.webApiToolResolved(sessionId: String, name: Str
             if (webApiPassed[sessionId] != WebApiSaveGate.key(s("url_template"), s("code"))) return ToolResult(WebApiSaveGate.untestedReason(webApiPassedTemplate[sessionId], s("url_template"), webApiPassed[sessionId] != null))
             val params = runCatching { kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.decodeFromString<List<dev.fluwy.app.data.WebApiParam>>(s("params").ifBlank { "[]" }) }
                 .getOrElse { return ToolResult("ERRO: params não é uma lista JSON válida: ${it.message?.take(160)}") }
+            // Teste de contrato (args do teste que passou + asserts da saída) confere antes de gravar; vai junto com a API.
+            val contract = webApiPassedOut[sessionId]?.let { (ta, to) -> dev.fluwy.app.browser.WebApiContract.fromOutput(ta, to) }
+            dev.fluwy.app.browser.WebApiLifecycle.gate(contract, webApiPassedOut[sessionId]?.second)?.let { return ToolResult("RECUSADO: contrato falhou: $it") }
             store.upsertWebApi(dev.fluwy.app.data.WebApi(slug = slug, name = s("name").ifBlank { slug }, description = s("description"), urlTemplate = s("url_template"),
                 code = s("code"), waitFor = s("wait_for"), params = params, source = "ia", desktop = a["desktop"]?.jsonPrimitive?.booleanOrNull ?: false,
                 inject = s("inject").split(',').map { it.trim() }.filter { it.startsWith("https://") },
+                contract = contract, state = dev.fluwy.app.browser.WebApiLifecycle.ACTIVE,
                 // Ação externa continua exigindo confirmação mesmo depois de ajustada pela IA.
                 sensitive = (dev.fluwy.app.browser.WebApiHub.find(ctx, slug)?.sensitive == true) ||
                     Regex("waGuard|sendTextMessage|sendFileMessage|sendLocationMessage|deleteMessage|editMessage|sendReaction|forwardMessage|sendCreatePoll|sendVCard").containsMatchIn(s("code"))))

@@ -99,10 +99,12 @@ object WebApiRunner {
                     kotlinx.coroutines.delay(2_500)
                     runLocked(ctx, a, args, timeoutMs0, fsTok, host(key)).let { r -> if (r.contains("\"ok\":true")) r.replaceFirst("{", "{\"retried\":true,") else r }
                 }
-                if (res.contains("\"needs_human\":true")) blockedApi[key] = a
+                if (res.contains("\"needs_human\":true")) { blockedApi[key] = a; if (lite != null) HumanVerifyTab.loadedLite(key) }
                 withRetryAfter(res.let { if (it.contains("\"needs_human\":true") && !it.contains("\"tab\"")) it.replaceFirst("{", "{\"tab\":\"$key\",") else it })
             } finally {
                 WebApiFs.end(fsTok); h.busyCalls.decrementAndGet(); h.touchActive()
+                // Lite só vale durante a chamada: a aba parada num captcha precisa das imagens/fontes do desafio.
+                WebApiLitePolicy.activate(key, null)
                 // Aba oculta: Page Lifecycle "freeze" + mídia pausada até a próxima chamada.
                 if (key != WA_KEY) { landed = runCatching { WebApiPool.origin(h.currentUrl()) }.getOrDefault(""); runCatching { h.runJsQuiet(WebApiLitePolicy.FREEZE_JS) } }
             }

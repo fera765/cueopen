@@ -311,7 +311,8 @@ class Store(context: Context) {
     fun editUserScript(id: String, fn: (UserScript) -> UserScript) = update { st -> st.copy(userScripts = st.userScripts.map { if (it.id == id) fn(it) else it }) }
 
     fun upsertWebApi(w: WebApi) = update { st ->
-        st.copy(webApis = if (st.webApis.any { it.slug == w.slug }) st.webApis.map { if (it.slug == w.slug) w.copy(id = it.id) else it } else st.webApis + w)
+        st.copy(webApis = if (st.webApis.any { it.slug == w.slug }) st.webApis.map { if (it.slug == w.slug) dev.fluwy.app.browser.WebApiLifecycle.onUpsert(it, w).copy(id = it.id) else it }
+            else st.webApis + dev.fluwy.app.browser.WebApiLifecycle.onUpsert(null, w))
     }
     fun deleteWebApi(slug: String) = update { it.copy(webApis = it.webApis.filterNot { w -> w.slug == slug }) }
 }

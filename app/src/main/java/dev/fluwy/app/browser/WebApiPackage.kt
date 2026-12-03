@@ -35,6 +35,9 @@ object WebApiPackage {
         val http: dev.fluwy.app.data.WebApiHttpSpec? = null,
         /** Argumentos usados para validar a API ao instalar. */
         val test_args: JsonObject = JsonObject(emptyMap()),
+        /** Teste de contrato (opcional; pacotes antigos não têm) e versão da definição. */
+        val contract: WebApiContract? = null,
+        val api_version: Int = 1,
     )
 
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true; encodeDefaults = true }
@@ -45,7 +48,7 @@ object WebApiPackage {
         slug = a.slug, name = a.name, description = a.description, url_template = a.urlTemplate, code = a.code,
         params = a.params, wait_for = a.waitFor, desktop = a.desktop, inject = a.inject, sensitive = a.sensitive,
         mode = WebApiModeAdvisor.effectiveMode(a), http = a.http.takeIf { WebApiModeAdvisor.effectiveMode(a) == "http" },
-        test_args = defaultArgs(a.params),
+        test_args = a.contract?.args ?: defaultArgs(a.params), contract = a.contract, api_version = a.version,
     ))
 
     /** Argumentos de teste a partir dos padrões dos parâmetros (o usuário completa os obrigatórios sem padrão). */
@@ -85,7 +88,7 @@ object WebApiPackage {
         return Parsed.Ok(WebApi(slug = pkg.slug, name = pkg.name, description = pkg.description, urlTemplate = pkg.url_template.trim(),
             code = pkg.code, params = pkg.params, waitFor = pkg.wait_for, desktop = pkg.desktop, inject = pkg.inject,
             sensitive = pkg.sensitive || (http && pkg.http?.method?.uppercase() in WebApiHttpGuard.MUTATING),
-            mode = if (http) "http" else "browser", http = pkg.http.takeIf { http }, source = "upload"), pkg.test_args)
+            mode = if (http) "http" else "browser", http = pkg.http.takeIf { http }, source = "upload", contract = pkg.contract, state = WebApiLifecycle.DRAFT), pkg.test_args)
     }
 
     /** Parâmetros obrigatórios sem valor nos argumentos de teste. */

@@ -86,8 +86,7 @@ object WorkflowScheduler {
         val now = System.currentTimeMillis()
         val sig = n.config.toSortedMap().toString()
         val st = WfScheduleState.get(ctx, wfId, n.id)
-        val at = if (keepPending && st.sig == sig && st.next != null && st.next > now) st.next
-            else WfLogic.nextFire(if (n.type == "trigger_webhook") mapOf("mode" to "interval", "minutes" to "1") else n.config, now, lastFire = st.last.takeIf { st.sig == sig }) ?: return
+        val at = WfSchedulePlan.next(if (n.type == "trigger_webhook") mapOf("mode" to "interval", "minutes" to "1") else n.config, sig, st, now, keepPending) ?: return
         WfScheduleState.setNext(ctx, wfId, n.id, at, sig)
         // 1) alarme exato
         runCatching {
