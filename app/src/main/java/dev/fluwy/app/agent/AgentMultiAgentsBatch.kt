@@ -195,26 +195,28 @@ internal suspend fun AgentRunner.runMultiAgentsBatch(sessionId: String, tasksJso
             val initialTokens = initial?.let { it.tokensIn + it.tokensOut } ?: 0L
             try {
                 store.replaceItem(sessionId, parentStep.copy(args = "Executando", result = "Agente em execução no workspace isolado."))
-                loop(child.id, maxStepsOverride = 30, tokenBudgetOverride = budget)
-                val finished = store.session(child.id)
-                val assistant = finished?.items?.lastOrNull { it is ChatItem.Assistant } as? ChatItem.Assistant
-                val errors = finished?.items?.filterIsInstance<ChatItem.Error>()?.map { it.text }.orEmpty()
-                val workerStatus = finished?.status
-                val usage = ((finished?.tokensIn ?: 0L) + (finished?.tokensOut ?: 0L) - initialTokens).coerceAtLeast(0L)
-                val outcome = WorkerOutcome(child.id, tasks[workerIndex], workerStatus, assistant?.text.orEmpty(), errors, usage)
-                outcomes[child.id] = outcome
-                val label = when {
-                    outcome.completed -> "Pronto para integração"
-                    workerStatus == SessionStatus.STOPPED -> "Cancelado"
-                    workerStatus == SessionStatus.WAITING_USER -> "Precisa de intervenção"
-                    workerStatus == SessionStatus.ERROR || errors.isNotEmpty() -> "Falhou"
-                    else -> "Parcial / não validado"
+                val verdict = WorkerRunPolicy.execute(WorkerRunPolicy.DEFAULT_TIMEOUT_MS,
+                    block = { loop(child.id, maxStepsOverride = 30, tokenBudgetOverride = budget, budgetCountsOutputOnly = true) },
+                    snapshot = {
+                        val f = store.session(child.id)
+                        val assistant = f?.items?.lastOrNull { it is ChatItem.Assistant } as? ChatItem.Assistant
+                        WorkerRunPolicy.Snapshot(f?.status, (f?.llmCalls ?: 0) - (initial?.llmCalls ?: 0),
+                            ((f?.tokensIn ?: 0L) + (f?.tokensOut ?: 0L) - initialTokens).coerceAtLeast(0L),
+                            assistant?.text.orEmpty(), f?.items?.filterIsInstance<ChatItem.Error>()?.map { it.text }.orEmpty())
+                    })
+                if (!verdict.ok) {
+                    store.editSession(child.id) { it.copy(status = verdict.status) }
+                    verdict.errors.lastOrNull()?.let { store.addItemUnique(child.id, ChatItem.Error(text = it)) }
+                    runCatching { dev.fluwy.app.diag.ErrorLog.log("agent", "Worker " + (workerIndex + 1) + " " + verdict.label + ": " + verdict.errors.joinToString(" | ").take(500), sessionId, "multi_agents") }
                 }
-                val details = "Estado: " + label + " (" + (workerStatus ?: "desconhecido") + "). Uso registrado: " +
-                    usage + " tokens. Testes agregados ainda não executados.\n" +
-                    (outcome.summary.ifBlank { errors.firstOrNull() ?: "Nenhum relatório final foi produzido." })
-                store.replaceItem(sessionId, parentStep.copy(args = label, result = details.take(1800),
-                    status = if (outcome.completed) StepStatus.OK else StepStatus.ERROR))
+                val outcome = WorkerOutcome(child.id, tasks[workerIndex], verdict.status, verdict.report, verdict.errors, verdict.tokens)
+                outcomes[child.id] = outcome
+                val details = "Estado: " + verdict.label + " (" + verdict.status + "). Uso registrado: " +
+                    verdict.tokens + " tokens. Testes agregados ainda não executados.\n" +
+                    (verdict.errors.joinToString("\n").takeIf { it.isNotBlank() }?.let { "Erro: " + it + "\n" } ?: "") +
+                    verdict.report.ifBlank { "Nenhum relatório final foi produzido." }
+                store.replaceItem(sessionId, parentStep.copy(args = verdict.label, result = details.take(1800),
+                    status = if (verdict.ok) StepStatus.OK else StepStatus.ERROR))
             } catch (cancel: kotlinx.coroutines.CancellationException) {
                 store.editSession(child.id) { it.copy(status = SessionStatus.STOPPED) }
                 outcomes[child.id] = WorkerOutcome(child.id, tasks[workerIndex], SessionStatus.STOPPED, "",
@@ -241,6 +243,8 @@ internal suspend fun AgentRunner.runMultiAgentsBatch(sessionId: String, tasksJso
     val report = StringBuilder().apply {
         appendLine("Parallel Agent Engine: " + workers.size + " worker(s), orçamento configurado de " + budget + " tokens por worker.")
         appendLine("Conclusão textual não certifica compilação nem testes do projeto agregado.")
+        val failed = workers.count { outcomes[it.id]?.completed != true }
+        if (failed > 0) appendLine("FALHA: " + failed + " de " + workers.size + " worker(s) não concluíram (veja Erros abaixo); não trate o resultado como pronto.")
         workers.forEachIndexed { index, child ->
             val outcome = outcomes[child.id]
             appendLine()

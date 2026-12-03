@@ -1105,7 +1105,7 @@ class AgentRunner(
         val errors: List<String>,
         val tokenUsage: Long
     ) {
-        val completed: Boolean get() = status == SessionStatus.DONE && errors.isEmpty()
+        val completed: Boolean get() = status == SessionStatus.DONE && errors.isEmpty() && tokenUsage > 0
     }
 
     fun workspace(sessionId: String): File = sandbox.workspaceFor(sessionId)

@@ -227,3 +227,17 @@ UI: cada webhook aparece DENTRO do grupo da sua API (`WebhookGrouping`: whatsapp
 
 ## Lista dinâmica (`ask_select`)
 Card de seleção múltipla (busca, "Selecionar todos" sobre os itens filtrados, contador, Confirmar; LazyColumn para centenas de itens) — `ui/SelectCard.kt`, modelo puro em `agent/SelectModel.kt`, ferramenta em `agent/AgentSelectTool.kt`. Fontes: `items` do modelo, `whatsapp_contacts|whatsapp_groups|whatsapp_chats` (paginado via `whatsapp_chats`), `files` (workspace) e `webapi:<slug>` (só APIs sem efeito externo). Ao confirmar, o chat mostra o chip "Selecionados: N" e o modelo recebe só os ids. Quando o usuário pede envio pelo WhatsApp sem destinatário, o agente abre `ask_select source=whatsapp_contacts`.
+
+## Zero browser: http primeiro (diag10)
+- O browser serve para **criar/mapear** a Web API. Após uma execução browser com sucesso, `WebApiSpecDiscovery` lê o tráfego fetch/XHR da própria página (inspetor de rede), repete cada endpoint JSON do mesmo site por http direto, localiza o maior array de resultados e troca os valores dos argumentos por `{{param}}`. Só vira `mode=http` se `WebApiPromotion` confirmar os mesmos dados (`WebApiAutoHttp`, no máx. 1×/dia por API).
+- Login: a especificação usa `use_cookies=true` — o mesmo cookie jar do browser do app; senhas e tokens nunca são extraídos nem gravados.
+- Execução: http primeiro; cai para o browser (o `code` é mantido) só em falha estrutural (`WebApiHttpFallback`: HTTP 400/401/404/410/422, resposta não-JSON, mapeamento/especificação inválidos). Verificação humana, 429/403 e rede fora **não** caem para o browser.
+- Verificação pendente: `HostVerificationGate` (em `WebApiHub.call`) bloqueia o site para todos os caminhos (agente, workers, fluxos, gatilhos, webhooks, Hub) até o usuário concluir; o botão Concluir confere no máximo 1× a cada 10 s; um único card por site.
+- Limites: nada de solucionar/contornar captcha, falsificar fingerprint/UA ou trocar IP/proxy para evadir bloqueio. Refresh automático de tokens CSRF/app tokens da página ainda não é feito — endpoints que exigem esses tokens continuam no browser.
+
+### Mercado Livre pela API oficial
+A busca pública `https://api.mercadolibre.com/sites/MLB/search?q=...` passou a exigir token OAuth. Para usá-la sem browser:
+1. Crie um app seu em https://developers.mercadolivre.com.br (Minhas aplicações → Criar), com redirect URI próprio.
+2. Gere o access token pelo fluxo OAuth (authorization code) da documentação oficial e guarde-o no Cofre (ex.: `ml_token`); ele expira em 6 h — renove com o refresh token.
+3. Crie uma Web API `mode=http`: `url=https://api.mercadolibre.com/sites/MLB/search?q={{query}}&offset={{offset}}&limit={{limit}}`, cabeçalho `Authorization: Bearer {{secret:ml_token}}`, `results_path=$.results`.
+Assim a busca não passa pela página `lista.mercadolivre.com.br` nem pelo captcha dela.

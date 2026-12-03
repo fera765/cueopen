@@ -45,6 +45,9 @@ object HumanVerifications {
     /** Pendência ainda não resolvida da conversa (o agente fica pausado e não repete a chamada). */
     fun active(sessionId: String): Pending? = _all.value.values.lastOrNull { it.sessionId == sessionId && it.status != Status.RESOLVED }
 
+    /** Pendência aberta para o site em qualquer conversa (card único por site). */
+    fun activeForDomain(domain: String): Pending? = _all.value.values.lastOrNull { it.domain == domain && it.status != Status.RESOLVED }
+
     /** Concluir: passa a CHECKING só uma vez por vez (toques repetidos não reexecutam em paralelo). */
     fun beginCheck(id: String): Pending? = synchronized(this) {
         val p = _all.value[id]?.takeIf { it.status == Status.PENDING } ?: return null

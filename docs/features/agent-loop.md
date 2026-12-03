@@ -190,3 +190,8 @@ Ciclo no código, sem aumentar prompts:
 - `poll:<slug>` (1–8×): espaça o intervalo do webhook após falhas (`WebhookPollPolicy.intervalMs`; resultado do poll vai para `TuneHooks.onPoll`).
 - `model:<tipo>`: modelo preferido por tipo de tarefa, só entre o principal e os alternativos configurados e só quando o agente não fixou modelo (`primaryModel`).
 Avaliação A/B simples: após 6 usos da métrica, se a taxa de sucesso cair >10 pontos em relação à base, o ajuste se desliga e volta ao valor anterior. O painel "Aprendizado do agente" lista cada ajuste (antes → depois, motivo, estado) com botão Reverter; o ActivityLog registra "autoajuste". Os ganchos (`TuneHooks`) ficam neutros até o agente ser criado.
+
+## Workers (multi_agents / exército) — diag10
+- O orçamento `budget_tokens` do multi_agents conta só tokens de **saída** (`loop(..., budgetCountsOutputOnly = true)`). Antes comparava 6000 tokens com ~30 mil de entrada estimada: o worker saía como DONE sem nenhuma chamada ao modelo.
+- `WorkerRunPolicy`: worker sem chamada ao modelo, com 0 tokens ou sem relatório é **Falhou** (nunca DONE); tempo limite de 15 min; exceção vira erro visível; o relatório ao orquestrador começa com `FALHA: n de m worker(s)…`. No exército, worker sem chamada ao modelo também é reprovado.
+- Orçamento que não cabe nem a primeira chamada vira erro visível (`ChatItem.Error`) em vez de DONE silencioso.

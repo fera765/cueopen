@@ -84,6 +84,12 @@ object WebApiHub {
         if (WebApiModeAdvisor.effectiveMode(a) == "http") WebApiHttpRunner.run(a, args, secrets,
             cookies = { u -> runCatching { android.webkit.CookieManager.getInstance().getCookie(u) }.getOrNull() },
             client = { FluwyApp.instance.proxyHttpClient(dev.fluwy.app.proxy.ProxyScope.BROWSER, it) }, dryRun = dryRun)
+            .let { out ->
+                // http primeiro; browser só quando o http falhou por motivo estrutural e a API tem code de browser.
+                if (dryRun || !WebApiHttpFallback.structural(out) || a.code.isBlank()) out
+                else WebApiRunner.run(ctx, a.copy(mode = "browser"), args, workspace = workspace, onChunk = onChunk)
+                    .also { dev.fluwy.app.diag.ActivityLog.write("webapi", "${a.slug}: http falhou (${WebApiHttpFallback.reason(out)}); usado o browser") }
+            }
         else WebApiRunner.run(ctx, a, args, workspace = workspace, onChunk = onChunk)
 
     /** Executa e registra estatísticas. */
@@ -91,7 +97,11 @@ object WebApiHub {
         val missing = a.params.filter { it.required && (args0[it.name] as? JsonPrimitive)?.content.isNullOrBlank() }.map { it.name }
         if (missing.isNotEmpty()) return """{"api":"${a.slug}","ok":false,"error":"faltam argumentos: ${missing.joinToString()}"}"""
         // Regras do usuário para o WhatsApp (bloqueados / só permitidos / sem grupos): sempre do app, nunca do modelo.
-        val args = if (a.slug.startsWith("whatsapp_")) JsonObject(args0 - "__wa_policy" + ("__wa_policy" to WhatsAppHub.policyJson(ctx))) else args0
+        val userCheck = (args0[HostVerificationGate.CHECK_ARG] as? JsonPrimitive)?.content == "true"
+        val args = (if (a.slug.startsWith("whatsapp_")) JsonObject(args0 - "__wa_policy" + ("__wa_policy" to WhatsAppHub.policyJson(ctx))) else args0)
+            .let { if (userCheck) JsonObject(it - HostVerificationGate.CHECK_ARG) else it }
+        // Verificação humana pendente neste site: nenhum caminho (agente, worker, fluxo, gatilho, retry) bate de novo nele.
+        if (!HostVerificationGate.allow(a.urlTemplate, userCheck)) return HostVerificationGate.blockedJson(a.slug, a.urlTemplate)
         val dry = args["__dry_run"]?.let { (it as? JsonPrimitive)?.content == "true" } == true
         // Leitura repetida com os mesmos args dentro do TTL: devolve do cache (menos requisições → menos bloqueios).
         val cacheable = !dry && onChunk == null && WebApiRetryPolicy.idempotent(a.slug, a.sensitive) && !a.slug.startsWith("whatsapp_")
@@ -102,6 +112,8 @@ object WebApiHub {
             .let { WebApiEmptyResult.mark(it, dev.fluwy.app.prompts.Prompts.render("webapi.empty_hint")) }
             .also { if (a.slug.startsWith("whatsapp_send")) WaSelfChat.rememberFromResult(it) }
         val ok = out.contains("\"ok\":true")
+        if (dev.fluwy.app.agent.HumanVerifications.needsHuman(out)) HostVerificationGate.hold(a.urlTemplate)
+        else if (ok) HostVerificationGate.release(a.urlTemplate)
         if (!dry) runCatching { WebApiAutoHttp.maybeMigrate(ctx, a, args, out) }
         if (cacheable && !out.contains("\"empty\":true")) WebApiResponseCache.put(ck, out, a.cacheTtlS)
         val store = FluwyApp.instance.store
