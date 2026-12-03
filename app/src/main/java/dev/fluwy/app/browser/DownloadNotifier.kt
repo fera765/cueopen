@@ -3,6 +3,7 @@ package dev.fluwy.app.browser
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import dev.fluwy.app.FluwyApp
+import dev.fluwy.app.notify.NotificationCenter
 
 /** Notificação de progresso de um download do browser (atualiza no máximo a cada 700 ms). */
 internal class DownloadNotifier(private val name: String) {
@@ -27,10 +28,8 @@ internal class DownloadNotifier(private val name: String) {
     fun finish(ok: Boolean, sessionId: String) {
         runCatching { NotificationManagerCompat.from(FluwyApp.instance).cancel(id) }
         runCatching {
-            val nc = dev.fluwy.app.notify.NotificationCenter
-            val P = dev.fluwy.app.notify.NotificationCenter.Priority; val C = dev.fluwy.app.notify.NotificationCenter.Category
-            nc.post(if (ok) "Download concluído" else "Download falhou", name,
-                if (ok) P.NORMAL else P.HIGH, if (ok) C.DONE else C.FAILURE, sessionId,
+            NotificationCenter.post(if (ok) "Download concluído" else "Download falhou", name,
+                if (ok) NotificationCenter.Priority.NORMAL else NotificationCenter.Priority.HIGH, if (ok) NotificationCenter.Category.DONE else NotificationCenter.Category.FAILURE, sessionId,
                 dedupeKey = "download|$sessionId|$name|$ok")
         }
     }
