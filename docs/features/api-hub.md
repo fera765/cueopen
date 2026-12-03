@@ -252,3 +252,8 @@ Assim a busca não passa pela página `lista.mercadolivre.com.br` nem pelo captc
 2. `NetCapture`: correlaciona por id, deduplica, filtra estáticos/telemetria, agrupa por template (`/items/{param}`), detecta paginação/busca e tokens dinâmicos (valor na página → refresh; Authorization → sessão). HAR-like redigido em `.fluwy/out/<slug>.har.json`.
 3. `WebApiGuidedCreate`: candidatas http GET/POST de leitura (URL/corpo com `{{param}}`, headers relevantes, cookies só via `use_cookies`, csrf por `refresh` → `{{token:csrf}}`), testadas com os args; promove http se trouxer os mesmos dados, senão mantém browser; salva `outputSchema`.
 - Proibido: contornar captcha, falsificar UA/fingerprint, rotação de IP/proxy.
+
+## Teste sempre com os args atuais
+- A aba reaproveitada só é reusada com a URL INTEIRA igual (antes ignorava a query: "?q=nova" devolvia a página da consulta antiga); rascunho `teste` sempre navega. O resultado traz `requested_url`; teste com template parametrizado cuja URL não contém os args atuais FALHA com o motivo.
+- Herança de url_template do último teste aprovado só quando tem placeholders (`${…}`/`{{…}}`).
+- webapi_save sem teste correspondente: "ERRO: falta teste aprovado — <o que difere>" (não é política de segurança); comparação tolera espaços nas pontas.

@@ -131,6 +131,7 @@ object WebApiRunner {
         val argsJs = full.toString()
         var stage = "montar a URL"
         var dismissed: List<String> = emptyList()
+        var effectiveUrl: String? = null
         val out = withTimeoutOrNull(timeoutMs) {
             // WhatsApp Web só funciona em modo desktop (no mobile redireciona para /mobile/): força, mesmo com o chip em Mobile.
             val wantDesktop = a.desktop || a.urlTemplate.contains("web.whatsapp.com")
@@ -142,14 +143,17 @@ object WebApiRunner {
                 // Página anterior pesada/travada (Gmail) não respondia em 15 s: em falha, monta numa página em branco.
                 h.runJsQuiet(tpl).trim().takeIf { WebApiRetryPolicy.isHttpUrl(it) } ?: run { h.navigate("about:blank"); h.runJsQuiet(tpl).trim() }
             }
+            effectiveUrl = url
             if (!WebApiRetryPolicy.isHttpUrl(url))
                 return@withTimeoutOrNull err(a, full, "URL inválida a partir do template: ${url.take(200)}")
             // 2) Carrega com a espera completa do browser do app (redirecionamentos, SPA, conteúdo estável).
             // Mesma página já aberta (ex.: WhatsApp Web carregado): não recarrega — chamadas seguidas ficam instantâneas.
             val here = h.currentUrl()
-            fun base(u: String) = u.substringBefore('#').substringBefore('?').trimEnd('/')
+            // Compara a URL inteira (com a query): antes só o caminho — "?q=outra" reaproveitava a página da consulta antiga.
+            fun base(u: String) = u.substringBefore('#').trimEnd('/')
             val vt = !url.contains("web.whatsapp.com")
-            val reused = !(base(here) != base(url) || here.isBlank())
+            // Teste de rascunho sempre navega (resultado nunca vem da página anterior).
+            val reused = !(base(here) != base(url) || here.isBlank() || a.name == "teste")
             if (!reused) {
                 stage = "carregar $url"
                 // Aba virtual: guarda o sessionStorage da origem que sai e restaura o da que entra.
@@ -224,7 +228,8 @@ object WebApiRunner {
             if (o["ok"]?.jsonPrimitive?.contentOrNull != "true") return@withTimeoutOrNull err(a, full, o["error"]?.jsonPrimitive?.contentOrNull ?: "erro no código", o["url"]?.jsonPrimitive?.contentOrNull)
             envelope(a, full, o["url"]?.jsonPrimitive?.contentOrNull.orEmpty(), o["data"], System.currentTimeMillis() - started, dismissed)
         }
-        val res = out ?: err(a, full, "tempo esgotado (${timeoutMs / 1000}s) na etapa: " + WebApiRetryPolicy.stageLabel(stage, timedOut = true))
+        val res = (out ?: err(a, full, "tempo esgotado (${timeoutMs / 1000}s) na etapa: " + WebApiRetryPolicy.stageLabel(stage, timedOut = true)))
+            .let { r -> effectiveUrl?.takeIf { r.startsWith("{") && !r.contains("\"requested_url\"") }?.let { u -> r.replaceFirst("{", "{\"requested_url\":" + JsonPrimitive(u) + ",") } ?: r }
         val ok = res.contains("\"ok\":true")
         val count = runCatching { (Json.parseToJsonElement(res).jsonObject["results"] as? kotlinx.serialization.json.JsonArray)?.size?.toString() }.getOrNull()
             ?: Regex("\"count\":(\\d+)").find(res)?.groupValues?.get(1) ?: "sem campo results"

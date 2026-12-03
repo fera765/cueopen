@@ -346,8 +346,10 @@ internal suspend fun AgentRunner.webApiToolResolved(sessionId: String, name: Str
             val targs = if (acts) JsonObject(args + mapOf("__dry_run" to JsonPrimitive("true"), "confirmed" to JsonPrimitive("true"))) else args
             val out = dev.fluwy.app.browser.WebApiHub.dryOk("teste", dev.fluwy.app.browser.WebApiRunner.run(ctx, draft, targs, workspace = workspace(sessionId)))
                 .let { materializeBinary(sessionId, s("slug").ifBlank { "teste" }, it) }
-            val passed = out.contains("\"ok\":true") && Regex("\"results\":\\[\\s*\\{").containsMatchIn(out)
-            if (passed) { webApiPassed[sessionId] = (s("url_template") + "\u0000" + s("code")).hashCode(); webApiTests.remove(sessionId) }
+            val argMiss = WebApiSaveGate.urlMissesArgs(s("url_template"), Regex("\"requested_url\":\"([^\"]*)\"").find(out)?.groupValues?.get(1), args)
+            val passed = out.contains("\"ok\":true") && Regex("\"results\":\\[\\s*\\{").containsMatchIn(out) && argMiss == null
+            if (argMiss != null) return ToolResult("FALHOU — motivo: $argMiss:\n" + out.take(4_000))
+            if (passed) { webApiPassed[sessionId] = WebApiSaveGate.key(s("url_template"), s("code")); webApiTests.remove(sessionId) }
             val net = runCatching { dev.fluwy.app.browser.WebApiRunner.network() }.getOrDefault("").takeIf { it.isNotBlank() && !it.startsWith("(sem valor") }
             return ToolResult((if (passed) "PASSOU" else "FALHOU — motivo: " + dev.fluwy.app.browser.WebApiPackage.failureReason(out)) + (if (passed) "" else " (falha seguida $nTests/12)") +
                 (if (net != null) "\nRequisições fetch/XHR que a página fez (dados podem vir prontos daqui — use api.replay/api.waitResponse):\n${net.take(3000)}" else "") +
@@ -357,7 +359,7 @@ internal suspend fun AgentRunner.webApiToolResolved(sessionId: String, name: Str
             val slug = s("slug").trim()
             if (!dev.fluwy.app.browser.WebApiHub.validSlug(slug)) return ToolResult("ERRO: slug inválido (minúsculas, números e _, 3–40, começando por letra).")
             if (s("url_template").isBlank()) return ToolResult("ERRO: informe url_template (modo browser) ou mode=\"http\" com a especificação http.")
-            if (webApiPassed[sessionId] != (s("url_template") + "\u0000" + s("code")).hashCode()) return ToolResult("RECUSADO: rode webapi_test com este mesmo url_template e code até PASSAR antes de salvar.")
+            if (webApiPassed[sessionId] != WebApiSaveGate.key(s("url_template"), s("code"))) return ToolResult(WebApiSaveGate.untestedReason(webApiPassedTemplate[sessionId], s("url_template"), webApiPassed[sessionId] != null))
             val params = runCatching { kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.decodeFromString<List<dev.fluwy.app.data.WebApiParam>>(s("params").ifBlank { "[]" }) }
                 .getOrElse { return ToolResult("ERRO: params não é uma lista JSON válida: ${it.message?.take(160)}") }
             store.upsertWebApi(dev.fluwy.app.data.WebApi(slug = slug, name = s("name").ifBlank { slug }, description = s("description"), urlTemplate = s("url_template"),
