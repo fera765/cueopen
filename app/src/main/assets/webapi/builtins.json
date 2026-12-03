@@ -267,14 +267,28 @@
   "source": "nativa",
   "slug": "whatsapp_send_file",
   "name": "WhatsApp · enviar arquivo/foto/vídeo/áudio",
-  "description": "Envia UM arquivo para UMA conversa: imagem, vídeo, áudio, documento ou figurinha. Use file_path (arquivo da área de trabalho) ou file (data URL/URL).",
+  "description": "Envia UM arquivo para um ou vários destinatários: imagem, vídeo, áudio (mp3 ou voz), documento ou figurinha. Use attach (pix:…, caminho do workspace ou URL), file_path ou file (data URL/URL).",
   "code": "await api.waReady(40000, args);\nconst chatId = await api.waChatId(args.to);\nlet file = String(args.file || '');\nif (!file) throw new Error('informe file_path (arquivo da área de trabalho) ou file (data URL ou URL https)');\nif (/^https?:/i.test(file)) { const res = await fetch(file); if (!res.ok) throw new Error('não consegui baixar o arquivo: HTTP ' + res.status); file = await api.blobToDataUrl(await res.blob()); }\nif (!/^data:/.test(file)) throw new Error('file precisa ser data URL ou URL https');\nconst mime = (file.match(/^data:([^;,]+)/) || [])[1] || 'application/octet-stream';\nlet type = String(args.type || 'auto');\nif (type === 'auto') type = mime.startsWith('image/') ? 'image' : mime.startsWith('video/') ? 'video' : mime.startsWith('audio/') ? 'audio' : 'document';\nif (!['image','video','audio','document','sticker'].includes(type)) throw new Error('type inválido');\nconst caption = String(args.caption || '').slice(0, 1024);\nconst commit = await api.waGuard(args, chatId, 'file:' + type + ':' + file.length + ':' + caption);\nawait api.waTyping(chatId, caption.length + 20, type === 'audio');\nconst opts = Object.assign({ type, createChat: String(args.allow_new) === 'true' }, api.waQuote(args));\nif (caption && type !== 'audio' && type !== 'sticker') opts.caption = caption;\nif (args.filename) opts.filename = String(args.filename);\nif (type === 'audio' && String(args.voice) === 'true') opts.isPtt = true;\nconst r = await api.waSend(WPP.chat.sendFileMessage, chatId, file, opts);\ncommit();\nreturn api.waSent(r, chatId, { type, mime });",
   "params": [
    {
     "name": "to",
     "type": "string",
-    "description": "Número com DDI, id do chat ou nome do contato",
+    "description": "Número com DDI, id do chat ou nome; lista (até 20) envia a cada um com uma confirmação",
     "required": true,
+    "default": ""
+   },
+   {
+    "name": "attach",
+    "type": "string",
+    "description": "Anexo: pix:… (de pix_qr), caminho do workspace ou URL https",
+    "required": false,
+    "default": ""
+   },
+   {
+    "name": "as",
+    "type": "string",
+    "description": "Só com attach=pix:…: image|code|both",
+    "required": false,
     "default": ""
    },
    {
@@ -315,7 +329,7 @@
    {
     "name": "voice",
     "type": "boolean",
-    "description": "true = áudio como mensagem de voz",
+    "description": "true = mensagem de voz gravada (mp3/m4a viram ogg/opus)",
     "required": false,
     "default": "false"
    },

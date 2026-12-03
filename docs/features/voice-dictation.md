@@ -26,6 +26,14 @@ Botão microfone ao lado do `+` no composer do chat (`ui/Composer.kt` + `ui/Dict
   com backoff até 3 vezes; falha do on-device troca para o sistema; AUDIO/permissão param. O parcial em curso é
   sempre salvo antes. Erros vão ao diagnóstico (`ErrorLog`, fonte `ditado`) só com código e motor — nunca áudio/texto.
 
+## Máquina de estados (`DictationMachine`)
+Um único `SpeechRecognizer` por gravação, na main thread. Cada tentativa termina em exatamente um onResults/onError;
+callbacks repetidos/atrasados são ignorados (evita duplicar texto). Reinício só depois desse fim: 250 ms após
+resultados, 400 ms após silêncio; BUSY cancela e espera 800 ms (recria só se repetir); reabrir logo após destruir
+espera 400 ms. Google (`googlequicksearchbox`, depois `tts`) é preferido (`SpeechRecognizers.createForDictation`).
+Silêncios de fim de fala: 5 s/4 s. Os streams de notificação/sistema/mídia ficam mudos durante o reinício (beep) e
+voltam ao ficar pronto ou ao parar. Testes: `DictationMachineTest`.
+
 ## Por que não Whisper
 O app não embute Whisper (ele só foi usado no laboratório de voz, `tools/voice_lab3`). whisper.cpp exigiria JNI/NDK,
 modelo de 40–150 MB e não dá parciais em tempo real com boa precisão em pt-BR no tiny/base; o reconhecedor on-device

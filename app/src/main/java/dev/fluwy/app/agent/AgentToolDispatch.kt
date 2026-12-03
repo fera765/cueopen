@@ -372,6 +372,7 @@ internal suspend fun AgentRunner.runTool(
             return ToolResult((if (ok.isNotEmpty()) "Carregado: ${ok.joinToString()}. As ferramentas aparecem na sua próxima resposta." else "Nada carregado.") +
                 (if (bad.isNotEmpty()) " Desconhecidos: ${bad.joinToString()} — use os nomes do índice 'Ferramentas sob demanda'." else ""))
         }
+        "ask_select" -> return askSelectTool(sessionId, a)
         "ask_question" -> {
             if (autoSectionSession(sessionId)) return ToolResult("MODO AUTÔNOMO: o usuário não vai responder. Decida você mesmo a melhor opção com os dados que tem, registre a escolha em 1 frase e continue o trabalho agora.")
             askQuestionGuard(sessionId)?.let { return it }
@@ -528,7 +529,7 @@ internal suspend fun AgentRunner.executeTool(
         SolanaNetwork.valueOf(stored)
     }.getOrNull()
     val inv = ToolInvocation(sessionId, call, a, cwd, step, title, kind, executionId, model, visualInspectionUsed, accessibilityReadScreenCompleted)
-    (walletTools(inv) ?: workspaceTools(inv) ?: browserTools(inv) ?: deviceTools(inv))?.let { return it }
+    (walletTools(inv) ?: nativeImageTools(inv) ?: workspaceTools(inv) ?: browserTools(inv) ?: deviceTools(inv))?.let { return it }
     return when (call.name) {
         "build_team" -> runBuildTeam(sessionId, call.argsJson)
         "workflow_manage" -> workflowTool(call.argsJson)

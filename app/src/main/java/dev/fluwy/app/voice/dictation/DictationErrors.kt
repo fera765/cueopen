@@ -32,6 +32,6 @@ object DictationErrors {
             if (code == NETWORK || code == NETWORK_TIMEOUT || code == SERVER) "Sem conexão para o reconhecimento de voz."
             else if (code == BUSY) "O reconhecedor de voz está ocupado. Tente novamente." else "Falha no reconhecimento de voz (código $code)."
         )
-        else -> Action.Recreate(300L * (errorsInRow + 1))
+        else -> Action.Recreate(if (code == BUSY) 800L * (errorsInRow + 1) else 500L * (errorsInRow + 1))
     }
 }

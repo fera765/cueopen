@@ -40,7 +40,14 @@ object ProviderModels {
         val completionPrice: Double? = null,
         val supportedParameters: Set<String> = emptySet(),
         val apiFamily: String? = null,
+        /** Saídas do modelo ("text", "image"…) quando o catálogo informa (OpenRouter architecture.output_modalities). */
+        val outputModalities: Set<String> = emptySet(),
     )
+
+    /** Catálogo já em cache (sem rede); vazio se ainda não carregado. */
+    fun cached(baseUrl: String, apiKey: String, cacheScope: String = ""): List<Model> = runCatching {
+        cache["${modelsEndpoint(baseUrl)}|${fingerprint(apiKey)}|scope=$cacheScope"]?.models
+    }.getOrNull().orEmpty()
 
     /** Modelo sem custo: preço zero informado pelo provedor ou marcado como gratuito no ID (":free", "-free"). */
     fun isFree(m: Model): Boolean =
@@ -172,8 +179,17 @@ object ProviderModels {
                 completionPrice = pricing?.number("completion")?.times(1_000_000.0),
                 supportedParameters = parameters,
                 apiFamily = o.text("api_family") ?: o.text("api") ?: o.text("endpoint"),
+                outputModalities = outputModalities(o),
             )
         }.distinctBy { it.id }
+    }
+
+    private fun outputModalities(o: JsonObject): Set<String> {
+        val arch = o["architecture"] as? JsonObject
+        val list = (arch?.get("output_modalities") ?: o["output_modalities"]) as? JsonArray
+        list?.let { a -> return a.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.lowercase() }.toSet() }
+        val modality = (arch?.get("modality") as? JsonPrimitive)?.contentOrNull ?: return emptySet()
+        return modality.substringAfter("->", "").split('+').map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
     }
 
     fun search(list: List<Model>, q: String): List<Model> {

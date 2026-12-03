@@ -21,9 +21,9 @@ import java.util.concurrent.ConcurrentHashMap
 object ToolContextPlanner {
     /** Grupos de ferramentas nativas (o nome do grupo é o que o modelo passa em tools_load). */
     val GROUPS: Map<String, Set<String>> = linkedMapOf(
-        "core" to setOf("update_plan", "shell", "file_write", "file_edit", "file_read", "file_list", "file_search", "web_search", "web_fetch", "webapi_list", "webapi_get", "webapi_call", "complete_step", "show_file",
+        "core" to setOf("update_plan", "shell", "file_write", "file_edit", "file_read", "file_list", "file_search", "web_search", "web_fetch", "webapi_list", "webapi_get", "webapi_call", "complete_step", "show_file", "image_generate",
             "browser_navigate", "browser_sessions", "browser_read", "browser_snapshot", "browser_click", "browser_type", "browser_scroll", "browser_back", "browser_wait_for",
-            "notes_write", "notes_read", "exploration_note", "knowledge_search", "memory_save", "memory_search", "memory", "skill_load", "skill_create", "skill_edit", "agent_set_avatar", "ask_user", "ask_question", "ask_secure", "finish", "tools_load", "show_cards", "notify", "reply_audio",
+            "notes_write", "notes_read", "exploration_note", "knowledge_search", "memory_save", "memory_search", "memory", "skill_load", "skill_create", "skill_edit", "agent_set_avatar", "ask_user", "ask_question", "ask_select", "ask_secure", "finish", "tools_load", "show_cards", "notify", "reply_audio",
             "conectores_listar", "conector_acoes", "conector_executar"),
         "web_dev" to setOf("browser_js", "browser_network", "browser_console"),
         "agents" to setOf("multi_agents"),

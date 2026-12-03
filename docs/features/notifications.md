@@ -21,3 +21,6 @@ Toda notificação passa por `notify/NotificationCenter.post`; o destino do toqu
 
 ## Entrega
 `PendingIntent` com `requestCode` estável por destino (SHA-256 da URI), `FLAG_IMMUTABLE|FLAG_UPDATE_CURRENT`, `autoCancel`. `MainActivity` trata `onCreate` e `onNewIntent` (app fechado, em segundo plano ou aberto; na tela de bloqueio o Android pede o desbloqueio antes). Destino inexistente: abre a lista correspondente com um aviso curto.
+
+## Chat visível
+Com o app em primeiro plano e a conversa aberta na tela (`notify/VisibleChat`, ligado no ON_RESUME/ON_PAUSE do `ChatScreen`), avisos daquele chat não vão para a bandeja e entram no histórico já lidos; ao abrir o chat as notificações pendentes dele são canceladas. Outros chats/tipos, app em segundo plano ou tela bloqueada notificam normalmente. Teste: `VisibleChatTest`.

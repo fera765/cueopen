@@ -140,7 +140,7 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
     val repeatGuard = failureGuards.getOrPut(sessionId) { RepeatedToolFailureGuard() }
     var uselessCompactions = 0
     var roundNo = 0; var lastEpoch = ctxMgr.clearEpochOf(sessionId); var epochChangedAt = -100
-    val controlTools = setOf("tools_load", "sleep", "set_schedule", "ask_user", "ask_question", "ask_secure", "finish", "complete_step", "notes_write", "notes_read")
+    val controlTools = setOf("tools_load", "sleep", "set_schedule", "ask_user", "ask_question", "ask_select", "ask_secure", "finish", "complete_step", "notes_write", "notes_read")
     while (scope.isActive) {
         val workerUsed = if (tokenBudgetOverride != null) {
             ((store.session(sessionId)?.let { it.tokensIn + it.tokensOut } ?: startingTokens) - startingTokens).coerceAtLeast(0)

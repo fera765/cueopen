@@ -1,7 +1,10 @@
 package dev.fluwy.app.voice.dictation
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -14,10 +17,10 @@ import dev.fluwy.app.assistant.SpeechRecognizers
 import dev.fluwy.app.diag.ErrorLog
 
 /**
- * Motor do ditado: SpeechRecognizer contínuo. Prefere o reconhecedor on-device (Android 13+, sem rede, menor
- * latência) e cai para o reconhecedor do sistema se ele não existir ou falhar. A cada fim de segmento (pausa
- * na fala) entrega o texto final e reinicia a escuta, sem perder nada. Callbacks vêm na main thread.
- * O microfone é do reconhecedor: [cancel] o libera na hora. Logs só com códigos, nunca áudio ou texto.
+ * Motor do ditado: um único SpeechRecognizer por gravação, sempre na main thread, dirigido pela
+ * [DictationMachine]. Prefere o on-device (Android 13+) e cai para o reconhecedor do Google/sistema.
+ * Reinícios só depois de onResults/onError, com atraso, e com os sons de sistema silenciados (beep).
+ * [cancel] libera o microfone na hora. Logs só com códigos, nunca áudio ou texto.
  */
 class DictationEngine(private val ctx: Context, private val cb: Callbacks) {
     interface Callbacks {
@@ -30,37 +33,44 @@ class DictationEngine(private val ctx: Context, private val cb: Callbacks) {
     }
 
     private val main = Handler(Looper.getMainLooper())
+    private val audio = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     private var recognizer: SpeechRecognizer? = null
     private var onDevice = false
     private var onDeviceFailed = false
-    private var gen = 0
-    private var errorsInRow = 0
-    private var lastPartial = ""
-    private var lastHeardAt = 0L
+    private var machine: DictationMachine? = null
+    private var destroyedAt = 0L
     private var lang = "pt-BR"
+    private val muted = mutableListOf<Int>()
 
     val available: Boolean get() = onDeviceAvailable() || SpeechRecognizer.isRecognitionAvailable(ctx)
 
     fun start(language: String) {
         cancel()
-        lang = language; errorsInRow = 0; lastPartial = ""; lastHeardAt = SystemClock.elapsedRealtime()
-        if (!create()) { cb.onStopped("O reconhecimento de voz não está disponível neste aparelho."); return }
-        listen()
+        if (ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            cb.onStopped("Permita o acesso ao microfone nas configurações."); return
+        }
+        lang = language
+        val m = DictationMachine({ SystemClock.elapsedRealtime() }, { onDevice })
+        machine = m
+        // Recém-destruído (pausa→continuar, troca de idioma): o serviço ainda segura o mic; espera para evitar BUSY.
+        val wait = (START_GAP_MS - (SystemClock.elapsedRealtime() - destroyedAt)).coerceAtLeast(0)
+        run(m, m.start().map { if (it is DictationMachine.Cmd.Listen) it.copy(delayMs = wait) else it }, first = true)
     }
 
     /** Para já e libera o microfone; callbacks pendentes desta gravação são ignorados. */
     fun cancel() {
-        gen++
+        machine?.cancel(); machine = null
         main.removeCallbacksAndMessages(null)
-        recognizer?.let { r -> runCatching { r.cancel() }; runCatching { r.destroy() } }
+        recognizer?.let { r -> runCatching { r.cancel() }; runCatching { r.destroy() }; destroyedAt = SystemClock.elapsedRealtime() }
         recognizer = null
+        unmute()
     }
 
     private fun onDeviceAvailable() =
         !onDeviceFailed && Build.VERSION.SDK_INT >= 33 && runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(ctx) }.getOrDefault(false)
 
     private fun create(): Boolean {
-        recognizer?.let { r -> runCatching { r.destroy() } }
+        recognizer?.let { r -> runCatching { r.destroy() }; destroyedAt = SystemClock.elapsedRealtime() }
         recognizer = null
         if (onDeviceAvailable()) {
             recognizer = runCatching { SpeechRecognizer.createOnDeviceSpeechRecognizer(ctx) }.getOrNull()
@@ -68,7 +78,7 @@ class DictationEngine(private val ctx: Context, private val cb: Callbacks) {
         }
         if (recognizer == null && SpeechRecognizer.isRecognitionAvailable(ctx)) {
             onDevice = false
-            recognizer = runCatching { SpeechRecognizers.create(ctx) }.getOrNull()
+            recognizer = runCatching { SpeechRecognizers.createForDictation(ctx) }.getOrNull()
         }
         return recognizer != null
     }
@@ -80,79 +90,65 @@ class DictationEngine(private val ctx: Context, private val cb: Callbacks) {
         .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
         .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, ctx.packageName)
-        // Pausas curtas não devem fechar o segmento (os provedores podem ignorar; o reinício contínuo cobre).
-        .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2_500L)
-        .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2_000L)
-        .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 10_000L)
-        // Android 13+: pontuação/capitalização do próprio reconhecedor, priorizando qualidade.
+        .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 5_000L)
+        .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 4_000L)
+        .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 15_000L)
         .putExtra("android.speech.extra.ENABLE_FORMATTING", "quality")
 
-    private fun listen() {
+    private fun run(m: DictationMachine, cmds: List<DictationMachine.Cmd>, first: Boolean = false) {
+        for (c in cmds) when (c) {
+            is DictationMachine.Cmd.Partial -> cb.onPartial(c.text)
+            is DictationMachine.Cmd.Segment -> cb.onSegment(c.text)
+            is DictationMachine.Cmd.Log -> ErrorLog.log("ditado", "erro ${c.code} motor=${if (onDevice) "on-device" else "sistema"} ação=${c.action}")
+            DictationMachine.Cmd.CancelCurrent -> runCatching { recognizer?.cancel() }
+            is DictationMachine.Cmd.Stop -> { cancel(); cb.onStopped(c.message) }
+            is DictationMachine.Cmd.Listen -> {
+                if (!first) mute()
+                main.postDelayed({ if (machine === m) listen(m, c) }, c.delayMs)
+            }
+        }
+    }
+
+    private fun listen(m: DictationMachine, c: DictationMachine.Cmd.Listen) {
+        if (c.useSystem) onDeviceFailed = true
+        if ((c.recreate || recognizer == null) && !create()) { cancel(); cb.onStopped("Reconhecimento de voz indisponível."); return }
         val r = recognizer ?: return
-        val token = ++gen
-        lastPartial = ""
-        r.setRecognitionListener(Listener(token))
+        val a = m.listening()
+        r.setRecognitionListener(Listener(m, a))
         runCatching { r.startListening(intent()) }.onFailure {
-            ErrorLog.log("ditado", it, "startListening (${engineName()})")
-            handleError(token, DictationErrors.CLIENT)
+            ErrorLog.log("ditado", it, "startListening")
+            run(m, m.onError(a, DictationErrors.CLIENT))
         }
     }
 
-    private fun engineName() = if (onDevice) "on-device" else "sistema"
-
-    private fun flushPartial() {
-        if (lastPartial.isNotBlank()) cb.onSegment(lastPartial)
-        lastPartial = ""
-    }
-
-    private fun handleError(token: Int, code: Int) {
-        if (token != gen) return
-        flushPartial()
-        val idle = SystemClock.elapsedRealtime() - lastHeardAt
-        val action = DictationErrors.decide(code, onDevice, errorsInRow, idle)
-        if (code != DictationErrors.NO_MATCH && code != DictationErrors.SPEECH_TIMEOUT) {
-            ErrorLog.log("ditado", "erro $code motor=${engineName()} tentativa=${errorsInRow + 1} ação=${action::class.simpleName}")
-        }
-        when (action) {
-            DictationErrors.Action.Restart -> main.postDelayed({ if (token == gen) listen() }, 60)
-            is DictationErrors.Action.Recreate -> {
-                errorsInRow++
-                runCatching { recognizer?.cancel() }
-                main.postDelayed({ if (token == gen) { if (create()) listen() else stopWith("Reconhecimento de voz indisponível.") } }, action.delayMs)
-            }
-            DictationErrors.Action.UseSystem -> {
-                onDeviceFailed = true
-                main.post { if (token == gen) { if (create()) listen() else stopWith("Reconhecimento de voz indisponível.") } }
-            }
-            is DictationErrors.Action.Stop -> stopWith(action.message)
+    // Beep de reinício: silencia sons de notificação/sistema enquanto a escuta reabre; volta após ficar pronta.
+    private fun mute() {
+        val am = audio ?: return
+        for (s in listOf(AudioManager.STREAM_NOTIFICATION, AudioManager.STREAM_SYSTEM, AudioManager.STREAM_MUSIC)) {
+            if (s in muted || runCatching { am.isStreamMute(s) }.getOrDefault(true)) continue
+            if (runCatching { am.adjustStreamVolume(s, AudioManager.ADJUST_MUTE, 0) }.isSuccess) muted += s
         }
     }
 
-    private fun stopWith(message: String) { cancel(); cb.onStopped(message) }
+    private fun unmute() {
+        val am = audio ?: return
+        muted.forEach { s -> runCatching { am.adjustStreamVolume(s, AudioManager.ADJUST_UNMUTE, 0) } }
+        muted.clear()
+    }
 
-    private inner class Listener(private val token: Int) : RecognitionListener {
-        private fun live() = token == gen
-        override fun onReadyForSpeech(params: Bundle?) {}
-        override fun onBeginningOfSpeech() { if (live()) lastHeardAt = SystemClock.elapsedRealtime() }
-        override fun onRmsChanged(rmsdB: Float) { if (live()) cb.onLevel(((rmsdB + 2f) / 12f).coerceIn(0f, 1f)) }
+    private inner class Listener(private val m: DictationMachine, private val a: Int) : RecognitionListener {
+        private fun live() = machine === m
+        override fun onReadyForSpeech(params: Bundle?) { if (live()) main.postDelayed({ if (machine === m && m.attempt == a) unmute() }, 500) }
+        override fun onBeginningOfSpeech() { if (live()) m.onSpeech(a) }
+        override fun onRmsChanged(rmsdB: Float) { if (live() && m.attempt == a) cb.onLevel(((rmsdB + 2f) / 12f).coerceIn(0f, 1f)) }
         override fun onBufferReceived(buffer: ByteArray?) {}
         override fun onEndOfSpeech() {}
-        override fun onError(error: Int) = handleError(token, error)
-        override fun onPartialResults(partialResults: Bundle?) {
-            if (!live()) return
-            val text = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
-            if (text.isNotEmpty() && text != lastPartial) {
-                lastPartial = text; lastHeardAt = SystemClock.elapsedRealtime(); cb.onPartial(text)
-            }
-        }
-        override fun onResults(results: Bundle?) {
-            if (!live()) return
-            val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
-            errorsInRow = 0
-            if (text.isNotEmpty()) { lastPartial = ""; lastHeardAt = SystemClock.elapsedRealtime(); cb.onSegment(text) } else flushPartial()
-            // Reconhecimento contínuo: reabre a escuta para o próximo trecho.
-            main.postDelayed({ if (token == gen) listen() }, 60)
-        }
+        override fun onError(error: Int) { if (live()) run(m, m.onError(a, error)) }
+        override fun onPartialResults(partialResults: Bundle?) { if (live()) run(m, m.onPartial(a, first(partialResults))) }
+        override fun onResults(results: Bundle?) { if (live()) run(m, m.onResults(a, first(results))) }
         override fun onEvent(eventType: Int, params: Bundle?) {}
+        private fun first(b: Bundle?) = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
     }
+
+    private companion object { const val START_GAP_MS = 400L }
 }

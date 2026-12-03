@@ -21,6 +21,17 @@ object SpeechRecognizers {
         return if (real != null) SpeechRecognizer.createSpeechRecognizer(ctx, real) else SpeechRecognizer.createSpeechRecognizer(ctx)
     }
 
+    /** Ditado: Google (app Google, depois Speech Services) quando instalado; senão o padrão/real. */
+    fun createForDictation(ctx: Context): SpeechRecognizer {
+        val google = pickDictation(installed(ctx).filter { it.packageName != ctx.packageName })
+        return if (google != null) SpeechRecognizer.createSpeechRecognizer(ctx, google) else create(ctx)
+    }
+
+    fun pickDictation(candidates: List<ComponentName>): ComponentName? =
+        DICTATION.firstNotNullOfOrNull { p -> candidates.firstOrNull { it.packageName == p } }
+
+    private val DICTATION = listOf("com.google.android.googlequicksearchbox", "com.google.android.tts")
+
     /** Reconhecedor de outro app a usar no lugar do padrão; null = o padrão do sistema serve. */
     fun realRecognizer(ctx: Context): ComponentName? {
         val selected = runCatching {

@@ -18,6 +18,10 @@ object PixAttach {
     private val TEXT_KEYS = listOf("text", "message", "body_text", "body", "content", "caption")
     private val FILE_KEYS = listOf("file_path", "path", "attachment", "file", "image_path", "media")
 
+    const val SEND_FILE = "whatsapp_send_file"
+    const val SEND_TEXT = "whatsapp_send_text"
+    private val MEDIA_KEYS = listOf("file", "file_path", "path", "type", "voice", "filename")
+
     data class Found(val handle: String, val mode: String, val nested: Boolean)
     data class Rewritten(val args: JsonObject, val tempFile: File?)
 
@@ -63,9 +67,13 @@ object PixAttach {
                 t[FILE_KEYS.firstOrNull { it in t } ?: "file_path"] = JsonPrimitive(file.absolutePath)
             }
         }
+        // Só o código pelo whatsapp_send_file: vira mensagem de texto (whatsapp_send_text), sem arquivo.
+        val toText = hub && f.mode == "code" && a["api"]?.prim() == SEND_FILE
+        if (toText) { t["text"] = t.remove("caption") ?: JsonPrimitive(code); MEDIA_KEYS.forEach { t.remove(it) } }
         val inner = JsonObject(t)
         val out = if (!useNested) inner else {
             val m = a.toMutableMap(); m.remove("attach"); m.remove("as")
+            if (toText) m["api"] = JsonPrimitive(SEND_TEXT)
             m["args"] = if (a["args"] is JsonPrimitive) JsonPrimitive(inner.toString()) else inner
             JsonObject(m)
         }
