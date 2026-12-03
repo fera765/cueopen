@@ -79,7 +79,7 @@ fun SettingsScreen(nav: NavController) {
             WorkerLimitsSettings(s)
             SettingsLink(Icons.Rounded.SmartToy, "Agente", "Nome, instruções, modelo, permissões, carteira, autonomia e confirmações") { nav.navigate("settings/agent") }
             SettingsLink(Icons.Rounded.School, "Aprendizado do agente", "Lições aprendidas e taxa de sucesso por ferramenta e skill") { nav.navigate("settings/learning") }
-            SettingsLink(Icons.Rounded.School, "Autoevolução", "Propor melhorias no código do Fluwy por Pull Request (desligado por padrão)") { nav.navigate("settings/self_improve") }
+            SettingsLink(Icons.Rounded.School, "Evolução", "Camada evolutiva local: gráficos, mudanças, reset e exportar") { nav.navigate("settings/evolution") }
             SettingsLink(Icons.Rounded.Psychology, "Memória de longo prazo", "${settingsSnapshot.second} itens") { nav.navigate("memory") }
             SettingsLink(Icons.Rounded.EditNote, "Prompts", "Ver e editar os textos enviados aos modelos") { nav.navigate("prompts") }
             SectionLabel("Carteira")

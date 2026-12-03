@@ -42,7 +42,7 @@ object MemoryHygiene {
      * passar do orçamento E crescer 25% sobre o tamanho logo após a última compactação — evita recompactar a cada passo.
      */
     fun shouldCompact(estimate: Int, budget: Int, floorAfterLast: Int?): Boolean =
-        estimate >= maxOf(budget, ((floorAfterLast ?: 0) * 1.25).toInt())
+        estimate >= maxOf((budget * dev.fluwy.app.evolution.Evolution.compactFactor()).toInt(), ((floorAfterLast ?: 0) * 1.25).toInt())
 
     /** Resumo sem LLM quando o resumidor falha: trechos mais recentes citados literalmente dentro de um orçamento. */
     fun excerptSummary(head: List<LlmMessage>, budget: Int = 3_200): String {
