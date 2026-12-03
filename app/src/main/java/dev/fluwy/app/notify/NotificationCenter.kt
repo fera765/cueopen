@@ -128,13 +128,16 @@ object NotificationCenter {
         if (!record) return
         lastByKey[dedupeKey] = now
         if (lastByKey.size > 500) lastByKey.entries.removeIf { now - it.value > DEDUPE_MS }
+        val seen = VisibleChat.suppress(foreground, VisibleChat.sessionId, sessionId, route)
         val id = if (_history.value.any { it.id == now }) now + 1 else now
         val entry = Entry(id, now, title.take(120), plain(dev.fluwy.app.data.ChatVisibility.visibleText(text) ?: "").take(600), priority.name, category.name, sessionId, agent, needsAction,
             detail = detail.take(8_000), route = route, routeLabel = routeLabel, page = page && (detail.isNotBlank() || view.isNotBlank()),
-            view = view.takeIf { it.length <= 120_000 }.orEmpty())
+            view = view.takeIf { it.length <= 120_000 }.orEmpty(), read = seen)
         // Views são grandes: só as 40 mais recentes guardam o UI kit (as antigas ficam com o texto).
         _history.value = (listOf(entry) + _history.value).take(MAX_HISTORY).mapIndexed { i, e -> if (i >= 40 && e.view.isNotEmpty()) e.copy(view = "") else e }.also { save(it) }
         val rich = detail.isNotBlank() || view.isNotBlank() || route != null
+        // Chat aberto e visível: o usuário já está vendo; nada de bandeja nem aviso.
+        if (seen) return
         if (rich) _live.tryEmit(entry)
         // Com quadro/rota: sempre vai para o sistema (o aviso dentro do app não fica no histórico do Android).
         if (!show && !(rich && priority != Priority.SILENT)) return

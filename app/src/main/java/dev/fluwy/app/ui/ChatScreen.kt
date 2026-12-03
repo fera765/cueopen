@@ -66,6 +66,16 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
     val session = st.sessions.firstOrNull { it.id == sessionId } ?: run { LaunchedEffect(Unit) { nav.popBackStack() }; return }
     // Abriu a conversa: os avisos dela contam como vistos e saem da bandeja.
     LaunchedEffect(sessionId) { dev.fluwy.app.notify.NotificationCenter.markRead(sessionId) }
+    // Conversa visível (resumida): avisos dela não vão para a bandeja enquanto estiver na tela.
+    val chatLifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
+    androidx.compose.runtime.DisposableEffect(chatLifecycle, sessionId) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) dev.fluwy.app.notify.VisibleChat.shown(sessionId)
+            else if (e == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) dev.fluwy.app.notify.VisibleChat.hidden(sessionId)
+        }
+        chatLifecycle.addObserver(obs)
+        onDispose { chatLifecycle.removeObserver(obs); dev.fluwy.app.notify.VisibleChat.hidden(sessionId) }
+    }
     // Chat do criador de UI conector: voltar leva direto à página inicial (limpa a pilha).
     val goBack: () -> Unit = {
         if (session.connectorBuilder) nav.navigate("home") { popUpTo(0) { inclusive = true }; launchSingleTop = true }
