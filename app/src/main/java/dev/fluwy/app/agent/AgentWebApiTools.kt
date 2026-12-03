@@ -396,10 +396,13 @@ internal fun AgentRunner.webApiArgs(e: kotlinx.serialization.json.JsonElement?):
     else -> null
 }
 
-internal fun AgentRunner.primaryModel(agent: AgentProfile?): String = agent?.model?.takeIf { it.isNotBlank() } ?: store.settings.model
+/** Modelo principal: o do agente; senão o preferido aprendido para o tipo da tarefa (entre os configurados); senão o do app. */
+internal fun AgentRunner.primaryModel(agent: AgentProfile?, sessionId: String? = null): String = agent?.model?.takeIf { it.isNotBlank() }
+    ?: sessionId?.let { sid -> runCatching { learning.preferredModel(sid, (listOf(store.settings.model) + fallbackChain().split(',', ';', '\n').map { it.trim() }).filter { it.isNotBlank() }) }.getOrNull() }
+    ?: store.settings.model
 /** Modelo desta chamada: o principal, ou o alternativo enquanto o principal está em limite de requisições. */
-internal fun AgentRunner.stepModel(agent: AgentProfile?): String {
-    val primary = primaryModel(agent)
+internal fun AgentRunner.stepModel(agent: AgentProfile?, sessionId: String? = null): String {
+    val primary = primaryModel(agent, sessionId)
     dev.fluwy.app.llm.ModelFallback.chosen(agent?.id ?: "_default", primary)
     return dev.fluwy.app.llm.ModelFallback.resolve(primary, fallbackChain())
 }
@@ -447,7 +450,7 @@ internal fun AgentRunner.toolContextPlan(sessionId: String, s: Session, all: kot
     val connIdOf = { n: String -> conns.keys.firstOrNull { n.startsWith("uic_${it}_") } }
     val mcpOf = { n: String -> n.substringBefore("__").takeIf { n.contains("__") } }
     // Ordem de fontes também na lista de ferramentas: API Hub → conectores → demais → web/browser (ordem estável).
-    val kept = buildJsonArray { SourceOrder.sortTools(all.filter { t -> plan.keepTool(toolName(t), connIdOf, mcpOf) }, { toolName(it) }).forEach { add(it) } }
+    val kept = buildJsonArray { SourceOrder.sortTools(all.filter { t -> plan.keepTool(toolName(t), connIdOf, mcpOf) }, { toolName(it) }) { runCatching { learning.param("order:$it", 0.0) }.getOrDefault(0.0) }.forEach { add(it) } }
     return plan to kept
 }
 

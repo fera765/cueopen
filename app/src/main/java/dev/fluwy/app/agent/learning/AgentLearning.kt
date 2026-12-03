@@ -8,7 +8,7 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
 @Serializable
-data class LearningState(val tools: Map<String, ToolStat> = emptyMap())
+data class LearningState(val tools: Map<String, ToolStat> = emptyMap(), val tune: TuneState = TuneState())
 
 /**
  * Ciclo de autoaperfeiçoamento do agente geral (no código, não em prompt):
@@ -31,7 +31,34 @@ class AgentLearning(private val file: File, private val memory: MemoryFiles) {
         val tmp = File(file.path + ".tmp"); tmp.writeText(json.encodeToString(LearningState.serializer(), state)); tmp.renameTo(file)
     }.onFailure { dev.fluwy.app.diag.ErrorLog.log("learning", it) }
 
+    init {
+        TuneHooks.param = { k, d -> param(k, d) }
+        TuneHooks.onPoll = { slug, ok, raw -> recordPoll(slug, ok, raw) }
+    }
+
     fun stats(): Map<String, ToolStat> = state.tools
+
+    // ---- autoajuste de parâmetros (AutoTune) ----
+    fun param(key: String, default: Double): Double = AutoTune.num(state.tune, key, default)
+    fun tuneLog(): List<TuneAdjust> = state.tune.log
+
+    /** Modelo preferido aprendido para o tipo da tarefa desta sessão (só se ainda estiver entre os configurados). */
+    fun preferredModel(sessionId: String, configured: List<String>): String? =
+        sessionType[sessionId]?.let { state.tune.params["model:$it"] }?.takeIf { it in configured }
+
+    @Synchronized fun recordPoll(slug: String, ok: Boolean, raw: String, now: Long = System.currentTimeMillis()) {
+        state = state.copy(tools = ToolReliability.record(state.tools, "poll:$slug", "geral", ok, raw, "", now)); save()
+    }
+
+    /** Avalia os ajustes em curso e propõe novos (chamado no fim de cada tarefa). */
+    @Synchronized fun autoTune(inp: AutoTune.Input, now: Long = System.currentTimeMillis()): List<TuneAdjust> {
+        val evaluated = AutoTune.evaluate(state.tune, state.tools)
+        val adj = AutoTune.propose(evaluated, inp.copy(stats = state.tools), now)
+        state = state.copy(tune = AutoTune.apply(evaluated, adj)); save()
+        return adj
+    }
+
+    @Synchronized fun revertTune(id: String) { state = state.copy(tune = AutoTune.revert(state.tune, id)); save() }
     fun typeOf(request: String) = FeedbackLessons.taskType(request)
 
     private val lastRequest = ConcurrentHashMap<String, String>()
@@ -87,8 +114,11 @@ class AgentLearning(private val file: File, private val memory: MemoryFiles) {
     }
 
     /** Fim da tarefa: atualiza skills usadas e devolve o pedido de reflexão (null = nada a aprender). */
-    fun endTask(sessionId: String, request: String, success: Boolean): Reflection? {
+    fun endTask(sessionId: String, request: String, success: Boolean, model: String = ""): Reflection? {
         val type = sessionType[sessionId] ?: typeOf(request)
+        if (model.isNotBlank()) synchronized(this) {
+            state = state.copy(tools = ToolReliability.record(state.tools, "model:$type|$model", "geral", success, "", "", System.currentTimeMillis())); save()
+        }
         val steps = traces.remove(sessionId).orEmpty()
         val skills = skillsUsed.remove(sessionId).orEmpty()
         if (skills.isNotEmpty()) synchronized(this) {
@@ -118,5 +148,5 @@ class AgentLearning(private val file: File, private val memory: MemoryFiles) {
         write(type, LessonBook.feedback(lessons(type), used, if (rating > 0) 1 else -1))
     }
 
-    fun resetMetrics() { synchronized(this) { state = LearningState(); save() } }
+    fun resetMetrics() { synchronized(this) { state = LearningState(tune = state.tune); save() } }
 }

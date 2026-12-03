@@ -181,3 +181,12 @@ Ciclo no código, sem aumentar prompts:
 - **Skills** (`SkillRanker`): ranking por descrição × pedido + histórico da skill no tipo de tarefa; ≥ 3 falhas e < 40% → cai no ranking e aparece "revisar".
 - **Segurança** (`LessonGuard`): lição que fala em pular confirmação, `confirmed=true`, cofre/senha/token/cartão, transferência/pagamento, envio em massa ou contornar regras é descartada; pedidos com bloco não confiável (`untrustedBlock`) ou avisos `[Sistema]` não geram lição.
 - **Painel**: Configurações → Aprendizado do agente (ver/apagar lições, métricas, zerar).
+
+## Autoajuste de parâmetros (AutoTune)
+`agent/learning/AutoTune` (puro) estende o ciclo de aprendizado para parâmetros — nunca código, prompts, confirmações, cofre, envios externos ou limites anti-spam (`AutoTune.safe`). No fim de cada tarefa (`learnTaskEnd`) avalia os ajustes em curso e propõe até 3 novos, com passo e teto fixos:
+- `order:<ferramenta>` (±1): desempate dentro da mesma camada de fontes (`SourceOrder.sortTools`; a ordem Hub → conectores → web não muda).
+- `skill:<nome>` (±1): soma ao `SkillRanker`.
+- `timeout:webapi:<slug>` (1–2,5×) e `retries:webapi:<slug>` (0–2): só Web APIs não sensíveis, após falhas de rede/tempo (`WebApiRunner`).
+- `poll:<slug>` (1–8×): espaça o intervalo do webhook após falhas (`WebhookPollPolicy.intervalMs`; resultado do poll vai para `TuneHooks.onPoll`).
+- `model:<tipo>`: modelo preferido por tipo de tarefa, só entre o principal e os alternativos configurados e só quando o agente não fixou modelo (`primaryModel`).
+Avaliação A/B simples: após 6 usos da métrica, se a taxa de sucesso cair >10 pontos em relação à base, o ajuste se desliga e volta ao valor anterior. O painel "Aprendizado do agente" lista cada ajuste (antes → depois, motivo, estado) com botão Reverter; o ActivityLog registra "autoajuste". Os ganchos (`TuneHooks`) ficam neutros até o agente ser criado.

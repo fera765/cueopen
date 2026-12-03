@@ -60,7 +60,10 @@ object WebApiRunner {
     suspend fun <T> withPage(block: suspend (BrowserHost, String) -> T): T = waLock.withLock { block(host(WA_KEY), helpers(FluwyApp.instance)) }
 
     /** Executa a API. Devolve o JSON final (texto) ou {"ok":false,"error":…}. */
-    suspend fun run(ctx: Context, a: WebApi, args: JsonObject, timeoutMs0: Long = 100_000, workspace: java.io.File? = null, onChunk: ((String) -> Unit)? = null): String {
+    suspend fun run(ctx: Context, a: WebApi, args: JsonObject, timeoutMs1: Long = 100_000, workspace: java.io.File? = null, onChunk: ((String) -> Unit)? = null): String {
+        // Ajuste aprendido (AutoTune): mais tempo e novas tentativas só para leituras (nunca ações sensíveis).
+        val timeoutMs0 = if (a.sensitive) timeoutMs1 else (timeoutMs1 * dev.fluwy.app.agent.learning.TuneHooks.timeoutFactor(a.slug)).toLong()
+        val extra = if (a.sensitive) 0 else dev.fluwy.app.agent.learning.TuneHooks.extraRetries(a.slug)
         val key = keyFor(a.urlTemplate).let { if (it == WA_KEY) it else pick(a.urlTemplate) }
         val lite = if (key != WA_KEY && WebApiLitePolicy.eligible(a.code, a.urlTemplate)) WebApiLitePolicy.Settings() else null
         var landed = ""
@@ -72,7 +75,8 @@ object WebApiRunner {
             // Ocupado durante toda a chamada: a frota de WebViews não estaciona a aba no meio de um teste/chamada longa.
             h.busyCalls.incrementAndGet()
             try {
-                val first = runLocked(ctx, a, args, timeoutMs0, fsTok, h)
+                var first = runLocked(ctx, a, args, timeoutMs0, fsTok, h)
+                repeat(extra) { if (!first.contains("\"ok\":true") && dev.fluwy.app.agent.learning.ToolReliability.kindOf(first) == "rede") { kotlinx.coroutines.delay(2_000); first = runLocked(ctx, a, args, timeoutMs0, fsTok, host(key)) } }
                 // O renderer morreu no meio (queda por memória): leitura repete 1× depois da aba recriada.
                 val res = if (!WebApiRetryPolicy.shouldRetry(first, 0, a.slug, a.sensitive)) first else {
                     val warm = WebApiRetryPolicy.classify(first) == WebApiRetryPolicy.Failure.WARMUP
