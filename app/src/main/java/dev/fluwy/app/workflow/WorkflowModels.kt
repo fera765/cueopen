@@ -184,6 +184,11 @@ object WfCatalog {
                 WfField("maxSteps", "Máximo de passos", WfField.Kind.NUMBER, "Teto de ações do agente (economiza tokens)", default = "14"),
                 WfField("budget", "Orçamento de tokens", WfField.Kind.NUMBER, "Ao chegar no teto, o agente entrega o que tem", default = "200000"),
             )),
+        WfNodeType("webapi", "Web API do hub", CAT_APPS, "Chama uma Web API do API Hub (ex.: whatsapp_send_text, whatsapp_messages) e devolve o JSON. Ações externas (enviar, apagar) rodam de verdade só no fluxo publicado; no teste são validadas sem enviar.", 0xFF25D366, "http",
+            fields = listOf(
+                WfField("api", "API (slug)", WfField.Kind.TEXT, "Ex.: whatsapp_send_text", required = true),
+                WfField("args", "Argumentos (JSON)", WfField.Kind.MULTILINE, "Ex.: {\"to\": \"{{trigger.payload.chat}}\", \"text\": \"Recebido!\"} — $TEMPLATE_HINT", default = "{}"),
+            )),
         WfNodeType("connector", "Conector", CAT_APPS, "Usa qualquer conector ativo — apps (Gmail, Sheets, Slack, Notion…), servidores MCP ou conectores do app: escolha o conector, a ação e preencha os campos.", 0xFF2FBF71, "apps",
             fields = listOf(
                 WfField("source", "Tipo", WfField.Kind.SELECT, options = listOf("hub" to "App conectado", "mcp" to "MCP", "app" to "Conector do app"), default = "hub"),
@@ -196,11 +201,6 @@ object WfCatalog {
             fields = listOf(
                 WfField("tool", "Ferramenta", WfField.Kind.TEXT, "mcp_<conector>__<ferramenta>", required = true),
                 WfField("args", "Argumentos (JSON)", WfField.Kind.JSON, TEMPLATE_HINT, default = "{}"),
-            )),
-        WfNodeType("webapi", "Web API do hub", CAT_APPS, "Chama uma Web API do API Hub (ex.: whatsapp_send_text, whatsapp_messages) e devolve o JSON. Ações externas (enviar, apagar) rodam de verdade só no fluxo publicado; no teste são validadas sem enviar.", 0xFF25D366, "http",
-            fields = listOf(
-                WfField("api", "API (slug)", WfField.Kind.TEXT, "Ex.: whatsapp_send_text", required = true),
-                WfField("args", "Argumentos (JSON)", WfField.Kind.MULTILINE, "Ex.: {\"to\": \"{{trigger.payload.chat}}\", \"text\": \"Recebido!\"} — $TEMPLATE_HINT", default = "{}"),
             )),
         WfNodeType("atendente", "Atendente de WhatsApp (IA)", CAT_AI, "Responde quem manda mensagem: lê a mensagem do gatilho \"Mensagem no WhatsApp\", o histórico da conversa e a sua base de conhecimento, responde com IA e envia no próprio chat. Pode também acordar uma conversa do app e devolver a resposta dela.", 0xFF25D366, "ai",
             fields = listOf(

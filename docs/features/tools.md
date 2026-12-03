@@ -97,3 +97,7 @@ Resultados: passo de UI (até 4000 chars), `ToolExecutionManager` (12 000 chars)
 - **Muitos itens (50/100/300+)**: o modelo não manda todos. Envia `items` com 1 exemplo + `source` (arquivo do workspace: `.fluwy/out/…`, JSON, JSONL ou CSV; `items_path` aponta a lista dentro do JSON) + `mapping` (campo do card → template `{{ $json.x }}`, avaliado pelo `WfExpr` seguro, sem eval). `CardSourceLoader` lê (máx. 8 MB, 1 000 linhas, sem sair do workspace), `CardMapping` valida (campos desconhecidos, `title`, sintaxe) e gera os cards; o modelo recebe um resumo curto (`N card(s) gerado(s), K ignorada(s). Erros: …`). Sem `mapping`, campos de mesmo nome são copiados.
 - **Exibição adaptativa** (`CardsView`): até 8 inline; acima disso, botão "Ver mais (X)" no topo abre `ResultCardsFull` (grade adaptativa, busca sem acento e filtro por fonte). Em cards selecionáveis (produto/serviço), tocar seleciona, fecha a tela e envia a seleção (`CardSelection`), mostrada no chat como chip "Selecionado: X".
 - Testes: `CardsFromSourceTest`.
+
+
+## Ordem de fontes na lista de ferramentas
+`SourceOrder.sortTools` ordena as ferramentas expostas por camada: API Hub (`webapi_*`) → conectores (`conector_*`, `uic_*`, MCP) → demais → web/browser (ordem estável). O assistente guiado lista as origens Web API → WhatsApp → Webhook → Conector → Gmail e o catálogo de nós do fluxo mostra "Web API do hub" antes de "Conector" e "HTTP".
