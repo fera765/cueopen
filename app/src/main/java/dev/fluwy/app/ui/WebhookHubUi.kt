@@ -186,6 +186,7 @@ fun ChatWebhookTriggersSection(nav: NavController) {
     val rev by WebhookHub.rev.collectAsStateWithLifecycle()
     var tick by remember { mutableIntStateOf(0) }
     val list = remember(rev, tick) { WebhookHub.queue(ctx).state().chatTriggers }
+    val views = remember(rev, tick) { dev.fluwy.app.triggers.TriggerRegistry.all(ctx).associateBy { it.id } }
     if (list.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionLabel("Gatilhos de webhook nos chats")
@@ -194,7 +195,10 @@ fun ChatWebhookTriggersSection(nav: NavController) {
                 Text((app.store.session(t.sessionId)?.title ?: "Conversa") + " ← " + t.slug, fontWeight = FontWeight.SemiBold)
                 Text("Quando: " + WebhookFilterLogic.summary(t.filter), fontSize = 12.sp, color = c.ink2)
                 if (t.instruction.isNotBlank()) Text("Fazer: " + t.instruction.take(160), fontSize = 12.sp, color = c.ink3)
-                Text("${if (t.enabled) "ativo" else "pausado"} · ${t.fired} disparo(s) · agrupa ${t.debounceSeconds} s · máx. ${t.maxPerHour}/h", fontSize = 11.sp, color = c.ink3)
+                val v = views[t.id]
+                Text("${v?.state ?: if (t.enabled) "ativo" else "pausado"} · ${t.fired} disparo(s) · último evento ${dev.fluwy.app.triggers.TriggerStatus.time(v?.lastEventAt)} · último disparo ${dev.fluwy.app.triggers.TriggerStatus.time(v?.lastFiredAt)}", fontSize = 11.sp, color = c.ink3)
+                v?.error?.takeIf { it.isNotBlank() }?.let { Text("erro: $it", fontSize = 11.sp, color = c.err) }
+                v?.detail?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 11.sp, color = c.ink3) }
                 Row {
                     TextButton({ WebhookHub.queue(ctx).upsertChatTrigger(t.copy(enabled = !t.enabled)); WebhookHub.kick(); tick++ }) { Text(if (t.enabled) "Pausar" else "Ativar") }
                     TextButton({ WebhookHub.queue(ctx).removeChatTrigger(t.id); tick++ }) { Text("Remover", color = c.err) }

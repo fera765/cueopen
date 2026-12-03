@@ -532,7 +532,9 @@ internal suspend fun AgentRunner.executeTool(
     (walletTools(inv) ?: nativeImageTools(inv) ?: workspaceTools(inv) ?: browserTools(inv) ?: deviceTools(inv))?.let { return it }
     return when (call.name) {
         "build_team" -> runBuildTeam(sessionId, call.argsJson)
-        "workflow_manage" -> workflowTool(call.argsJson)
+        // create sem workflow_json: o app conduz a criação guiada e devolve o resumo para o modelo montar o fluxo.
+        "workflow_manage" -> if (s("action") == "create" && a["workflow_json"].let { it == null || (it as? kotlinx.serialization.json.JsonPrimitive)?.content?.isBlank() == true } && !autoSectionSession(sessionId))
+            startGuidedSetup(sessionId, dev.fluwy.app.triggers.guided.GuidedSetup.Kind.FLOW, "") else workflowTool(call.argsJson)
         "multi_agents" -> runMultiAgents(sessionId, s("tasks_json"), s("repo_path"), i("max_workers") ?: 3, i("budget_tokens") ?: 6000)
         "live_server" -> {
             val project = s("project").ifBlank { store.session(sessionId)?.title.orEmpty() }.ifBlank { "site" }

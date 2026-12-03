@@ -23,7 +23,8 @@ object NewTriggerSave {
         return "Filtro: " + WebhookFilterLogic.summary(WebhookFilterLogic.parse(d.condition, fields))
     }
 
-    suspend fun save(app: FluwyApp, d: NewTriggerLogic.Draft): String {
+    suspend fun save(app: FluwyApp, d0: NewTriggerLogic.Draft): String {
+        val d = d0.copy(sessionId = TriggerRegistry.canonicalSession(app, d0.sessionId))
         val agentId = app.store.session(d.sessionId)?.agentId
         if (d.source == Source.SITE) {
             val t = Trigger(name = d.name.trim(), sessionId = d.sessionId, agentId = agentId, source = "site", url = d.url.trim(),

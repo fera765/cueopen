@@ -73,7 +73,7 @@ internal suspend fun AgentRunner.webhookTool(sessionId: String, name: String, a:
     when (name) {
         "webhook_list" -> {
             val hooks = WebhookHub.all(ctx)
-            val mine = WebhookHub.queue(ctx).state().chatTriggers.filter { it.sessionId == sessionId }
+            val mine = WebhookHub.queue(ctx).state().chatTriggers.filter { dev.fluwy.app.triggers.TriggerRegistry.mine(ctx, sessionId, it.sessionId) }
             return (if (hooks.isEmpty()) "Nenhum webhook no Hub." else "Webhooks do API Hub:\n" + hooks.joinToString("\n") { WebhookHub.describeForModel(ctx, it) }) +
                 "\n\nGatilhos de webhook nesta conversa: " + (if (mine.isEmpty()) "nenhum" else "\n" + mine.joinToString("\n") { t ->
                     "- ${t.id} · ${t.slug} · ${if (t.enabled) "ativo" else "pausado"} · ${WebhookFilterLogic.summary(t.filter)} · disparos: ${t.fired}" })
@@ -153,14 +153,10 @@ internal fun AgentRunner.chatWebhookTrigger(sessionId: String, a0: JsonObject): 
 
 private fun AgentRunner.chatWebhookTriggerText(sessionId: String, a: JsonObject, action: String, confirmed: Boolean, s: (String) -> String, i: (String) -> Int?): ChatTriggerOut {
     val q = WebhookHub.queue(ctx)
-    fun mine(id: String) = q.state().chatTriggers.firstOrNull { it.id == id && it.sessionId == sessionId }
+    fun mine(id: String) = q.state().chatTriggers.firstOrNull { it.id == id && dev.fluwy.app.triggers.TriggerRegistry.mine(ctx, sessionId, it.sessionId) }
     fun t(x: String) = ChatTriggerOut(x)
     when (action) {
-        "list" -> {
-            val l = q.state().chatTriggers.filter { it.sessionId == sessionId }
-            return t(if (l.isEmpty()) "Nenhum gatilho de webhook nesta conversa." else l.joinToString("\n") { g ->
-                "- ${g.id} · ${g.slug} · ${if (g.enabled) "ativo" else "pausado"} · quando: ${WebhookFilterLogic.summary(g.filter)} · disparos: ${g.fired}" })
-        }
+        "list" -> return t(dev.fluwy.app.triggers.TriggerStatus.list(dev.fluwy.app.triggers.TriggerRegistry.forSession(ctx, sessionId)))
         "pause", "resume" -> {
             val g = mine(s("id")) ?: return t("ERRO: gatilho não encontrado nesta conversa (veja action=list).")
             q.upsertChatTrigger(g.copy(enabled = action == "resume")); WebhookHub.kick()
@@ -201,7 +197,7 @@ private fun AgentRunner.chatWebhookTriggerText(sessionId: String, a: JsonObject,
                 val stats = "O evento de exemplo " + (if (sampleHit) "casa" else "não casa") + " com o filtro; ${pv.matched} de ${pv.total} evento(s) recente(s) casam."
                 return ChatTriggerOut(Prompts.render("webhook.trigger_preview", mapOf("summary" to summary, "filter" to filterJson(f), "stats" to stats)), preview = true, summary = summary)
             }
-            val g = ChatWebhookTrigger(sessionId = sessionId, slug = h.slug, condition = cond.take(300), filter = f,
+            val g = ChatWebhookTrigger(sessionId = dev.fluwy.app.triggers.TriggerRegistry.canonicalSession(ctx, sessionId), slug = h.slug, condition = cond.take(300), filter = f,
                 instruction = s("instruction").take(800), debounceSeconds = (i("debounce_s") ?: 60).coerceIn(0, 3600), maxPerHour = (i("max_por_hora") ?: 12).coerceIn(1, 120))
             q.upsertChatTrigger(g)
             ChatTriggerPending.clear(sessionId)

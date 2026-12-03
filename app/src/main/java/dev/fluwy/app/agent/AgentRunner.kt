@@ -713,6 +713,7 @@ class AgentRunner(
         if (cur.state != "pending") return
         store.replaceItem(sessionId, cur.copy(answers = answers, state = "answered"))
         if (dev.fluwy.app.skills.creator.SkillCreatorRunner.onAnswered(sessionId, AskTools.answersMessage(cur.questions, answers))) return
+        if (GuidedSetupRunner.onQuestion(this, sessionId, cur.id, answers)) return  // etapa do assistente guiado
         send(sessionId, AskTools.answersMessage(cur.questions, answers), showUserMessage = false)
     }
 
@@ -721,6 +722,7 @@ class AgentRunner(
         if (cur.state != "pending") return
         store.replaceItem(sessionId, cur.copy(state = "dismissed"))
         if (dev.fluwy.app.skills.creator.SkillCreatorRunner.onAnswered(sessionId, null)) return
+        if (GuidedSetupRunner.onQuestion(this, sessionId, cur.id, emptyList())) return
         send(sessionId, AskTools.DISMISSED_MESSAGE, showUserMessage = false)
     }
 

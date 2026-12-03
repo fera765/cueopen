@@ -126,4 +126,8 @@ data class ChatWebhookTrigger(
     val firedAt: List<Long> = emptyList(),
     val fired: Int = 0,
     val createdAt: Long = System.currentTimeMillis(),
+    /** Último evento que casou com o filtro (diagnóstico). */
+    val lastEventAt: Long? = null,
+    /** Último problema ao entregar (ex.: conversa não encontrada); limpo no próximo disparo. */
+    val lastError: String = "",
 )
