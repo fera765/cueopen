@@ -97,7 +97,9 @@ import dev.fluwy.app.agent.AgentRunner.LoopGuards.memoizeConnectorBuilderCall
 import dev.fluwy.app.agent.AgentRunner.LoopGuards.repeatToolThreshold
 import dev.fluwy.app.agent.AgentRunner.LoopGuards.similar
 
-internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? = null, tokenBudgetOverride: Long? = null, budgetCountsOutputOnly: Boolean = false) {
+internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? = null, tokenBudgetOverride: Long? = null, budgetCountsOutputOnly: Boolean = false, worker: Boolean = false) {
+    // Worker = mesmas ferramentas/regras do agente geral; "limited" = teto de fluxo (nó Agente), que segue enxuto.
+    val access = WorkerToolAccess.flags(worker, limitedFlow = tokenBudgetOverride != null && !worker)
     store.session(sessionId)?.let { existing ->
         if (AccessibilityToolHistory.sanitizePersistedSession(existing) != existing)
             store.editSession(sessionId) { AccessibilityToolHistory.sanitizePersistedSession(it) }
@@ -143,7 +145,7 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
     val transientAccessibilityOutputs = linkedMapOf<String, String>()
     var toolLoopNudges = 0
     var cleanRounds = 0
-    val truncatedOutput = LlmTruncationPolicy(maxFragments = if (tokenBudgetOverride == null) 3 else 1)
+    val truncatedOutput = LlmTruncationPolicy(maxFragments = if (tokenBudgetOverride == null || worker) 3 else 1)
     val fileToolFailureGuard = AgentFileToolFailureGuard()
     // Por sessão (sobrevive a "continuar"): a mesma chamada que já falhou não volta a ser executada às cegas.
     val repeatGuard = failureGuards.getOrPut(sessionId) { RepeatedToolFailureGuard() }
@@ -198,7 +200,7 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
             } else uselessCompactions = 0
         }
         // Planejamento contextual: decide quais ferramentas/conectores e quanto conhecimento/memória entram neste passo
-        val allTools = tools(agent, allowMultiAgent = tokenBudgetOverride == null, builder = s.connectorBuilder, connectorEditId = s.connectorEditId, sectionId = s.sectionId, scriptBuilder = s.scriptBuilder, webApiBuilder = s.webApiBuilder)
+        val allTools = tools(agent, allowMultiAgent = access.allowMultiAgent, builder = s.connectorBuilder, connectorEditId = s.connectorEditId, sectionId = s.sectionId, scriptBuilder = s.scriptBuilder, webApiBuilder = s.webApiBuilder)
         if (s.scriptBuilder || s.webApiBuilder) ToolContextPlanner.load(sessionId, listOf("web_dev"))
         // Pages ficam à mão numa seção (quadro do time) e onde já existe alguma página.
         if (s.sectionId != null || store.pagesIn(pageSpace(sessionId)).isNotEmpty()) ToolContextPlanner.load(sessionId, listOf("pages"))  // browser_js/network/console sempre à mão
@@ -207,12 +209,12 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
         val stepTools = if (sessionId in finalDelivery) kotlinx.serialization.json.JsonArray(allTools.filter { toolName(it) in FINAL_DELIVERY_TOOLS })
             // Agente do exército: só o que constrói software (arquivos, terminal, pesquisa, leitura do preview). Antes ia o
             // catálogo inteiro (~62 schemas, ~12 mil tokens por chamada: agenda, cofre, Pages, cards…) sem uso nenhum.
-            else if (s.squadParentId != null) kotlinx.serialization.json.JsonArray(stepToolsPlanned.filter { toolName(it) in SQUAD_WORKER_TOOLS })
+            else if (s.squadParentId != null && access.squadFilter) kotlinx.serialization.json.JsonArray(stepToolsPlanned.filter { toolName(it) in SQUAD_WORKER_TOOLS })
             else stepToolsPlanned
         // O schema enviado ao provider também é uma allowlist de execução para esta volta.
         val exposedToolNames = stepTools.mapNotNull(::toolName).toSet()
         ExecutionLedger.setAllowed(sessionId, exposedToolNames)
-        val sys = LlmMessage("system", PromptCacheLayout.stabilize(systemPrompt(sessionId, agent, s, contextPlan, allowDeviceTools = tokenBudgetOverride == null) +
+        val sys = LlmMessage("system", PromptCacheLayout.stabilize(systemPrompt(sessionId, agent, s, contextPlan, allowDeviceTools = access.allowDeviceTools) +
             memoryAndFeedbackContext(s.llm.lastOrNull { it.role == "user" }?.content.orEmpty(), sessionId, lastUserText(s))))
         val activeHistory = s.llm.map { AccessibilityToolHistory.forActiveModel(it, transientAccessibilityOutputs) }
         var history = ctxMgr.microCompact(activeHistory, sessionId)
@@ -236,7 +238,11 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
             safeOutput.coerceAtMost(16_000L).toInt()
         } ?: 16_000  // modelos com raciocínio gastam parte disso pensando: 8192 cortava respostas com código grande
         val llmT0 = System.currentTimeMillis()
-        val replyRaw = callModelWithRecovery(sessionId, agent, sys, history, stepTools, replyTokenLimit, tokenBudgetOverride) ?: return
+        val replyRaw0 = if (worker) WorkerRate.shared.withSlot { callModelWithRecovery(sessionId, agent, sys, history, stepTools, replyTokenLimit, tokenBudgetOverride, worker = true) }
+            else callModelWithRecovery(sessionId, agent, sys, history, stepTools, replyTokenLimit, tokenBudgetOverride)
+        // Worker com contexto estourado: compactou dentro do worker (mesmo mecanismo do agente geral) e segue no mesmo loop.
+        if (replyRaw0 == null && worker && workerRecompacted.remove(sessionId)) continue
+        val replyRaw = replyRaw0 ?: return
         // Nomes de ferramenta "de hábito" (grep, read_file, fetch…) viram a ferramenta real exposta.
         val reply = replyRaw.copy(toolCalls = replyRaw.toolCalls.map { tc -> squadFixArgs(sessionId, tc.copy(name = ToolAliases.resolve(tc.name, exposedToolNames))) })
         val modelId = stepModel(agent, sessionId)
@@ -774,6 +780,7 @@ internal suspend fun AgentRunner.callModelWithRecovery(
     stepTools: kotlinx.serialization.json.JsonArray,
     replyTokenLimit: Int,
     tokenBudgetOverride: Long?,
+    worker: Boolean = false,
 ): dev.fluwy.app.llm.LlmReply? {
     var currentReplyTokenLimit = replyTokenLimit
 
@@ -791,6 +798,7 @@ internal suspend fun AgentRunner.callModelWithRecovery(
             val usedModel = stepModel(agent, sessionId)
             val response = llm.chat(listOf(sys) + history, tools = stepTools, model = usedModel, maxTokens = currentReplyTokenLimit, conversationId = sessionId)
             breaker.onSuccess()
+            if (worker) WorkerRate.shared.onSuccess()
             dev.fluwy.app.llm.KeyPool.onSuccess(dev.fluwy.app.llm.ProviderRoute.route(store.settings, usedModel).first.apiKey)
             if (usedModel == primaryModel(agent) && dev.fluwy.app.llm.ModelFallback.onSuccess(usedModel))
                 store.addItem(sessionId, ChatItem.Step(tool = "model_switch", title = "Modelo principal voltou a responder", args = usedModel, result = "", status = StepStatus.OK))
@@ -815,6 +823,12 @@ internal suspend fun AgentRunner.callModelWithRecovery(
             dev.fluwy.app.llm.PlanUsage.orgIdFrom(t.message)?.let { org -> if (store.settings.opencodeOrgId.isBlank()) store.updateSettings { it.copy(opencodeOrgId = org) } }
             if (llmFailure?.responseTruncated != true) breaker.onFailure(System.currentTimeMillis(), llmFailure?.retryAfterMillis)
             // Contexto estourado: compacta e continua (uma vez a cada 10 min, para nunca virar ciclo).
+            if (category == dev.fluwy.app.llm.LlmRecovery.Category.CONTEXT && worker && System.currentTimeMillis() - (contextOverflowAt[sessionId] ?: 0) > 60_000) {
+                contextOverflowAt[sessionId] = System.currentTimeMillis()
+                store.session(sessionId)?.let { cur -> runCatching { ctxMgr.compactIfNeeded(cur, force = true) }.getOrElse { ctxMgr.safeTrim(cur) } }
+                workerRecompacted.add(sessionId)
+                return null
+            }
             if (category == dev.fluwy.app.llm.LlmRecovery.Category.CONTEXT && tokenBudgetOverride == null &&
                 System.currentTimeMillis() - (contextOverflowAt[sessionId] ?: 0) > 600_000) {
                 contextOverflowAt[sessionId] = System.currentTimeMillis()
@@ -840,6 +854,15 @@ internal suspend fun AgentRunner.callModelWithRecovery(
                     title = if (failingModel == primaryNow) "Limite no modelo principal: usando o alternativo" else "Limite no alternativo: usando o próximo da cadeia",
                     args = dev.fluwy.app.llm.ProviderRoute.label(next), result = "Testo o principal ($primaryNow) de novo às $back.", status = StepStatus.OK))
                 attempt = 0
+                continue
+            }
+            // Worker no 429: concorrência adaptativa + backoff (Retry-After) e tenta de novo, em vez de falhar.
+            if (category == dev.fluwy.app.llm.LlmRecovery.Category.RATE_LIMIT && worker) {
+                WorkerRate.shared.onRateLimit()
+                val wait = WorkerRate.shared.backoffMs(attempt, llmFailure?.retryAfterMillis)
+                setActivity(sessionId, Activity(Activity.Kind.THINKING, "Limite do provedor — aguardando ${(wait / 1000).coerceAtLeast(1)}s (vagas: ${WorkerRate.shared.limit})"))
+                kotlinx.coroutines.delay(wait)
+                if (attempt > 6) attempt = 6
                 continue
             }
             // Resposta cortada 2× mesmo com mais espaço: quase sempre é o modelo tentando escrever código enorme
@@ -992,7 +1015,7 @@ internal suspend fun AgentRunner.runRoundTools(
             ToolResult("ERRO: Snapshot ausente ou invalidado; nenhuma ação foi executada com o ID já recusado. Use somente IDs da releitura atual:\n${blockedSnapshotRead.orEmpty()}")
         } else try {
             cachedTradeResult ?: cachedConnectorResult ?: ledgerRun(sessionId, call) { runTool(
-                sessionId, call, allowDeviceTools = tokenBudgetOverride == null,
+                sessionId, call, allowDeviceTools = tokenBudgetOverride == null || WorkerApprovals.isWorker(sessionId),
                 model = modelId, visualInspectionUsed = visualInspectionUsed,
                 accessibilityReadScreenCompleted = accessibilityReadScreenCompleted,
             ) }

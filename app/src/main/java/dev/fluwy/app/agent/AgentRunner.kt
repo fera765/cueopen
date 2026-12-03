@@ -489,8 +489,10 @@ class AgentRunner(
         val summary = ActionGate.summary(category, call.name, label, host)
         val approval = ChatItem.Approval(tool = call.name, callKey = key, category = category.id, summary = summary)
         store.addItem(sessionId, approval)
+        // Worker: o card vai para o orquestrador (a conversa do usuário); a decisão volta ao worker.
+        val target = WorkerApprovals.relay(sessionId, approval.id)?.parentId?.also { p -> store.addItem(p, approval) } ?: sessionId
         dev.fluwy.app.notify.NotificationCenter.post("Aprovação necessária" + (agent?.name?.let { " · $it" } ?: ""), "Uma ação está aguardando sua aprovação: $summary",
-            dev.fluwy.app.notify.NotificationCenter.Priority.HIGH, dev.fluwy.app.notify.NotificationCenter.Category.APPROVAL, sessionId, agent?.name.orEmpty(), dedupeKey = "approval|$sessionId|$key", focus = approval.id)
+            dev.fluwy.app.notify.NotificationCenter.Priority.HIGH, dev.fluwy.app.notify.NotificationCenter.Category.APPROVAL, target, agent?.name.orEmpty(), dedupeKey = "approval|$sessionId|$key", focus = approval.id)
         return ToolResult("AGUARDANDO CONFIRMAÇÃO do usuário (${category.label}): $summary. Nada foi executado. " +
             "Quando ele aprovar você receberá uma mensagem; então leia a tela de novo e repita a MESMA ação. Se ele negar, não insista.", SessionStatus.WAITING_USER)
     }
@@ -700,6 +702,13 @@ class AgentRunner(
         val cur = store.session(sessionId)?.items?.firstOrNull { it.id == item.id } as? ChatItem.Approval ?: return
         if (cur.state != "pending") return
         store.replaceItem(sessionId, cur.copy(state = if (approve) "approved" else "denied"))
+        // Card espelhado de um worker: a decisão vale no worker (que retoma sozinho); o orquestrador não é acordado.
+        WorkerApprovals.relayOf(cur.id)?.takeIf { it.parentId == sessionId }?.let { r ->
+            (store.session(r.workerId)?.items?.firstOrNull { it.id == cur.id } as? ChatItem.Approval)?.let { w ->
+                store.replaceItem(r.workerId, w.copy(state = if (approve) "approved" else "denied")) }
+            WorkerApprovals.decide(cur.id, approve)
+            return
+        }
         val msg = if (approve) dev.fluwy.app.prompts.Prompts.render("runner.5", mapOf<String, Any?>("summary" to (cur.summary), "lb" to "{{"))
             else dev.fluwy.app.prompts.Prompts.render("runner.4", mapOf<String, Any?>("summary" to (cur.summary), "lb" to "{{"))
         send(sessionId, msg, showUserMessage = false)

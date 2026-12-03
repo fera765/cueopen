@@ -626,6 +626,9 @@ data class Settings(
     /** Exército de skills: especialistas/criações de skill simultâneos (padrão seguro para celular) e skills novas por exército. */
     val armyConcurrency: Int = 3,
     val armyMaxNewSkills: Int = 12,
+    /** Workers (multi_agents/exército): orçamento de tokens por worker (0 = ilimitado) e minutos sem progresso até encerrar. */
+    val workerTokenBudget: Long = 0,
+    val workerIdleMinutes: Int = 10,
     // ---- Canais de envio de arquivos (credenciais ficam só no aparelho e nunca vão para o modelo)
     val telegramBotToken: String = "",
     val telegramChatId: String = "",
@@ -735,6 +738,8 @@ data class WebApi(
     /** "browser" (padrão: WebView + code) ou "http" (requisição direta declarada em [http], sem WebView). */
     val mode: String = "browser",
     val http: WebApiHttpSpec? = null,
+    /** Schema de saída validado na criação guiada (campo → tipo dos itens de results). */
+    val outputSchema: Map<String, String> = emptyMap(),
     /** Cache curto (s) de respostas idênticas (mesmos args) para leituras; 0 = sem cache. Reduz requisições ao site. */
     val cacheTtlS: Int = 30,
     val enabled: Boolean = true,

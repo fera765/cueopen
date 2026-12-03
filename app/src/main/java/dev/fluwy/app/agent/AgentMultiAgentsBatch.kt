@@ -104,7 +104,10 @@ internal suspend fun AgentRunner.runMultiAgentsBatch(sessionId: String, tasksJso
     if (tasks.isEmpty()) return "ERRO: informe pelo menos uma subtarefa."
 
     val count = minOf(tasks.size, requestedWorkers.coerceIn(1, 5))
-    val budget = requestedBudget.coerceIn(2000, 12000).toLong()
+    // Sem teto artificial: ilimitado por padrão; configurado → nunca abaixo do piso da janela/saída do modelo.
+    val limits = runCatching { llm.modelLimits(null) }.getOrNull()
+    val budget = WorkerLimits.budget(requestedBudget, store.settings.workerTokenBudget, limits?.contextTokens, limits?.maxCompletionTokens)
+    val idleMs = WorkerLimits.idleMs(store.settings.workerIdleMinutes)
     val parentPath = sandbox.guestPath(sessionId)
     val terminal = terminals.get(sessionId, parentPath)
     val parentSession = store.session(sessionId)
@@ -135,6 +138,9 @@ internal suspend fun AgentRunner.runMultiAgentsBatch(sessionId: String, tasksJso
         )
     }
     workers.forEach { store.upsertSession(it) }
+    // Mesmo cofre e aprovações pelo orquestrador: o worker usa os segredos já informados nesta conversa (só no aparelho)
+    // e qualquer confirmação dele aparece aqui, para o usuário decidir.
+    workers.forEach { w -> WorkerApprovals.register(w.id, sessionId); runCatching { SecretVault.put(w.id, SecretVault.snapshot(sessionId)) } }
 
     if (gitRoot != null && baseSha != null) {
         val setupErrors = mutableListOf<String>()
@@ -195,8 +201,18 @@ internal suspend fun AgentRunner.runMultiAgentsBatch(sessionId: String, tasksJso
             val initialTokens = initial?.let { it.tokensIn + it.tokensOut } ?: 0L
             try {
                 store.replaceItem(sessionId, parentStep.copy(args = "Executando", result = "Agente em execução no workspace isolado."))
-                val verdict = WorkerRunPolicy.execute(WorkerRunPolicy.DEFAULT_TIMEOUT_MS,
-                    block = { loop(child.id, maxStepsOverride = 30, tokenBudgetOverride = budget, budgetCountsOutputOnly = true) },
+                val verdict = WorkerRunPolicy.execute(idleMs,
+                    block = {
+                        loop(child.id, maxStepsOverride = WorkerLimits.MAX_STEPS, tokenBudgetOverride = budget, budgetCountsOutputOnly = true, worker = true)
+                        // Parou pedindo aprovação: espera a decisão do usuário no orquestrador e continua do mesmo ponto.
+                        awaitWorkerApprovals(child.id,
+                            onWait = { store.replaceItem(sessionId, parentStep.copy(args = "Aguardando sua aprovação", result = "O worker pediu confirmação; decida no card desta conversa.")) },
+                            onResume = { store.replaceItem(sessionId, parentStep.copy(args = "Executando", result = "Agente em execução no workspace isolado.")) }) {
+                            loop(child.id, maxStepsOverride = WorkerLimits.MAX_STEPS, tokenBudgetOverride = budget, budgetCountsOutputOnly = true, worker = true)
+                        }
+                    },
+                    progress = { store.session(child.id)?.let { it.tokensIn + it.tokensOut + it.items.size + it.llmCalls } ?: 0L },
+                    waitingUser = { WorkerApprovals.pendingFor(child.id) != null },
                     snapshot = {
                         val f = store.session(child.id)
                         val assistant = f?.items?.lastOrNull { it is ChatItem.Assistant } as? ChatItem.Assistant
@@ -238,10 +254,11 @@ internal suspend fun AgentRunner.runMultiAgentsBatch(sessionId: String, tasksJso
         workerJobs.joinAll()
     } finally {
         synchronized(childJobsByParent) { childJobsByParent.remove(sessionId) }
+        workers.forEach { WorkerApprovals.unregister(it.id) }
     }
 
     val report = StringBuilder().apply {
-        appendLine("Parallel Agent Engine: " + workers.size + " worker(s), orçamento configurado de " + budget + " tokens por worker.")
+        appendLine("Parallel Agent Engine: " + workers.size + " worker(s), " + WorkerLimits.label(budget) + "; sem teto de tempo (encerra só sem progresso por " + idleMs / 60_000 + " min ou se você cancelar).")
         appendLine("Conclusão textual não certifica compilação nem testes do projeto agregado.")
         val failed = workers.count { outcomes[it.id]?.completed != true }
         if (failed > 0) appendLine("FALHA: " + failed + " de " + workers.size + " worker(s) não concluíram (veja Erros abaixo); não trate o resultado como pronto.")

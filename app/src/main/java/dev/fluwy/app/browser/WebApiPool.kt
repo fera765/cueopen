@@ -9,7 +9,7 @@ import java.util.concurrent.ConcurrentHashMap
  * O tamanho do pool vem da memória do aparelho (memoryClass), não de um limite de abas.
  */
 object WebApiPool {
-    data class Slot(val key: String, val origin: String = "", val lastUsed: Long = 0, val busy: Boolean = false)
+    data class Slot(val key: String, val origin: String = "", val lastUsed: Long = 0, val busy: Boolean = false, val pinned: Boolean = false)
 
     /** WebViews físicas: 1 em aparelhos com pouca memória por app, até 3 nos grandes. */
     fun sizeFor(memoryClassMb: Int): Int = when { memoryClassMb <= 192 -> 1; memoryClassMb <= 384 -> 2; else -> 3 }
@@ -20,9 +20,15 @@ object WebApiPool {
 
     fun origin(url: String): String = runCatching { java.net.URI(url.trim()).let { "${it.scheme}://${it.host}" + if (it.port > 0) ":${it.port}" else "" } }.getOrDefault("").lowercase()
 
-    /** Escolhe a WebView: livre com a mesma origem > livre menos usada > ocupada com a mesma origem > menos usada. */
-    fun choose(slots: List<Slot>, origin: String): Int {
-        val idx = slots.indices
+    /**
+     * Escolhe a WebView: livre com a mesma origem > livre menos usada > ocupada com a mesma origem > menos usada.
+     * Aba travada (verificação humana aberta na tela) nunca é escolhida, salvo pedido explícito por [forced]
+     * (o Concluir refaz a chamada nela) ou quando todas estão travadas.
+     */
+    fun choose(slots: List<Slot>, origin: String, forced: String? = null): Int {
+        if (forced != null) slots.indexOfFirst { it.key == forced }.takeIf { it >= 0 }?.let { return it }
+        val free = slots.indices.filter { !slots[it].pinned }
+        val idx = free.ifEmpty { slots.indices.toList() }
         return idx.firstOrNull { !slots[it].busy && slots[it].origin == origin && origin.isNotEmpty() }
             ?: idx.filter { !slots[it].busy }.minByOrNull { slots[it].lastUsed }
             ?: idx.firstOrNull { slots[it].origin == origin && origin.isNotEmpty() }

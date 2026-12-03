@@ -15,7 +15,15 @@ internal sealed class UrlTemplateInherit {
 internal object WebApiTemplateRules {
     const val EXAMPLE = "https://site.com/busca?q=\${enc(args.query)}&page=\${Number(args.page||1)}"
 
-    fun resolve(tool: String, lastPassed: String?, editTarget: String?, lastUsed: String?, codeFile: String?): UrlTemplateInherit = when {
+    /** Só template de verdade é herdado: URL literal de uma execução anterior repetiria a consulta antiga. */
+    fun hasPlaceholders(t: String?): Boolean = t != null && (t.contains("\${") || Regex("\\{\\{\\s*[A-Za-z_]").containsMatchIn(t))
+
+    fun resolve(tool: String, lastPassed0: String?, editTarget0: String?, lastUsed: String?, codeFile: String?): UrlTemplateInherit {
+        val lastPassed = lastPassed0?.takeIf { hasPlaceholders(it) }; val editTarget = editTarget0 // template salvo da API em edição (não é execução anterior)
+        return resolveOk(tool, lastPassed, editTarget, lastUsed, codeFile)
+    }
+
+    private fun resolveOk(tool: String, lastPassed: String?, editTarget: String?, lastUsed: String?, codeFile: String?): UrlTemplateInherit = when {
         !lastPassed.isNullOrBlank() -> UrlTemplateInherit.Inherited(lastPassed,
             Prompts.render("webapi.url_template_inherited", mapOf("source" to "url_template do último teste que PASSOU", "url" to lastPassed)))
         !editTarget.isNullOrBlank() -> UrlTemplateInherit.Inherited(editTarget,

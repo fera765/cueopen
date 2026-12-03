@@ -124,6 +124,19 @@ internal fun BrowserHost.createView(ctx: Context, tab: BrowserTab): WebView {
         cm.setAcceptCookie(true)
         // Logins via Google/Facebook/SSO dependem de cookies de terceiros (padrão desligado no targetSdk 28).
         cm.setAcceptThirdPartyCookies(v, true)
+        BrowserFeatures.sharedCookies()
+    }
+    runCatching {
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(v, NET_CAPTURE_JS, setOf("*"))
+    }
+    // Canal JS→app seguro (WebMessageListener): só aceita mensagens de frames do MESMO SITE da aba atual.
+    runCatching {
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) WebViewCompat.addWebMessageListener(v, "__fluwyNetBridge", setOf("*")) { view, msg, origin, _, _ ->
+            val page = view.url.orEmpty()
+            if (HostVerificationGate.hostKey(origin.toString()) != HostVerificationGate.hostKey(page)) return@addWebMessageListener
+            val tabId = tabs.values.firstOrNull { it.webView === view }?.id ?: return@addWebMessageListener
+            runCatching { (kotlinx.serialization.json.Json.parseToJsonElement(msg.data ?: "") as? kotlinx.serialization.json.JsonObject)?.let { NetCaptureStore.add(sessionId, tabId, it) } }
+        }
     }
     with(v.settings) {
         javaScriptEnabled = true
@@ -318,16 +331,30 @@ internal fun BrowserHost.createView(ctx: Context, tab: BrowserTab): WebView {
 }
 
 
+/**
+ * Captura fetch/XHR (método, headers, corpo e resposta) por aba. Injetada no INÍCIO de cada documento quando o WebView
+ * permite (antes as chamadas feitas durante a carga se perdiam e browser_network dizia "Nenhuma requisição registrada");
+ * reinstalada também no fim da carga (idempotente).
+ */
+internal const val NET_CAPTURE_JS = """(function(){if(window.__fluwyNetInstalled)return 'ok';window.__fluwyNetInstalled=true;window.__fluwyNet=[];var seq=0,MAX=12000;
+      function trim(x){try{return typeof x==='string'?x.slice(0,MAX):(x&&x.toString&&x.toString()!=='[object Object]'?String(x).slice(0,MAX):(x instanceof URLSearchParams?x.toString():''))}catch(e){return ''}}
+      function abs(u){try{return new URL(String(u),location.href).href}catch(e){return String(u||'')}}
+      function headers(h){var o={};try{if(h&&h.forEach)h.forEach(function(v,k){o[k]=v});else if(h)Object.keys(h).forEach(function(k){o[k]=h[k]})}catch(e){}return o}
+      function emit(row){row.frame=location.href;window.__fluwyNet.push(row);if(window.__fluwyNet.length>300)window.__fluwyNet.shift();try{if(window.__fluwyNetBridge)window.__fluwyNetBridge.postMessage(JSON.stringify(row))}catch(e){}}
+      function textual(ct){return !ct||/json|text|xml|javascript|x-www-form/.test(ct)}
+      var oldFetch=window.fetch;if(oldFetch)window.fetch=function(input,init){var id='f'+(++seq)+'_'+Date.now(),u=abs(typeof input==='string'?input:(input&&input.url)||''),m=((init&&init.method)||(input&&input.method)||'GET').toUpperCase(),rh=headers((init&&init.headers)||(input&&input.headers)),rb=trim(init&&init.body),t=Date.now();
+        return oldFetch.apply(this,arguments).then(function(r){var ct=r.headers.get('content-type')||'';var row={id:id,phase:'res',kind:'fetch',url:u,method:m,requestHeaders:rh,requestBody:rb,status:r.status,contentType:ct,responseHeaders:headers(r.headers),durationMs:Date.now()-t};
+          if(textual(ct))r.clone().text().then(function(b){row.responseBody=trim(b);emit(row)},function(){emit(row)});else{row.responseBody='[binário '+ct+']';emit(row)}return r},function(e){emit({id:id,phase:'res',kind:'fetch',url:u,method:m,requestHeaders:rh,requestBody:rb,error:String(e),durationMs:Date.now()-t});throw e})};
+      var X=window.XMLHttpRequest;if(X){var op=X.prototype.open,sp=X.prototype.send,sh=X.prototype.setRequestHeader;X.prototype.open=function(m,u){this.__fluwy={id:'x'+(++seq)+'_'+Date.now(),url:abs(u),method:String(m||'GET').toUpperCase(),requestHeaders:{},requestBody:'',start:0};return op.apply(this,arguments)};
+        X.prototype.setRequestHeader=function(k,v){if(this.__fluwy)this.__fluwy.requestHeaders[k]=v;return sh.apply(this,arguments)};
+        X.prototype.send=function(b){var x=this; if(this.__fluwy){this.__fluwy.requestBody=trim(b);this.__fluwy.start=Date.now();this.addEventListener('loadend',function(){var f=x.__fluwy,row={id:f.id,phase:'res',kind:'xhr',url:f.url,method:f.method,requestHeaders:f.requestHeaders,requestBody:f.requestBody,status:x.status,responseHeaders:{},responseBody:'',durationMs:Date.now()-f.start};try{x.getAllResponseHeaders().trim().split(/[\r\n]+/).forEach(function(s){var p=s.indexOf(':');if(p>0)row.responseHeaders[s.slice(0,p).trim().toLowerCase()]=s.slice(p+1).trim()});row.contentType=row.responseHeaders['content-type']||'';row.responseBody=(x.responseType===''||x.responseType==='text')?trim(x.responseText):(x.responseType==='json'?trim(JSON.stringify(x.response)):'[non-text response]')}catch(e){}emit(row)})}return sp.apply(this,arguments)}}
+      if(navigator.sendBeacon){var sb=navigator.sendBeacon.bind(navigator);navigator.sendBeacon=function(u,d){emit({id:'b'+(++seq),phase:'res',kind:'beacon',url:abs(u),method:'POST',requestHeaders:{},requestBody:trim(d)});return sb(u,d)}}
+      var WS=window.WebSocket;if(WS){var W=function(u,p){var ws=p===undefined?new WS(u):new WS(u,p),id='w'+(++seq);emit({id:id,phase:'res',kind:'websocket',url:abs(u),method:'GET',requestHeaders:{},requestBody:''});var os=ws.send;ws.send=function(d){emit({id:id+'_'+(++seq),phase:'res',kind:'ws-send',url:abs(u),method:'WS',requestHeaders:{},requestBody:trim(d)});return os.apply(ws,arguments)};return ws};W.prototype=WS.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(function(k){W[k]=WS[k]});window.WebSocket=W}
+      return 'ok'})()"""
+
 /** Captura sem depender de proxy/VPN: instrumenta fetch/XHR da página após cada navegação. */
 internal fun BrowserHost.installNetworkInstrumentation(v: WebView) {
-    v.evaluateJavascript("""(function(){if(window.__fluwyNetInstalled)return 'ok';window.__fluwyNetInstalled=true;window.__fluwyNet=[];
-      function trim(x){try{return String(x||'').slice(0,12000)}catch(e){return ''}}
-      function headers(h){var o={};try{if(h&&h.forEach)h.forEach(function(v,k){o[k]=v});else if(h)Object.keys(h).forEach(function(k){o[k]=h[k]})}catch(e){}return o}
-      var oldFetch=window.fetch;if(oldFetch)window.fetch=function(input,init){var u=typeof input==='string'?input:(input&&input.url)||'',m=(init&&init.method)||(input&&input.method)||'GET',rh=headers((init&&init.headers)||(input&&input.headers)),rb=trim(init&&init.body),t=Date.now();
-        return oldFetch.apply(this,arguments).then(function(r){var row={url:u,method:m,requestHeaders:rh,requestBody:rb,status:r.status,responseHeaders:headers(r.headers),durationMs:Date.now()-t};window.__fluwyNet.push(row);if(window.__fluwyNet.length>300)window.__fluwyNet.shift();r.clone().text().then(function(b){row.responseBody=trim(b)},function(){});return r},function(e){window.__fluwyNet.push({url:u,method:m,requestHeaders:rh,requestBody:rb,error:String(e),durationMs:Date.now()-t});throw e})};
-      var X=window.XMLHttpRequest;if(X){var op=X.prototype.open,sp=X.prototype.send,sh=X.prototype.setRequestHeader;X.prototype.open=function(m,u){this.__fluwy={url:String(u),method:m,requestHeaders:{},requestBody:'',start:0};return op.apply(this,arguments)};
-        X.prototype.setRequestHeader=function(k,v){if(this.__fluwy)this.__fluwy.requestHeaders[k]=v;return sh.apply(this,arguments)};
-        X.prototype.send=function(b){var x=this; if(this.__fluwy){this.__fluwy.requestBody=trim(b);this.__fluwy.start=Date.now();this.addEventListener('loadend',function(){var row={url:x.__fluwy.url,method:x.__fluwy.method,requestHeaders:x.__fluwy.requestHeaders,requestBody:x.__fluwy.requestBody,status:x.status,responseHeaders:{},responseBody:'',durationMs:Date.now()-x.__fluwy.start};try{x.getAllResponseHeaders().trim().split(/[\r\n]+/).forEach(function(s){var p=s.indexOf(':');if(p>0)row.responseHeaders[s.slice(0,p).trim()]=s.slice(p+1).trim()});row.responseBody=trim(x.responseType===''||x.responseType==='text'?x.responseText:'[non-text response]')}catch(e){}window.__fluwyNet.push(row);if(window.__fluwyNet.length>300)window.__fluwyNet.shift()})}return sp.apply(this,arguments)}}return 'ok'})()""", null)
+    v.evaluateJavascript(NET_CAPTURE_JS, null)
 }
 
 /** Snapshot com estrutura acessível, landmarks, headings, links e controles nomeados. */
@@ -354,6 +381,13 @@ internal suspend fun BrowserHost.mergeCapturedNetwork() {
                     requestHeaders=objMap("requestHeaders"), requestBody=o.optString("requestBody").takeIf{it.isNotBlank()},
                     responseHeaders=objMap("responseHeaders"), responseBody=o.optString("responseBody").takeIf{it.isNotBlank()},
                     error=o.optString("error").takeIf{it.isNotBlank()}?:old.error)
+            } else if (url.startsWith("http")) {
+                // fetch/XHR que não passou pelo shouldInterceptRequest (cache, service worker): entra mesmo assim.
+                fun objMap(key:String):Map<String,String> { val jo=o.optJSONObject(key)?:return emptyMap(); val m=linkedMapOf<String,String>(); jo.keys().forEach { k->m[k]=jo.optString(k).take(2000) }; return m }
+                entries += NetEntry(netSeq.incrementAndGet(), url, method, "fetch", false, System.currentTimeMillis(), status = o.optInt("status").takeIf { it > 0 },
+                    durationMs = o.optLong("durationMs").takeIf { it > 0 }, error = o.optString("error").takeIf { it.isNotBlank() },
+                    requestHeaders = objMap("requestHeaders"), requestBody = o.optString("requestBody").takeIf { it.isNotBlank() },
+                    responseHeaders = objMap("responseHeaders"), responseBody = o.optString("responseBody").takeIf { it.isNotBlank() }, tabId = tab.id)
             }
         }
         _net.value=entries.takeLast(500)

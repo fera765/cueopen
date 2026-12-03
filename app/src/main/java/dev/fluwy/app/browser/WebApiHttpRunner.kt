@@ -47,7 +47,23 @@ object WebApiHttpRunner {
         a: WebApi, args: JsonObject, secrets: (String) -> String = { it },
         cookies: (String) -> String? = { null }, client: (OkHttpClient) -> OkHttpClient = { it }, dryRun: Boolean = false,
     ): String = withContext(Dispatchers.IO) {
-        val spec = a.http ?: return@withContext fail(a.slug, "API sem especificação http")
+        val spec0 = a.http ?: return@withContext fail(a.slug, "API sem especificação http")
+        WebApiHttpGuard.checkSpec(spec0).takeIf { it.isNotEmpty() }?.let { return@withContext fail(a.slug, "especificação inválida: " + it.joinToString("; ")) }
+        // Tokens da página renovados por uma chamada leve (mesmo site, mesmo cookie store); faltou → erro acionável.
+        val spec = spec0.refresh?.takeIf { !dryRun }?.let { rf ->
+            val hu = rf.url.toHttpUrlOrNull() ?: return@withContext fail(a.slug, "refresh.url inválida")
+            WebApiHttpGuard.checkUrl(rf.url)?.let { return@withContext fail(a.slug, "refresh: $it") }
+            HostPacing.waitTurn(hu.host.removePrefix("www."))
+            val rb = Request.Builder().url(hu).header("User-Agent", UA).header("Accept", "text/html,application/json;q=0.9,*/*;q=0.8")
+            cookies(hu.toString())?.takeIf { it.isNotBlank() }?.let { rb.header("Cookie", it) }
+            val page = runCatching { client(base).newCall(rb.build()).execute().use { r ->
+                if (!r.isSuccessful) error("HTTP ${r.code}"); r.body?.string().orEmpty().take(2_000_000) } }
+                .getOrElse { return@withContext fail(a.slug, "refresh de tokens falhou (${it.message?.take(120)}); confira refresh.url ou use o modo browser") }
+            ChallengeDetect.detect(200, page, emptyMap())?.let { why -> return@withContext fail(a.slug, "verificação humana no refresh: $why", needsHuman = true, url = rf.url) }
+            val (tokens, missing) = WebApiTokenRefresh.extract(rf, page)
+            if (missing.isNotEmpty()) return@withContext fail(a.slug, "refresh não achou o(s) token(s) ${missing.joinToString()} em ${rf.url}; ajuste a regex em refresh.extract")
+            WebApiTokenRefresh.apply(spec0, tokens)
+        } ?: spec0
         WebApiHttpGuard.checkSpec(spec).takeIf { it.isNotEmpty() }?.let { return@withContext fail(a.slug, "especificação inválida: " + it.joinToString("; ")) }
         val built = runCatching { WebApiHttpTemplate.build(spec, args, a.params) }.getOrElse { return@withContext fail(a.slug, it.message ?: "template inválido") }
         WebApiHttpGuard.checkUrl(built.url)?.let { return@withContext fail(a.slug, it) }

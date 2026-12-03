@@ -2,8 +2,7 @@ package dev.fluwy.app.agent
 
 import dev.fluwy.app.data.SessionStatus
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.launch
 
 /**
  * Execução e veredito de um worker (multi_agents e exército).
@@ -14,8 +13,6 @@ import kotlinx.coroutines.withTimeout
  * chamou o modelo, saiu com 0 tokens ou sem relatório é FALHA.
  */
 object WorkerRunPolicy {
-    /** Teto padrão de tempo por worker. */
-    const val DEFAULT_TIMEOUT_MS = 15 * 60_000L
     private const val MIN_REPLY = 128L
     private const val MAX_REPLY = 16_000L
 
@@ -38,7 +35,7 @@ object WorkerRunPolicy {
     /** Classifica o resultado: DONE só com chamada real ao modelo, tokens > 0, relatório e nenhum erro. */
     fun classify(s: Snapshot, timedOut: Boolean = false): Verdict {
         val errors = s.errors.toMutableList()
-        if (timedOut) errors += "Tempo limite do worker esgotado."
+        if (timedOut) errors += "Tempo limite por inatividade: o worker ficou sem progresso (nenhum token, item ou ferramenta nova)."
         if (s.llmCalls <= 0 || s.tokens <= 0) errors += "Worker não executou: nenhuma chamada ao modelo (0 tokens). Verifique provedor/modelo configurado."
         else if (s.report.isBlank() && s.status == SessionStatus.DONE) errors += "Worker terminou sem relatório final."
         val ok = !timedOut && s.status == SessionStatus.DONE && errors.isEmpty()
@@ -58,15 +55,24 @@ object WorkerRunPolicy {
     }
 
     /**
-     * Roda [block] (o loop do worker) com tempo limite e devolve o veredito a partir de [snapshot].
-     * Cancelamento externo é propagado; exceções viram FALHA com a mensagem visível.
+     * Roda [block] (o loop do worker) SEM teto fixo de tempo: só encerra quando [progress] não muda por [idleMs]
+     * (esperando aprovação do usuário — [waitingUser] — não conta) ou por cancelamento do usuário (propagado).
+     * Exceções viram FALHA com a mensagem visível.
      */
-    suspend fun execute(timeoutMs: Long, block: suspend () -> Unit, snapshot: () -> Snapshot): Verdict {
+    suspend fun execute(idleMs: Long, block: suspend () -> Unit, snapshot: () -> Snapshot,
+                        progress: () -> Long = { 0L }, waitingUser: () -> Boolean = { false }): Verdict {
         var timedOut = false
         try {
-            withTimeout(timeoutMs) { block() }
-        } catch (t: TimeoutCancellationException) {
-            timedOut = true
+            kotlinx.coroutines.coroutineScope {
+                val job = launch { block() }
+                val watch = IdleWatch(idleMs, System.currentTimeMillis())
+                val tick = (idleMs / 5).coerceIn(10L, 5_000L)
+                while (job.isActive) {
+                    if (watch.observe(progress(), System.currentTimeMillis(), waitingUser())) { timedOut = true; job.cancel(); break }
+                    kotlinx.coroutines.withTimeoutOrNull(tick) { job.join() }
+                }
+                job.join()
+            }
         } catch (c: CancellationException) {
             throw c
         } catch (t: Throwable) {

@@ -76,6 +76,7 @@ fun SettingsScreen(nav: NavController) {
             Text("Orçamento de contexto antes de compactar: ${s.contextBudget / 1000}k tokens", fontSize = 14.sp)
             Slider(s.contextBudget.toFloat(), { v -> app.store.updateSettings { it.copy(contextBudget = (v / 1000).toInt() * 1000) } }, valueRange = 8000f..120000f,
                 colors = SliderDefaults.colors(thumbColor = c.ink, activeTrackColor = c.ink))
+            WorkerLimitsSettings(s)
             SettingsLink(Icons.Rounded.SmartToy, "Agente", "Nome, instruções, modelo, permissões, carteira, autonomia e confirmações") { nav.navigate("settings/agent") }
             SettingsLink(Icons.Rounded.School, "Aprendizado do agente", "Lições aprendidas e taxa de sucesso por ferramenta e skill") { nav.navigate("settings/learning") }
             SettingsLink(Icons.Rounded.Psychology, "Memória de longo prazo", "${settingsSnapshot.second} itens") { nav.navigate("memory") }

@@ -17,6 +17,8 @@ object HumanVerifications {
     data class Pending(
         val id: String, val sessionId: String, val slug: String, val argsJson: String, val url: String, val domain: String,
         val status: Status = Status.PENDING, val note: String = "", val retried: Boolean = false,
+        /** Aba física do pool de Web API (ex.: __webapi__) que parou no desafio: Resolver mostra ESTA view; Concluir refaz nela. */
+        val tab: String = "",
     )
 
     private val _all = MutableStateFlow<Map<String, Pending>>(emptyMap())
@@ -35,11 +37,16 @@ object HumanVerifications {
         ((Json.parseToJsonElement(output) as? JsonObject)?.get("url") as? JsonPrimitive)?.content
     }.getOrNull() ?: Regex("\"url\":\"([^\"]+)\"").find(output)?.groupValues?.get(1).orEmpty()
 
+    /** Aba física do pool que devolveu a verificação (campo "tab" do envelope). */
+    fun tabOf(output: String): String = runCatching {
+        ((Json.parseToJsonElement(output) as? JsonObject)?.get("tab") as? JsonPrimitive)?.content
+    }.getOrNull() ?: Regex("\"tab\":\"([^\"]+)\"").find(output)?.groupValues?.get(1).orEmpty()
+
     /** Abre (ou reaproveita) a pendência da conversa para o mesmo site. Devolve (pendência, nova?). */
-    fun open(sessionId: String, slug: String, argsJson: String, url: String, domain: String, id: String = java.util.UUID.randomUUID().toString()): Pair<Pending, Boolean> =
+    fun open(sessionId: String, slug: String, argsJson: String, url: String, domain: String, id: String = java.util.UUID.randomUUID().toString(), tab: String = ""): Pair<Pending, Boolean> =
         synchronized(this) {
             active(sessionId)?.takeIf { it.domain == domain }?.let { return it to false }
-            Pending(id, sessionId, slug, argsJson, url, domain).also { put(it) } to true
+            Pending(id, sessionId, slug, argsJson, url, domain, tab = tab).also { put(it) } to true
         }
 
     /** Pendência ainda não resolvida da conversa (o agente fica pausado e não repete a chamada). */
@@ -62,6 +69,9 @@ object HumanVerifications {
             note = if (ok) "" else "A verificação ainda aparece. Resolva na página e toque em Concluir de novo."))
         ok
     }
+
+    /** Para onde o Resolver/Concluir vão: a aba do pool quando conhecida; senão o browser de login (mesmo perfil). */
+    fun screenKey(p: Pending, loginKey: String): String = p.tab.ifBlank { loginKey }
 
     fun resetForTests() = synchronized(this) { _all.value = emptyMap() }
 }

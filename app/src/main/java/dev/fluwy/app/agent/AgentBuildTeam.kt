@@ -129,7 +129,9 @@ internal suspend fun AgentRunner.runBuildTeam(sessionId: String, argsJson: Strin
             val r = byId[id]?.deps.orEmpty().filter { it in ids }.any { cyc(it) }; visiting.remove(id); ok.add(id); return r }
         if (tasks.any { cyc(it.id) }) return "ERRO: depends_on tem ciclo."
     }
-    val budget = budgetArg.coerceIn(150_000, 2_000_000).toLong()
+    // Sem teto artificial: ilimitado por padrão (Configurações > Workers); configurado → nunca abaixo do piso do modelo.
+    val limits = runCatching { llm.modelLimits(null) }.getOrNull()
+    val budget: Long? = WorkerLimits.budget(budgetArg, store.settings.workerTokenBudget, limits?.contextTokens, limits?.maxCompletionTokens)
     val parallel = SpecialistScope.concurrency(store.settings.armyConcurrency, parallelArg)
     val personas = BuildSquad.assign(tasks.map { it.role to it.task })
     // Exército de especialistas: cada papel roda com uma skill (reaproveitada ou criada no modo rápido do skill-creator).
@@ -241,7 +243,9 @@ internal suspend fun AgentRunner.runBuildTeam(sessionId: String, argsJson: Strin
                 sem.withPermit {
                     BuildSquad.editWorker(squadId, n) { it.copy(status = BuildSquad.St.RUNNING, doing = "começando") }
                     var myBudget = budget
-                    loop(w.sessionId, maxStepsOverride = 60, tokenBudgetOverride = myBudget)
+                    WorkerApprovals.register(w.sessionId, sessionId)
+                    loop(w.sessionId, maxStepsOverride = WorkerLimits.MAX_STEPS, tokenBudgetOverride = myBudget, worker = true)
+                    awaitWorkerApprovals(w.sessionId) { loop(w.sessionId, maxStepsOverride = WorkerLimits.MAX_STEPS, tokenBudgetOverride = myBudget, worker = true) }
                     // Parou por teto (passos OU tokens) sem terminar: o orquestrador amplia o teto e manda continuar (até 4x).
                     // Antes: 2 voltas só por passos; no teto de tokens a tarefa era reprovada pela metade e as dependentes paravam.
                     fun stoppedByLimit(): Boolean = store.session(w.sessionId)?.let { ss ->
@@ -253,11 +257,11 @@ internal suspend fun AgentRunner.runBuildTeam(sessionId: String, argsJson: Strin
                     var rounds = 0
                     while (rounds < 4 && stoppedByLimit()) {
                         rounds++
-                        myBudget += budget / 2
+                        myBudget = budget?.let { b -> (myBudget ?: b) + b / 2 }
                         BuildSquad.editWorker(squadId, n) { it.copy(doing = "continuando (orquestrador, rodada ${rounds + 1})") }
                         store.editSession(w.sessionId) { it.copy(status = SessionStatus.RUNNING, llm = it.llm + LlmMessage("user",
                             dev.fluwy.app.prompts.Prompts.render("build_team.1", mapOf<String, Any?>("lb" to "{{")))) }
-                        loop(w.sessionId, maxStepsOverride = 60, tokenBudgetOverride = myBudget)
+                        loop(w.sessionId, maxStepsOverride = WorkerLimits.MAX_STEPS, tokenBudgetOverride = myBudget, worker = true)
                     }
                     val fin = store.session(w.sessionId)
                     val st = fin?.status

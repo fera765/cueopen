@@ -77,7 +77,7 @@ object BrowserDownloads {
                 } else {
                     val req = Request.Builder().url(url).apply {
                         userAgent?.let { header("User-Agent", it) }
-                        runCatching { CookieManager.getInstance().getCookie(url) }.getOrNull()?.let { header("Cookie", it) }
+                        runCatching { BrowserFeatures.sharedCookies().getCookie(url) }.getOrNull()?.let { header("Cookie", it) }
                     }.build()
                     http.newCall(req).execute().use { resp ->
                         if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
