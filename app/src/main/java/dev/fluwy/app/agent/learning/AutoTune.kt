@@ -38,14 +38,14 @@ object AutoTune {
 
     /** Prefixos ajustáveis e seus limites. Qualquer outra chave é recusada. */
     val BOUNDS: Map<String, ClosedFloatingPointRange<Double>> = mapOf(
-        "order" to -1.0..1.0, "skill" to -1.0..1.0, "timeout" to 1.0..2.5, "retries" to 0.0..2.0, "poll" to 1.0..8.0)
+        "order" to -1.0..1.0, "timeout" to 1.0..2.5, "retries" to 0.0..2.0, "poll" to 1.0..8.0)
     private val FORBIDDEN = Regex("confirm|aprova|approval|vault|cofre|secret|segredo|senha|spam|send|envi|pix|pagamento|limite|limit|delete|apagar", RegexOption.IGNORE_CASE)
 
     fun safe(key: String): Boolean {
         val p = key.substringBefore(':')
         if (p != "model" && p !in BOUNDS) return false
-        // order/skill/model podem citar ferramentas sensíveis só para reordenar; timeout/retries/poll nunca nelas.
-        return p in setOf("order", "skill", "model") || !FORBIDDEN.containsMatchIn(key.substringAfter(':'))
+        // order/model podem citar ferramentas sensíveis só para reordenar; timeout/retries/poll nunca nelas.
+        return p in setOf("order", "model") || !FORBIDDEN.containsMatchIn(key.substringAfter(':'))
     }
 
     fun num(st: TuneState, key: String, default: Double): Double = st.params[key]?.toDoubleOrNull() ?: default
@@ -80,10 +80,7 @@ object AutoTune {
             val cur = { key: String, d: Double -> num(st, key, d) }
             when {
                 k.startsWith("poll:") -> if (s.rate < 0.5) add(k, cur(k, 1.0) * 2, "verificação falhou em ${s.fail}/${s.total}: espaçar o intervalo", k)
-                k.startsWith("skill:") -> {
-                    if (s.rate >= 0.85) add(k, cur(k, 0.0) + 0.25, "skill resolveu ${s.ok}/${s.total}: sobe no ranking", k)
-                    else if (s.rate <= 0.35) add(k, cur(k, 0.0) - 0.25, "skill falhou ${s.fail}/${s.total}: desce no ranking", k)
-                }
+                k.startsWith("skill:") -> Unit  // foco no núcleo: skills não são autoajustadas
                 k.startsWith("webapi:") -> {
                     val slug = k.removePrefix("webapi:")
                     if (slug in inp.sensitiveApis) return@forEach
