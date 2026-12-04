@@ -11,7 +11,7 @@ class ProviderCatalogTest {
         assertTrue(ProviderCatalog.all.size >= 15)
         ProviderCatalog.all.forEach { p ->
             if (p.needsKey) assertTrue(p.id, p.baseUrl.startsWith("https://"))
-            else assertTrue(p.id, p.baseUrl.startsWith("http://127.0.0.1"))
+            else assertTrue(p.id, p.baseUrl.startsWith("http://127.0.0.1") || p.baseUrl.startsWith("codex://"))
             assertTrue(p.id, p.keyUrl.startsWith("https://"))
         }
     }
