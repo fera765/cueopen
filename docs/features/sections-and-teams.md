@@ -169,3 +169,9 @@ flowchart TD
 - Chat do especialista: cartão fixo "Skill carregada: <nome>" (avatar, descrição, arquivos; toca para abrir a skill) e subtítulo "Especialista · skill <nome>" (`ui/SpecialistSkillCard.kt`).
 - Segurança: skills geradas não podem ter `allowed-tools`, segredos são recusados, scripts rodam só no sandbox (`/root/skills/<nome>/scripts`), nomes únicos (`installGenerated` sincronizado).
 - Limitações: `multi_agents` continua com workers genéricos de código (sem skill); os limites ainda não têm controle na tela de Configurações (padrões no `Settings`).
+
+### Métricas, vigia e relatório do exército (build_team / multi_agents)
+- Cada worker mostra no card tempo e tokens (`WorkerMetrics`, persistidos com o time); o retorno do build_team é um relatório estruturado (uma linha por worker com status, métricas e resumo, mais o total).
+- Vigia: worker sem atividade por 8 min (sem aprovação pendente) é cancelado como "travado", sem derrubar o time; dependentes são marcados como falhos.
+- As skills de especialista são preparadas em paralelo com a subida do preview; o tempo de preparação vai para o diagnóstico (`build_team · preparação …`).
+- Chat: passos consecutivos (3+) viram um bloco recolhível (`StepGrouping`), aberto enquanto executa ou com erro; estado "Parado" tem botão Continuar; mensagem do usuário tem Copiar e slot de Editar (`onEditUserMessage`).

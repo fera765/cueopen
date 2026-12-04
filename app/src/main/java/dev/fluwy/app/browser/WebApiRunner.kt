@@ -231,7 +231,13 @@ object WebApiRunner {
             val o = runCatching { json.parseToJsonElement(r).jsonObject }.getOrNull()
                 ?: return@withTimeoutOrNull err(a, full, "o código não devolveu JSON: ${r.take(300)}", url)
             val codeOk = o["ok"]?.jsonPrimitive?.contentOrNull == "true"
-            val nRes = ((o["data"] as? JsonObject)?.get("results") as? kotlinx.serialization.json.JsonArray)?.size ?: 0
+            var nRes = WebApiEmptyResult.countItems(o["data"])
+            // SPA ainda montando a lista (sinal de bloqueio ambíguo, URL não é de desafio): espera estabilizar e confere de novo.
+            if (blocked.isNotBlank() && nRes == 0 && !CaptchaDetect.challengeUrl(o["url"]?.jsonPrimitive?.contentOrNull ?: url)) {
+                stage = "esperar a página terminar de montar"
+                kotlinx.coroutines.delay(2_500)
+                blocked = blockedNow().let { if (it.startsWith("ERROR")) "" else it }
+            }
             when (CaptchaDetect.decide(blocked, o["url"]?.jsonPrimitive?.contentOrNull ?: url, codeOk, nRes)) {
                 CaptchaDetect.Verdict.BLOCKED -> return@withTimeoutOrNull blockedJson()
                 CaptchaDetect.Verdict.WARN -> runCatching { dev.fluwy.app.diag.ActivityLog.write("webapi", "${a.slug}: sinal \"$blocked\" ignorado — a página trouxe $nRes resultado(s)") }

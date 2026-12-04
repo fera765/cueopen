@@ -53,7 +53,12 @@ object WhatsAppHub {
     /** Último instante (epoch s) em que a fila foi lida com a página pronta; base do catch-up depois de uma queda. */
     @Volatile private var lastAliveSec = 0L
     @Volatile private var needCatchUp = false
-    private val dedupe = WaEventDedupe()
+    // Ids entregues e último instante vivo persistidos: após a morte do processo o catch-up recupera a janela sem repetir.
+    @Volatile private var dedupeStore: dev.fluwy.app.webhooks.PersistentIdSet? = null
+    private val memDedupe = WaEventDedupe()
+    private fun firstTime(id: String?) = dedupeStore?.firstTime(id) ?: memDedupe.firstTime(id)
+    val supervisor = dev.fluwy.app.webhooks.ListenerSupervisor()
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("wa_listener", Context.MODE_PRIVATE)
 
     private fun list(s: String?) = s.orEmpty().split('\n', ',', ';').map { it.trim() }.filter { it.isNotEmpty() }
 
@@ -126,13 +131,33 @@ object WhatsAppHub {
         WaLocalServer.start(ctx)
         if (started) return
         started = true
-        scope.launch {
-            while (true) {
-                val c = config(ctx)
-                if (!c.webhook && !hubWants(ctx)) { _status.value = "desligado"; delay(5_000); continue }
-                runCatching { tick(ctx, c) }.onFailure { _status.value = "erro: " + (it.message ?: it.toString()).take(120) }
-                delay(3_000)
-            }
+        if (dedupeStore == null) dedupeStore = dev.fluwy.app.webhooks.PersistentIdSet(java.io.File(ctx.filesDir, "wa_listener_seen.txt"))
+        // Processo morreu/reiniciou: recupera o último instante vivo e faz catch-up na primeira volta.
+        if (lastAliveSec == 0L) prefs(ctx).getLong("alive", 0L).takeIf { it > 0 }?.let { lastAliveSec = it; needCatchUp = true }
+        launchLoop(ctx, supervisor.newGeneration())
+    }
+
+    /** Laço supervisionado: backoff após falhas; termina quando o watchdog cria uma geração nova. */
+    private fun launchLoop(ctx: Context, gen: Int) = scope.launch {
+        while (gen == supervisor.generation) {
+            val c = config(ctx)
+            if (!c.webhook && !hubWants(ctx)) { _status.value = "desligado"; supervisor.beat(); delay(5_000); continue }
+            val r = runCatching { tick(ctx, c) }
+            if (r.isSuccess) supervisor.success()
+            else { _status.value = "erro: " + (r.exceptionOrNull()?.message ?: "falha").take(120); needCatchUp = true
+                runCatching { dev.fluwy.app.diag.ErrorLog.log("whatsapp", r.exceptionOrNull() ?: Exception("tick"), "escutador do WhatsApp (tentativa ${supervisor.failures + 1})") }
+                supervisor.failure() }
+            delay(supervisor.nextDelay())
+        }
+    }
+
+    /** Watchdog (health check do WebhookHub e do serviço em primeiro plano): laço travado → reinicia. */
+    fun watchdog(ctx: Context) {
+        if (!started) return
+        if (supervisor.restartIfStale()) {
+            needCatchUp = true
+            runCatching { dev.fluwy.app.webhooks.WebhookAudit.log("escutador do WhatsApp travado; reiniciado (reinício nº ${supervisor.restarts})") }
+            launchLoop(ctx, supervisor.generation)
         }
     }
 
@@ -161,10 +186,11 @@ object WhatsAppHub {
         needCatchUp = needCatchUp || (lastAliveSec > 0 && now / 1000 - lastAliveSec > 30)
         _status.value = "ativo · escutando mensagens"
         val arr = runCatching { json.parseToJsonElement(raw) as JsonArray }.getOrNull() ?: return
-        for (el in arr) (el as? JsonObject)?.let { if (dedupe.firstTime(s(it, "id"))) dispatch(ctx, c, it) }
+        for (el in arr) (el as? JsonObject)?.let { if (firstTime(s(it, "id"))) dispatch(ctx, c, it) }
         if (needCatchUp && lastAliveSec > 0) catchUp(ctx, c, lastAliveSec - 60)
         needCatchUp = false
         lastAliveSec = now / 1000
+        runCatching { prefs(ctx).edit().putLong("alive", lastAliveSec).apply() }
     }
 
     /** Depois de uma queda/pausa: mensagens não lidas recebidas desde [sinceSec], sem repetir as já entregues. */
@@ -172,7 +198,7 @@ object WhatsAppHub {
         val raw = runCatching { WebApiRunner.withPage { h, helpers -> h.runJs("(async()=>{$helpers;return await api.waCatchUp($sinceSec)})()", 30_000) } }.getOrNull() ?: return
         val arr = runCatching { json.parseToJsonElement(raw) as JsonArray }.getOrNull() ?: return
         var n = 0
-        for (el in arr) (el as? JsonObject)?.let { if (dedupe.firstTime(s(it, "id"))) { n++; dispatch(ctx, c, it) } }
+        for (el in arr) (el as? JsonObject)?.let { if (firstTime(s(it, "id"))) { n++; dispatch(ctx, c, it) } }
         if (n > 0) runCatching { dev.fluwy.app.diag.ErrorLog.log("whatsapp", "Webhook reidratado: $n mensagem(ns) recebida(s) durante a queda foram recuperadas e entregues.") }
     }
 

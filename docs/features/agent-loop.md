@@ -200,3 +200,16 @@ Avaliação A/B simples: após 6 usos da métrica, se a taxa de sucesso cair >10
 - Sem teto artificial: orçamento ilimitado por padrão (`Settings.workerTokenBudget`, 0 = ilimitado; configurado nunca fica abaixo do piso derivado da janela de contexto/saída do modelo — `WorkerLimits`). Sem timeout fixo: encerra só sem progresso por `workerIdleMinutes` (padrão 10) ou cancelamento.
 - Compactação de contexto dentro do worker (mesmo `ctxMgr`); 429 → `AdaptiveConcurrency` (metade das vagas, backoff com Retry-After) e tenta de novo.
 - Mesmas ferramentas do agente geral (`WorkerToolAccess`); só criar workers dentro de worker é recusado. Confirmações viram card no orquestrador (`WorkerApprovals`) e o worker espera a decisão; cofre da conversa copiado para o worker (só no aparelho).
+
+## Teto de falhas do modelo
+Cinco falhas seguidas do modelo na mesma sessão (tentativas, troca de chave e fallbacks somados) param o turno:
+card "Parado: o modelo X falhou 5 vezes — motivo", sem retomada automática em segundo plano; o botão
+"Tentar de novo" zera a contagem. Vale para chat, workers e gatilhos (`LlmFailureBudget`, `LlmFailureStop.kt`).
+
+## Editar mensagem com revert
+Cada mensagem do usuário grava um ponto de restauração: índices do histórico (UI e LLM), resumo, gatilhos/agendas/
+fluxos e memórias existentes (`checkpoint/ConversationCheckpoint.kt`) e um checkpoint leve do workspace
+(`checkpoint/WorkspaceCheckpoints.kt`: manifesto + blobs por hash em `.fluwy/checkpoints`, sem node_modules/.git,
+1 MB por arquivo, 24 MB por checkpoint, últimos 30). Editar → confirmação que lista o que será desfeito e as ações
+externas que não voltam → revert (arquivos, NOTES.md, plano, gatilhos/agendas/fluxos criados por esta conversa,
+memórias/lições gravadas depois) → reenvio (`AgentEditRevert.kt`, `ui/EditRevertDialog.kt`).

@@ -28,4 +28,19 @@ object ShellCommandPolicy {
 
     /** Varredura do sistema inteiro (ou de pastas do Android) em vez do workspace. */
     fun isWholeSystemSearch(command: String): Boolean = wholeSystem.containsMatchIn(command)
+
+    private val usesRg = Regex("""(?:^|[;&|(]\s*|\s)rg\s""")
+    private val usesGnuGrep = Regex("""(?:^|[;&|(]\s*|\s)grep\s[^;&|]*--(?:exclude|include)""")
+
+    /**
+     * O Alpine base só tem o grep do busybox (sem --exclude/--include) e não tem `rg`: comandos comuns falhavam
+     * com exit 127/2. Instala ripgrep + GNU grep uma vez, sob demanda, antes do comando que precisa deles.
+     */
+    fun withSearchTools(command: String): String {
+        val needRg = usesRg.containsMatchIn(command)
+        val needGrep = usesGnuGrep.containsMatchIn(command)
+        if (!needRg && !needGrep) return command
+        val check = buildList { if (needRg) add("command -v rg >/dev/null"); if (needGrep) add("grep --version 2>/dev/null | grep -q GNU") }
+        return "{ ${check.joinToString(" && ")}; } || apk add --no-cache ripgrep grep >/dev/null 2>&1; $command"
+    }
 }

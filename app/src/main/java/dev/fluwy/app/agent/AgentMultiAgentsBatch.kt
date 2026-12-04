@@ -265,7 +265,8 @@ internal suspend fun AgentRunner.runMultiAgentsBatch(sessionId: String, tasksJso
         workers.forEachIndexed { index, child ->
             val outcome = outcomes[child.id]
             appendLine()
-            appendLine("### Agente " + (index + 1) + " · " + (outcome?.status ?: "desconhecido"))
+            val m = store.session(child.id)?.let { ss -> WorkerMetrics.label(ss.updatedAt - ss.createdAt, ss.tokensIn + ss.tokensOut, ss.llmCalls) }.orEmpty()
+            appendLine("### Agente " + (index + 1) + " · " + (outcome?.status ?: "desconhecido") + (if (m.isNotBlank()) " · $m" else ""))
             appendLine("Tarefa: " + tasks[index])
             appendLine("Resultado: " + ContextRouting.condense(outcome?.summary ?: "Nenhum relatório final foi produzido.", 1200))
             if (outcome?.errors?.isNotEmpty() == true) appendLine("Erros: " + outcome.errors.joinToString(" | ").take(400))

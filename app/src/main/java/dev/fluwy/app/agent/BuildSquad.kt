@@ -70,6 +70,8 @@ object BuildSquad {
         val sessionId: String, val target: String = "", val status: St = St.QUEUED, val doing: String = "",
         /** Componente/arquivo que está editando (ex.: "footer" de src/components/Footer.jsx): o cursor procura esse elemento. */
         val hint: String = "",
+        /** Métricas do worker (tempo de execução, tokens e chamadas ao modelo), mostradas no card. */
+        val ms: Long = 0, val tokens: Long = 0, val calls: Int = 0,
     )
     data class Squad(
         val id: String, val parentSessionId: String, val goal: String, val preview: String?,
@@ -127,6 +129,7 @@ object BuildSquad {
                     put("idx", p(w.idx)); put("name", p(w.persona.name)); put("role", p(w.persona.role)); put("face", p(w.persona.face))
                     put("color", p(w.persona.color)); put("task", p(w.task)); put("label", p(w.label)); put("session", p(w.sessionId))
                     put("target", p(w.target)); put("status", p(w.status.name)); put("doing", p(w.doing)); put("hint", p(w.hint))
+                    put("ms", p(w.ms)); put("tokens", p(w.tokens)); put("calls", p(w.calls))
                 })
             }
         })
@@ -139,7 +142,8 @@ object BuildSquad {
             Worker(str(w, "idx").toIntOrNull() ?: 0,
                 Persona(str(w, "name"), str(w, "role"), str(w, "face").ifBlank { "bot" }, str(w, "color").toLongOrNull() ?: 0xFF7C5CFF, emptyList()),
                 str(w, "task"), str(w, "label"), str(w, "session"), str(w, "target"),
-                runCatching { St.valueOf(str(w, "status")) }.getOrDefault(St.FAILED), str(w, "doing"), str(w, "hint"))
+                runCatching { St.valueOf(str(w, "status")) }.getOrDefault(St.FAILED), str(w, "doing"), str(w, "hint"),
+                str(w, "ms").toLongOrNull() ?: 0, str(w, "tokens").toLongOrNull() ?: 0, str(w, "calls").toIntOrNull() ?: 0)
         }
         val preview = str(o, "preview").takeIf { it.isNotBlank() && it != "null" }
         return Squad(str(o, "id"), str(o, "parent"), str(o, "goal"), preview, ws,

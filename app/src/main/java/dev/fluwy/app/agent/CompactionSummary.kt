@@ -39,7 +39,9 @@ object CompactionSummary {
     /** Resumo aceitável: seções suficientes, conteúdo real (não só identificadores) e o pedido original presente. */
     fun isValid(summary: String?, original: String?): Boolean {
         if (summary.isNullOrBlank()) return false
-        val found = SECTIONS.count { summary.contains(it) }
+        // Modelos variam o cabeçalho ("### 1)", "## **1.**", "**1. …**"); exigir o literal "## 1." descartava
+        // resumos bons e caía no determinístico.
+        val found = (1..8).count { n -> Regex("""(?m)^\s*(?:#+\s*\**|\*\*)\s*$n\s*[.)\-–:]""").containsMatchIn(summary) }
         if (found < MIN_SECTIONS) return false
         val body = summary.lines().filterNot { it.trimStart().startsWith("#") || it.trimStart().startsWith("- http") }.joinToString(" ").trim()
         if (body.length < 120) return false

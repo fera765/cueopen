@@ -261,7 +261,9 @@ class AgentRunner(
         jobs[sessionId]?.cancel()
         synchronized(childJobsByParent) { childJobsByParent.remove(sessionId)?.forEach { it.cancel() } }
         val quote = quotedReply?.trim()?.take(800)?.takeIf { it.isNotBlank() }
-        if (showUserMessage) store.addItem(sessionId, ChatItem.User(text = text, attachments = attachments, replyTo = quote))
+        val userItem = if (showUserMessage) ChatItem.User(text = text, attachments = attachments, replyTo = quote) else null
+        // Ponto de restauração ("Editar e reenviar"): estado da conversa antes desta mensagem.
+        if (userItem != null) { recordConversationCheckpoint(sessionId, userItem.id); store.addItem(sessionId, userItem) }
         if (showUserMessage) store.session(sessionId)?.sectionId?.let { autoNudges.remove(it); autoDone.remove(it) }
         // Usuário retomou um agente pausado no meio de uma tarefa: a mesma tarefa continua e será relatada ao terminar.
         if (pausedDelegations.remove(sessionId)) delegations[sessionId]?.let { d ->
@@ -290,6 +292,7 @@ class AgentRunner(
         dev.fluwy.app.sandbox.SandboxService.start(ctx, "Executando tarefa…")
         val job = scope.launch {
             try {
+                if (userItem != null) snapshotWorkspace(sessionId, userItem.id)
                 maybeTitle(sessionId, text)
                 // Orquestrador: cada rodada é uma execução registrada (tarefa, objetivo, operações, estado final).
                 val runStart = ExecutionLedger.begin(sessionId, store.session(sessionId)?.items?.lastOrNull { it is ChatItem.User }?.id ?: "auto", text.take(500)).startedAt
@@ -407,6 +410,7 @@ class AgentRunner(
 
     /** Botão "Tentar agora" do card de recuperação: retoma do último ponto seguro, sem refazer o que foi feito. */
     fun retryAfterLlmFailure(sessionId: String) {
+        LlmFailureBudget.reset(sessionId)
         store.session(sessionId)?.items?.filterIsInstance<ChatItem.LlmRecovery>()?.filter { it.state == "waiting" }
             ?.forEach { store.replaceItem(sessionId, it.copy(state = "resolved")) }
         send(sessionId, continuationDirective(sessionId, automatic = false), showUserMessage = false)
@@ -414,6 +418,7 @@ class AgentRunner(
 
     /** Botão "Cancelar" do card de recuperação. */
     fun cancelLlmRecovery(sessionId: String) {
+        LlmFailureBudget.reset(sessionId)
         store.session(sessionId)?.items?.filterIsInstance<ChatItem.LlmRecovery>()?.filter { it.state == "waiting" }
             ?.forEach { store.replaceItem(sessionId, it.copy(state = "cancelled", resumeAt = null)) }
         autoResumeRound.remove(sessionId)

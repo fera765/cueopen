@@ -22,6 +22,20 @@ object WebApiEmptyResult {
         return false
     }
 
+    /**
+     * Quantos itens reais o código extraiu: data como lista, data.results/items/… ou o primeiro array não vazio,
+     * ou 1 para um objeto com conteúdo. Antes só data.results contava e APIs com outro formato viravam "captcha".
+     */
+    fun countItems(data: kotlinx.serialization.json.JsonElement?): Int = when (data) {
+        null, is JsonNull -> 0
+        is JsonArray -> data.size
+        is JsonPrimitive -> if (data.isString && data.content.isBlank()) 0 else 1
+        is JsonObject -> listOf("results", "items", "data", "list", "products", "messages", "rows", "entries")
+            .firstNotNullOfOrNull { (data[it] as? JsonArray)?.takeIf { a -> a.isNotEmpty() }?.size }
+            ?: data.values.firstNotNullOfOrNull { (it as? JsonArray)?.takeIf { a -> a.isNotEmpty() }?.size }
+            ?: if (data.values.any { it is JsonPrimitive && it !is JsonNull && it.content.isNotBlank() && it.content != "0" && it.content != "false" }) 1 else 0
+    }
+
     /** Acrescenta empty:true + hint ao envelope quando vazio; senão devolve igual. */
     fun mark(res: String, hint: String): String {
         val o = runCatching { Json.parseToJsonElement(res) as? JsonObject }.getOrNull() ?: return res

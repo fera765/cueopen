@@ -60,6 +60,9 @@ class ContextManager(private val store: Store, private val sandbox: Sandbox, pri
 
     fun storeToolOutput(sessionId: String, callId: String, output: String, limit: Int = 8_000, persistLongOutput: Boolean = true, toolName: String? = null): String {
         if (output.length <= limit) return output
+        // já é uma saída cortada com ponteiro para o arquivo completo: arquivar de novo gravaria a versão CORTADA
+        // (JSON quebrado no meio) e esconderia o arquivo íntegro atrás de um segundo ponteiro.
+        if (isAlreadyArchived(output, limit)) return output
         if (!persistLongOutput) {
             val head = output.take(limit / 2)
             val tail = output.takeLast(limit / 2)
@@ -161,6 +164,9 @@ class ContextManager(private val store: Store, private val sandbox: Sandbox, pri
     }
 
     companion object {
+    internal fun isAlreadyArchived(output: String, limit: Int): Boolean =
+        output.length <= limit + 1_000 && output.contains("caracteres omitidos — saída completa em /root/workspace/.fluwy/out/")
+
         private val OUTPUT_POINTER = Regex("""\.fluwy/out/(o[0-9a-f]+_\d+\.txt)""")
         /** ~82% da janela menos a reserva de resposta (máx. 16k), com piso de 8k. */
         fun budgetFor(window: Int, maxOut: Int?): Int =
