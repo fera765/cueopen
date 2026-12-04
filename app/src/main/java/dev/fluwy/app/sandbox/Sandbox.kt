@@ -334,6 +334,17 @@ class Sandbox(private val ctx: Context) {
         return pb.start()
     }
 
+    /** Processo de longa duração com stdin/stdout em pipe (ex.: Codex App Server, JSONL). stderr vai para [errLog]. */
+    fun spawnPiped(command: String, errLog: File, extraEnv: Map<String, String> = emptyMap()): Process {
+        check(isInstalled()) { "Sandbox não instalado." }
+        writeScripts()
+        errLog.parentFile?.mkdirs()
+        val pb = ProcessBuilder("/system/bin/sh", File(prefix, "init-sandbox.sh").absolutePath, "/bin/sh", "-c", command)
+            .directory(prefix).redirectError(ProcessBuilder.Redirect.to(errLog))
+        pb.environment().putAll(env() + terminalProxyEnv() + extraEnv)
+        return pb.start()
+    }
+
     // ---------------- Servidor AXS (terminal interativo) ----------------
     val axsPort = 8767
 

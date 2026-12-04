@@ -188,6 +188,7 @@ private fun ProviderCard(s: Settings, p: ProviderCatalog.Preset?, active: Boolea
         if (!open) return@Column
         // ---- Login (OAuth): PKCE do OpenRouter ou login por código
         if (p?.id == "chatgpt") ChatGptSignIn(s, p!!) { keys = it }
+        if (p?.id == "codex") CodexSignIn(p!!) { keys = it }
         if (p?.oauth == true && p.device == null && p.id != "chatgpt") {
             Button(enabled = !busy, onClick = {
                 busy = true; msg = "Abrindo o login…"
@@ -232,7 +233,7 @@ private fun ProviderCard(s: Settings, p: ProviderCatalog.Preset?, active: Boolea
         }
         if (p?.oauth == true && !showKeyField) TextButton({ showKeyField = true }) { Text("Usar chave de API em vez do login", color = c.ink2, fontSize = 13.sp) }
         // ---- Chave / Base URL
-        if (p == null || !p.needsKey) FluwyField(base, { base = it }, if (p == null) "Base URL — ex.: https://api.exemplo.com/v1" else "Base URL (troque 127.0.0.1 pelo IP do computador)")
+        if ((p == null || !p.needsKey) && p?.id != "codex") FluwyField(base, { base = it }, if (p == null) "Base URL — ex.: https://api.exemplo.com/v1" else "Base URL (troque 127.0.0.1 pelo IP do computador)")
         if ((p == null || p.needsKey) && showKeyField)
             FluwyField(keys, { keys = it }, "Chave da API (várias contas: uma por linha)", password = KeyPool.keys(keys).size <= 1, minLines = if (KeyPool.keys(keys).size > 1) 2 else 1)
         if (id == "opencode-go" || id == "opencode-zen") {

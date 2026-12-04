@@ -29,13 +29,21 @@ object ModelFallback {
      * [model] bateu o limite: entra em espera e a cadeia passa ao próximo. Retorna false se não há outro modelo
      * para usar (sem alternativo configurado), e nesse caso nada muda.
      */
-    fun onRateLimit(model: String, fallback: String, now: Long = System.currentTimeMillis(), primary: String = model): Boolean {
+    fun onRateLimit(
+        model: String, fallback: String, now: Long = System.currentTimeMillis(), primary: String = model,
+        /** Teto da CONTA (ex.: plano do ChatGPT): todos os modelos da mesma credencial entram em espera juntos. */
+        sameCredential: (String) -> Boolean = { it == model },
+    ): Boolean {
         val c = chain(primary, fallback)
         if (c.size == 1 || model !in c) return false
-        val prev = states[model]
-        val cooldown = if (prev == null) FIRST_COOLDOWN_MS else (prev.cooldown * 2).coerceAtMost(MAX_COOLDOWN_MS)
-        states[model] = State(now + cooldown, cooldown)
-        return resolve(primary, fallback, now) != model
+        val marked = c.filter { it == model || sameCredential(it) }
+        for (m in marked) {
+            val prev = states[m]
+            val cooldown = if (prev == null) FIRST_COOLDOWN_MS else (prev.cooldown * 2).coerceAtMost(MAX_COOLDOWN_MS)
+            states[m] = State(now + cooldown, cooldown)
+        }
+        val next = resolve(primary, fallback, now)
+        return next != model && (marked.size == 1 || next !in marked)
     }
 
     /** O principal respondeu de novo: volta a ser usado e a escada de espera zera. Retorna true se estava em alternativo. */
