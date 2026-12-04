@@ -128,7 +128,8 @@ internal suspend fun AgentRunner.workspaceTools(inv: ToolInvocation): String? = 
             // tudo roda DENTRO do terminal da tarefa (visível ao vivo no Computador)
             // Servidor em primeiro plano prende o terminal e quebra a captura: roda em segundo plano.
             val autoBackground = !b("background") && ShellCommandPolicy.isLongRunningServer(command)
-            val r = terminals.get(sessionId, cwd).runAgentCommand(command, (i("timeout") ?: 180).toLong(), b("background") || autoBackground)
+            val r = terminals.get(sessionId, cwd)
+                .runAgentCommand(ShellCommandPolicy.withSearchTools(command), (i("timeout") ?: 180).toLong(), b("background") || autoBackground)
             (if (autoBackground) "(Servidor detectado: iniciado em SEGUNDO PLANO para não travar o terminal. Teste com `curl -s http://127.0.0.1:PORTA/` e não inicie outro na mesma porta.)\n" else "") +
                 ShellOutput.formatExecutionResult(r.output, r.exitCode, r.timedOut)
             }

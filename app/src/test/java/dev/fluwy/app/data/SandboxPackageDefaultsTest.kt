@@ -5,7 +5,7 @@ import org.junit.Test
 
 class SandboxPackageDefaultsTest {
     @Test fun `new default includes Alpine PyYAML package`() {
-        assertEquals("bash curl wget git python3 py3-pip py3-yaml nodejs npm", SandboxPackageDefaults.DEFAULT)
+        assertEquals("bash curl wget git grep ripgrep python3 py3-pip py3-yaml nodejs npm", SandboxPackageDefaults.DEFAULT)
     }
 
     @Test fun `previous unmodified default gains py3-yaml on state migration`() {

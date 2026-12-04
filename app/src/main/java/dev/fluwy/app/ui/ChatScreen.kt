@@ -236,8 +236,10 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
             androidx.compose.runtime.CompositionLocalProvider(LocalChatPersona provides ChatPersona.of(agent), LocalOpenFile provides openFile) {
             val onOpenComputer: (String) -> Unit = remember(sessionId) { { tab -> nav.navigate("computer/$sessionId?tab=$tab") } }
             val onOpenMedia: (String) -> Unit = remember { { mediaOpen = it } }
-            // Slot do botão Editar da mensagem do usuário: a lógica de edição/revert é do agente geral (ainda não ligada).
-            val onEditUserMessage: ((ChatItem.User) -> Unit)? = null
+            // Editar mensagem do usuário: revert até antes dela e reenvio (EditRevertDialog / AgentEditRevert).
+            var editingUser by remember(sessionId) { mutableStateOf<ChatItem.User?>(null) }
+            editingUser?.let { u -> EditRevertDialog(sessionId, u) { editingUser = null } }
+            val onEditUserMessage: ((ChatItem.User) -> Unit)? = remember(sessionId) { { u -> editingUser = u } }
             val onSendMsg: (String) -> Unit = remember(sessionId) { { msg -> app.agent.sendOrQueue(sessionId, msg) } }
             val onReplyItem: (ChatItem.Assistant) -> Unit = remember { { replyingTo = it } }
             // "Nova mensagem": marca a última ordem do coordenador ainda não vista; some na próxima visita.

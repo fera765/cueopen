@@ -546,7 +546,7 @@ internal fun LlmRecoveryCard(p: ChatItem.LlmRecovery, sessionId: String?, nav: N
     }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.surface).border(1.dp, c.line, RoundedCornerShape(20.dp)).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("⚠ " + p.category.replaceFirstChar { it.uppercase() }, fontWeight = FontWeight.SemiBold, color = c.ink, fontSize = 16.sp)
+        Text(if (p.stopped) dev.fluwy.app.agent.LlmFailureBudget.stopTitle(p.model, p.attempts, p.category) else "⚠ " + p.category.replaceFirstChar { it.uppercase() }, fontWeight = FontWeight.SemiBold, color = c.ink, fontSize = 16.sp)
         Text("Provedor: ${p.provider}\nModelo: ${p.model}\nFalha às ${fmt.format(java.util.Date(p.time))} · ${p.attempts} tentativa(s)" +
             (if (p.round > 0) " · retomada ${p.round}/${dev.fluwy.app.llm.LlmRecovery.AUTO_RESUME_ROUNDS}" else ""), fontSize = 12.sp, color = c.ink2, lineHeight = 17.sp)
         Text(p.advice, fontSize = 13.sp, color = c.ink)
@@ -557,12 +557,13 @@ internal fun LlmRecoveryCard(p: ChatItem.LlmRecovery, sessionId: String?, nav: N
             if (showDetail) Text(p.detail, fontSize = 12.sp, color = c.ink3, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
         }
         Text(when {
+            p.stopped -> "Estado: parado. Nada continua tentando em segundo plano."
             p.resumeAt != null -> "Estado: suspenso. O app tenta de novo sozinho às ${fmt.format(java.util.Date(p.resumeAt))} e continua de onde parou."
             p.permanent -> "Estado: aguardando você. Este erro não se resolve sozinho."
             else -> "Estado: aguardando você. As retomadas automáticas se esgotaram."
         }, fontSize = 12.sp, color = if (p.resumeAt != null) c.ok else c.accent)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton({ sessionId?.let { app.agent.retryAfterLlmFailure(it) } }) { Text("Tentar agora") }
+            TextButton({ sessionId?.let { app.agent.retryAfterLlmFailure(it) } }) { Text(if (p.stopped) "Tentar de novo" else "Tentar agora") }
             TextButton({ nav?.navigate("settings") }) { Text("Trocar modelo/provedor") }
             TextButton({ sessionId?.let { app.agent.cancelLlmRecovery(it) } }) { Text("Cancelar", color = c.accent) }
         }

@@ -696,10 +696,13 @@ internal fun AgentRunner.canBeat(a: AgentProfile, now: Long, hour: Int, requireD
  * (ex.: "src/components" quando o projeto está em "barbearia/"): usa essa pasta. Workers recebiam caminhos
  * do plano relativos ao projeto e erravam a raiz várias vezes seguidas.
  */
-internal fun AgentRunner.projectRelative(root: java.io.File, path: String, f: java.io.File?): java.io.File? {
+internal fun AgentRunner.projectRelative(root: java.io.File, path: String, f: java.io.File?): java.io.File? = projectRelativeFile(root, path, f)
+
+/** Só .fluwy/out (saídas arquivadas da raiz) fica fora; ".fluwy/TIME.md" do projeto em "app/" precisa ser achado. */
+internal fun projectRelativeFile(root: java.io.File, path: String, f: java.io.File?): java.io.File? {
     if (f == null || f.exists()) return f
     val rel = path.trim().removePrefix("/root/workspace/").removePrefix("./").trim('/')
-    if (rel.isBlank() || rel.startsWith("/") || rel.contains("..") || rel.startsWith(".fluwy")) return f
+    if (rel.isBlank() || rel.startsWith("/") || rel.contains("..") || rel.startsWith(".fluwy/out") || rel.startsWith(".fluwy/context")) return f
     val hits = root.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".") && it.name != "node_modules" }
         ?.map { java.io.File(it, rel) }?.filter { it.exists() }.orEmpty()
     return hits.singleOrNull() ?: f
@@ -800,6 +803,7 @@ internal suspend fun AgentRunner.callModelWithRecovery(
             callT0 = System.currentTimeMillis()
             val response = llm.chat(listOf(sys) + history, tools = stepTools, model = usedModel, maxTokens = currentReplyTokenLimit, conversationId = sessionId)
             breaker.onSuccess()
+            LlmFailureBudget.onSuccess(sessionId)
             if (worker) WorkerRate.shared.onSuccess()
             dev.fluwy.app.llm.KeyPool.onSuccess(dev.fluwy.app.llm.ProviderRoute.route(store.settings, usedModel).first.apiKey)
             if (usedModel == primaryModel(agent) && dev.fluwy.app.llm.ModelFallback.onSuccess(usedModel))
@@ -824,6 +828,11 @@ internal suspend fun AgentRunner.callModelWithRecovery(
             runCatching { dev.fluwy.app.diag.ActivityLog.llm(sessionId, stepModel(agent, sessionId), false, System.currentTimeMillis() - callT0, "${category.name}: ${t.message.orEmpty().take(200)}") }
             dev.fluwy.app.llm.PlanUsage.orgIdFrom(t.message)?.let { org -> if (store.settings.opencodeOrgId.isBlank()) store.updateSettings { it.copy(opencodeOrgId = org) } }
             if (llmFailure?.responseTruncated != true) breaker.onFailure(System.currentTimeMillis(), llmFailure?.retryAfterMillis)
+            // Teto de 5 falhas seguidas (tentativas + trocas de chave/modelo somadas): para aqui, sem retomada em segundo plano.
+            if (category != dev.fluwy.app.llm.LlmRecovery.Category.CONTEXT && LlmFailureBudget.onFailure(sessionId)) {
+                stopAfterLlmFailures(sessionId, stepModel(agent, sessionId), category, t.message.orEmpty())
+                return null
+            }
             // Contexto estourado: compacta e continua (uma vez a cada 10 min, para nunca virar ciclo).
             if (category == dev.fluwy.app.llm.LlmRecovery.Category.CONTEXT && worker && System.currentTimeMillis() - (contextOverflowAt[sessionId] ?: 0) > 60_000) {
                 contextOverflowAt[sessionId] = System.currentTimeMillis()
