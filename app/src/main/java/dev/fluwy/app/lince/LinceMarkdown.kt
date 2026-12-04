@@ -30,8 +30,9 @@ object LinceMarkdown {
 
     /** Raiz do conteúdo: <article>/<main> ou o bloco com mais texto em parágrafos. */
     internal fun pickRoot(doc: Document): Element {
-        doc.selectFirst("article, main, [role=main]")?.takeIf { it.text().length > 200 }?.let { return it }
-        val body = doc.body() ?: return doc
+        val main: Element? = doc.selectFirst("article, main, [role=main]")
+        if (main != null && main.text().length > 200) return main
+        val body: Element = doc.body() ?: return doc
         var best: Element? = null
         var bestScore = -1
         for (el: Element in body.select("div, section")) {
