@@ -24,7 +24,7 @@ object ExecutionLedger {
     )
 
     /** Ferramentas de leitura cujo resultado pode ser reaproveitado na mesma execução (mesmos argumentos). */
-    val IDEMPOTENT = setOf("web_fetch", "web_search", "conectores_listar", "conector_acoes", "memory_search", "file_search", "trigger_list", "team_status")
+    val IDEMPOTENT = setOf("web_fetch", "web_map", "web_search", "conectores_listar", "conector_acoes", "memory_search", "file_search", "trigger_list", "team_status")
     private const val MAX_RUNS = 20
     private const val MAX_OPS = 300
     private val json = Json { ignoreUnknownKeys = true }

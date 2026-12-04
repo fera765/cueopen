@@ -515,6 +515,9 @@ internal suspend fun AgentRunner.runTool(
         "Resultado de acessibilidade omitido do histórico por privacidade; conteúdo disponível apenas durante a tarefa ativa."
     else out.take(4000)
     store.replaceItem(sessionId, step.copy(result = safeStepOutput, status = if (isError) StepStatus.ERROR else StepStatus.OK))
+    // Lince parou numa verificação humana: o agente pausa; o card retoma a leitura quando o usuário concluir.
+    if (call.name in LINCE_TOOLS && out.startsWith("AGUARDANDO:") && HumanVerifications.active(sessionId) != null)
+        return ToolResult(out, isError = false, stop = dev.fluwy.app.data.SessionStatus.WAITING_USER)
     return ToolResult(out, isError = isError)
 }
 
@@ -539,7 +542,7 @@ internal suspend fun AgentRunner.executeTool(
         SolanaNetwork.valueOf(stored)
     }.getOrNull()
     val inv = ToolInvocation(sessionId, call, a, cwd, step, title, kind, executionId, model, visualInspectionUsed, accessibilityReadScreenCompleted)
-    (walletTools(inv) ?: nativeImageTools(inv) ?: workspaceTools(inv) ?: browserTools(inv) ?: deviceTools(inv))?.let { return it }
+    (walletTools(inv) ?: nativeImageTools(inv) ?: linceTools(inv) ?: workspaceTools(inv) ?: browserTools(inv) ?: deviceTools(inv))?.let { return it }
     return when (call.name) {
         "build_team", "multi_agents" -> WorkerToolAccess.recursiveRefusal(call.name, WorkerApprovals.isWorker(sessionId))
             ?: if (call.name == "build_team") runBuildTeam(sessionId, call.argsJson) else runMultiAgents(sessionId, s("tasks_json"), s("repo_path"), i("max_workers") ?: 3, i("budget_tokens") ?: 0)

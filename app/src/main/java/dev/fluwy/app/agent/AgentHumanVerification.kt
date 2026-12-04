@@ -48,6 +48,7 @@ fun AgentRunner.completeHumanVerification(id: String) {
         val checkKey = HumanVerifications.screenKey(p, dev.fluwy.app.browser.BrowserFeatures.LOGIN_BROWSER_KEY, tabAlive)
         val still = runCatching { dev.fluwy.app.browser.HumanVerifyTab.challenge(checkKey) }.getOrNull()
         if (!still.isNullOrEmpty()) { HumanVerifications.stillBlocked(id, still); return@launch }
+        if (p.slug.startsWith(LINCE_VERIFY_SLUG)) { finishLinceVerification(id, p); return@launch }
         val out = runCatching {
             val args = (kotlinx.serialization.json.Json.parseToJsonElement(p.argsJson) as? kotlinx.serialization.json.JsonObject) ?: kotlinx.serialization.json.JsonObject(emptyMap())
             val checkArgs = kotlinx.serialization.json.JsonObject(args + (dev.fluwy.app.browser.HostVerificationGate.CHECK_ARG to kotlinx.serialization.json.JsonPrimitive("true")))

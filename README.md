@@ -70,6 +70,7 @@ Pacote raiz: `app/src/main/java/dev/fluwy/app`. Cada pasta é uma feature com um
 | `data/` | Modelos e `Store` (estado em JSON local). |
 | `sandbox/` | Instalação do Alpine, execução de comandos e terminal. |
 | `browser/` | `BrowserHost` (WebView e automação), API Hub e WhatsApp Web. |
+| `lince/` | Lince: leitura da web (web_fetch, web_map, web_crawl). Escada HTTP → navegador invisível → verificação humana, Markdown limpo, robots.txt e ritmo por site. |
 | `connectors/`, `uiconnector/` | Conectores MCP, hub de conectores e UI Connectors. |
 | `workflow/`, `triggers/`, `scheduler/` | Fluxos, gatilhos e tarefas agendadas (WorkManager). |
 | `wallet/`, `trading/`, `vault/` | Carteira Solana, conectores de trading e cofre de segredos. |

@@ -63,7 +63,9 @@ object ToolActivityLabels {
         "webapi_save" -> "API Hub · salvando" to Activity.Kind.SEARCH
         "webapi_inspect" -> "API Hub · inspecionando" to Activity.Kind.SEARCH
         "webapi_promote" -> "API Hub · promovendo para http" to Activity.Kind.SEARCH
-        "web_fetch" -> "Lendo página" to Activity.Kind.SEARCH
+        "web_fetch" -> "Lince · lendo página" to Activity.Kind.SEARCH
+        "web_map" -> "Lince · mapeando site" to Activity.Kind.SEARCH
+        "web_crawl" -> "Lince · lendo o site" to Activity.Kind.SEARCH
         else -> (if (tool.startsWith("mcp_")) "Conector · " + tool.substringAfter("__") else tool) to Activity.Kind.THINKING
     }
 
@@ -97,7 +99,7 @@ object ToolActivityLabels {
         "browser_read" -> s("selector").ifBlank { "página atual" }.take(60)
         "browser_back" -> "voltar"
         "webapi_save" -> s("slug")
-        "web_fetch" -> s("url").take(80)
+        "web_fetch", "web_map", "web_crawl" -> s("url").take(80)
         "send_file" -> s("channel") + " · " + s("path").substringAfterLast('/')
         "device_share_file" -> s("app") + " · " + s("path").substringAfterLast('/')
         "device_open_link" -> s("url").take(80)
