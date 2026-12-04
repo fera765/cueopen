@@ -1,6 +1,6 @@
 package dev.fluwy.app.llm.codex
 
-import dev.fluwy.app.data.Remote
+import dev.fluwy.app.data.ProviderModels
 import dev.fluwy.app.diag.ErrorLog
 import dev.fluwy.app.llm.CredentialGate
 import dev.fluwy.app.llm.ModelAvailability
@@ -85,9 +85,9 @@ object CodexProvider {
     }
 
     /** model/list do Codex (lista da conta logada). */
-    suspend fun models(): List<Remote.Model> {
+    suspend fun models(): List<ProviderModels.Model> {
         val ms = CodexProtocol.models(CodexAppServer.request("model/list", timeoutMs = 30_000))
         ModelAvailability.record(BASE_URL, KEY, ms.map { it.id })
-        return ms.map { Remote.Model(it.id, it.name) }
+        return ms.map { ProviderModels.Model(it.id, it.name) }
     }
 }

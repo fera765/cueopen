@@ -87,9 +87,9 @@ object CodexBridge {
         val key = conversationId ?: "default"
         val results = messages.takeLastWhile { it.role == "tool" }
         var conv = convs[key]
-        if (conv != null && conv.pending.isNotEmpty() && results.isNotEmpty() && results.all { it.toolCallId in conv!!.pending }) {
+        if (conv != null && conv.pending.isNotEmpty() && results.isNotEmpty() && results.all { conv!!.pending.containsKey(it.toolCallId.orEmpty()) }) {
             results.forEach { r ->
-                conv!!.pending.remove(r.toolCallId)?.let { id ->
+                conv!!.pending.remove(r.toolCallId.orEmpty())?.let { id ->
                     val out = r.content.orEmpty()
                     CodexAppServer.reply(id, CodexProtocol.toolResponse(out, !out.startsWith("ERRO") && !out.startsWith("RECUSADO")))
                 }
