@@ -20,7 +20,6 @@ object EvolutionExport {
     /** Ponto do código Kotlin que cada chave/módulo sobrepõe. */
     private val TARGETS = linkedMapOf(
         "order:" to "app/src/main/java/dev/fluwy/app/agent/SourceOrder.kt (sortTools) via AgentLearning.param",
-        "skill:" to "app/src/main/java/dev/fluwy/app/agent/learning/SkillRanker.kt (rank) via AgentLearning.param",
         "timeout:webapi:" to "app/src/main/java/dev/fluwy/app/browser/WebApiRunner.kt (TuneHooks.timeoutFactor)",
         "retries:webapi:" to "app/src/main/java/dev/fluwy/app/browser/WebApiRunner.kt (TuneHooks.extraRetries)",
         "poll:" to "app/src/main/java/dev/fluwy/app/webhooks/WebhookPollPolicy.kt (TuneHooks.pollFactor)",

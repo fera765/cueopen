@@ -275,3 +275,10 @@ Assim a busca não passa pela página `lista.mercadolivre.com.br` nem pelo captc
 - A aba reaproveitada só é reusada com a URL INTEIRA igual (antes ignorava a query: "?q=nova" devolvia a página da consulta antiga); rascunho `teste` sempre navega. O resultado traz `requested_url`; teste com template parametrizado cuja URL não contém os args atuais FALHA com o motivo.
 - Herança de url_template do último teste aprovado só quando tem placeholders (`${…}`/`{{…}}`).
 - webapi_save sem teste correspondente: "ERRO: falta teste aprovado — <o que difere>" (não é política de segurança); comparação tolera espaços nas pontas.
+
+## Resiliência e latência (rodada 15)
+- 1ª chamada numa aba fria: o WebView tem até 45 s (depois 25 s) para aceitar o script; se a thread do site estiver ocupada, o app segue esperando a Promise em vez de falhar em 15 s. Página que nunca aceitou o script → erro claro "a página não aceitou o script a tempo", classificado como aquecimento (repete 1× com a aba já quente).
+- Repetições de rede com backoff exponencial (1,5 s → 12 s).
+- Cache por argumentos (60 s, só sucesso, só leituras; nunca o rascunho "teste"; `no_cache:true` ignora). Resposta marcada `cached:true`.
+- Navegação presa na página anterior (tradutor/beforeunload) passa por about:blank antes de desistir.
+- Captcha continua sendo devolvido como `needs_human` (sem contorno).

@@ -133,8 +133,9 @@ class ContextManager(private val store: Store, private val sandbox: Sandbox, pri
     /** Arquiva o conteúdo completo (ex.: JSON original de um conector antes de compactar) e devolve o caminho. */
     fun archive(sessionId: String, content: String): String? = stash(sessionId, content)
 
-    /** Salva um conteúdo (endereçado pelo hash) em .fluwy/out e devolve o caminho relativo para file_read. */
+    /** Salva um conteúdo (endereçado pelo hash) em .fluwy/out e devolve o caminho relativo para file_read. Saída já cortada (head+aviso+tail) reaproveita o arquivo íntegro citado (senão gravaria JSON quebrado). */
     private fun stash(sessionId: String, content: String): String? {
+        archivedPointer(content)?.let { ptr -> if (File(sandbox.workspaceFor(sessionId), ptr).isFile) return ptr }
         val dir = File(sandbox.workspaceFor(sessionId), ".fluwy/out").apply { mkdirs() }
         val f = File(dir, "o" + Integer.toHexString(content.hashCode()) + "_" + content.length + ".txt")
         if (!persistArchive(f, content)) return null
@@ -166,6 +167,9 @@ class ContextManager(private val store: Store, private val sandbox: Sandbox, pri
     companion object {
     internal fun isAlreadyArchived(output: String, limit: Int): Boolean =
         output.length <= limit + 1_000 && output.contains("caracteres omitidos — saída completa em /root/workspace/.fluwy/out/")
+
+        private val ARCHIVED_POINTER = Regex("""caracteres omitidos — saída completa em /root/workspace/(\.fluwy/out/o[0-9a-f]+_\d+\.txt)""")
+        internal fun archivedPointer(content: String): String? = ARCHIVED_POINTER.find(content)?.groupValues?.get(1)
 
         private val OUTPUT_POINTER = Regex("""\.fluwy/out/(o[0-9a-f]+_\d+\.txt)""")
         /** ~82% da janela menos a reserva de resposta (máx. 16k), com piso de 8k. */

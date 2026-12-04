@@ -27,7 +27,7 @@ internal fun AgentRunner.preconditionGuard(call: ToolCall): ToolResult? = runCat
 /** Depois de executar: métrica por ferramenta (args só como nomes de campos; nada da saída é guardado). */
 internal fun AgentRunner.learnToolResult(sessionId: String, call: ToolCall, raw: String, isError: Boolean) {
     runCatching { learning.recordTool(sessionId, call.name, apiSlugOf(call), call.argsJson, !isError, raw) }
-    runCatching { dev.fluwy.app.evolution.Evolution.onTool(sessionId, call.name, !isError) }
+    runCatching { dev.fluwy.app.evolution.Evolution.onTool(sessionId, call.name, !isError, call.argsJson) }
     if (call.name == "skill_load" && !isError) runCatching {
         (lenient.parseToJsonElement(call.argsJson) as JsonObject)["name"]?.jsonPrimitive?.contentOrNull?.let { learning.skillLoaded(sessionId, it) }
     }

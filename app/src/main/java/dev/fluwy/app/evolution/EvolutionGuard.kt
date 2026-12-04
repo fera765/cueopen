@@ -25,7 +25,7 @@ object EvolutionGuard {
 
     /** Faixas por prefixo de chave (o valor é cortado para dentro dela também na leitura). */
     val RANGES: Map<String, ClosedFloatingPointRange<Double>> = linkedMapOf(
-        "order:" to -5.0..5.0, "skill:" to -5.0..5.0, "timeout:webapi:" to 1.0..2.5, "retries:webapi:" to 0.0..2.0,
+        "order:" to -5.0..5.0, "timeout:webapi:" to 1.0..2.5, "retries:webapi:" to 0.0..2.0,
         "poll:" to 1.0..8.0, "compact:factor" to 0.6..1.5,
     )
     val COLOR_KEYS = setOf("bg", "surface", "surface2", "line", "ink", "ink2", "ink3", "accent", "accentSoft", "ok", "warn", "err", "bubble")

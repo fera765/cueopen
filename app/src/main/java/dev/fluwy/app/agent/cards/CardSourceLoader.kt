@@ -33,16 +33,20 @@ object CardSourceLoader {
 
     /** Texto (JSON array/objeto, JSONL ou CSV) → linhas. [itemsPath] = caminho até a lista (ex.: `data.results`). */
     fun parseText(text: String, itemsPath: String = "", csvHint: Boolean = false): Result<List<JsonObject>> = runCatching {
-        val t = text.trim().removePrefix("﻿")
+        val t = unwrap(text)
         if (t.isEmpty()) error("fonte vazia")
         val rows: List<JsonElement> = when {
             !csvHint && (t.startsWith("[") || t.startsWith("{")) -> {
-                val el = runCatching { Json.parseToJsonElement(t) }.getOrNull()
-                if (el == null && t.startsWith("{")) jsonLines(t) else {
-                    val at = el?.let { walk(it, itemsPath) } ?: error("JSON inválido")
-                    when (at) {
+                val jsonl = t.startsWith("{") && runCatching { LENIENT.parseToJsonElement(t) }.isFailure &&
+                    t.lines().count { it.isNotBlank() } > 1 && runCatching { Json.parseToJsonElement(t.lineSequence().first()) }.isSuccess
+                val parsed = if (jsonl) null else lenient(t)
+                val el = parsed?.getOrNull()
+                if (jsonl) jsonLines(t) else {
+                    if (el == null) error(invalidJson(t, parsed?.exceptionOrNull()))
+                    when (val at = walk(el, itemsPath)) {
                         is JsonArray -> at.toList()
                         is JsonObject -> firstArray(at)?.toList() ?: listOf(at)
+                        null -> error("items_path '$itemsPath' não existe no JSON" + ((el as? JsonObject)?.keys?.take(12)?.let { "; chaves no topo: " + it.joinToString() } ?: ""))
                         else -> error("o caminho '$itemsPath' não aponta para uma lista")
                     }
                 }
@@ -53,6 +57,33 @@ object CardSourceLoader {
         if (objs.isEmpty()) error("nenhuma linha de objeto na fonte")
         objs.take(MAX_ROWS)
     }
+
+    private val LENIENT = Json { isLenient = true; allowTrailingComma = true }
+    private val FENCE = Regex("^```[a-zA-Z]*\\s*|\\s*```$")
+
+    /** Tira BOM, cercas ```json``` e texto antes do 1º `[`/`{` (ex.: "<untrusted_data …>" ou "Resultado:"). */
+    internal fun unwrap(text: String): String {
+        val t = FENCE.replace(text.trim().removePrefix("\uFEFF"), "").trim()
+        if (t.startsWith("[") || t.startsWith("{") || t.lineSequence().first().count { it == ',' || it == ';' || it == '\t' } > 0) return t
+        val i = t.indexOfFirst { it == '[' || it == '{' }
+        return if (i > 0) t.substring(i).trim() else t
+    }
+
+    /** JSON tolerante (vírgula final, aspas simples) e, se sobrar lixo depois (ex.: "[exit 0]"), o maior trecho fechado. */
+    internal fun lenient(t: String): Result<JsonElement> = runCatching { LENIENT.parseToJsonElement(t) }.recoverCatching { e ->
+        val close = if (t.startsWith("[")) ']' else '}'
+        var end = t.lastIndexOf(close, t.length - 2)
+        repeat(20) {
+            if (end < 1) throw e
+            runCatching { return@recoverCatching LENIENT.parseToJsonElement(t.substring(0, end + 1)) }
+            end = t.lastIndexOf(close, end - 1)
+        }
+        throw e
+    }
+
+    private fun invalidJson(t: String, e: Throwable?): String =
+        "JSON inválido na fonte (" + (e?.message?.lineSequence()?.firstOrNull()?.take(120) ?: "erro de leitura") + ")" +
+            (if (t.contains("caracteres omitidos")) ". Este texto é uma saída CORTADA: use o arquivo completo citado no aviso" else ". Salve a lista com json.dump num arquivo .json e mande esse caminho em 'source'")
 
     private fun jsonLines(t: String): List<JsonElement> = t.lines().filter { it.isNotBlank() }.map { line ->
         runCatching { Json.parseToJsonElement(line) }.getOrElse { error("JSONL inválido: ${line.take(60)}") }

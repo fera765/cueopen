@@ -86,7 +86,7 @@ fun EvolutionScreen(nav: NavController) {
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
                     Column(Modifier.weight(1f)) {
                         Text("Evolução local", fontWeight = FontWeight.SemiBold)
-                        Text("Cada instalação evolui sozinha: o agente ajusta políticas (ordem de ferramentas, skills, tempo/tentativas, modelo, compactação) e o tema. Cada mudança entra em canário e é revertida se as métricas piorarem. Nunca altera prompts, ferramentas, cofre, confirmações, envios ou permissões.",
+                        Text("Cada instalação evolui sozinha: o agente ajusta políticas de runtime do núcleo (ordem/uso de ferramentas, tempo/tentativas, modelo, compactação) e o tema, medindo falhas, chamadas repetidas e tokens por tarefa. Cada mudança entra em canário e é revertida se as métricas piorarem. Nunca altera prompts, ferramentas, cofre, confirmações, envios ou permissões.",
                             fontSize = 12.sp, color = c.ink2)
                     }
                     Switch(Evolution.enabled, { on -> scope.launch(Dispatchers.IO) { Evolution.setEnabled(on) } })
@@ -102,7 +102,7 @@ fun EvolutionScreen(nav: NavController) {
                 FluwyCard(Modifier.fillMaxWidth()) {
                     EvolutionChart(metrics, commits, series)
                     val st = Canary.stats(metrics.takeLast(Canary.WINDOW))
-                    Text("Últimas ${st.tasks}: sucesso ${(st.successRate * 100).toInt()}% · ${st.avgTokens.toInt()} tokens · ${(st.avgMs / 1000).toInt()} s · ${"%.1f".format(st.toolFailsPerTask)} falhas/tarefa",
+                    Text("Últimas ${st.tasks}: sucesso ${(st.successRate * 100).toInt()}% · ${st.avgTokens.toInt()} tokens · ${(st.avgMs / 1000).toInt()} s · ${"%.1f".format(st.toolFailsPerTask)} falhas/tarefa · ${"%.1f".format(st.callsPerTask)} chamadas · ${"%.1f".format(st.repeatsPerTask)} repetidas",
                         fontSize = 12.sp, color = c.ink2, modifier = Modifier.padding(top = 6.dp))
                     Text("Linhas: verde promovida · laranja canário · vermelha revertida", fontSize = 11.sp, color = c.ink3)
                 }

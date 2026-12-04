@@ -14,7 +14,10 @@ estado `canário|promovida|revertida|aplicada`), `metrics.json` (uma linha por t
 - `policy/<nome>.json` — DSL `{"params":{k:v}, "rules":[{"when":{type,tool,failRateAbove,failRateBelow},"set":{k:v}}], "canary":{"tasks":N}}`
   interpretada por `PolicyEngine` (sem JS: não há motor JS embarcado utilizável fora do WebView). Chaves e faixas:
   - plan/pre-tool `order:<ferramenta>` (−5..5) → `SourceOrder.sortTools`
-  - pick-skill `skill:<nome>` (−5..5) → `SkillRanker`
+  - Foco no núcleo: skills NÃO são evoluídas (sem `skill:*` no Guard/AutoTune; ranking de skills sem boost aprendido).
+  - Métricas por tarefa: sucesso, falhas por ferramenta, chamadas, chamadas falhas repetidas (mesma ferramenta+args, só hash), tokens, tempo.
+  - Canário reverte se: sucesso cai >10 pp, falhas ou repetições sobem, chamadas/tarefa +30% ou tokens +20% sem ganho de sucesso.
+  - `AutoProposal`: pior ferramenta por (tarefas com falha + 2× repetições) → `order:<ferramenta>` −1; ignora `skill*` e denylist.
   - retry/timeout `timeout:webapi:<slug>` (1..2,5), `retries:webapi:<slug>` (0..2), `poll:<slug>` (1..8) → `TuneHooks` (Web APIs sensíveis ignoram)
   - pick-model `model` (só se estiver entre os modelos configurados) → `AgentLearning.preferredModel`
   - compactação `compact:factor` (0,6..1,5) → `MemoryHygiene.shouldCompact`

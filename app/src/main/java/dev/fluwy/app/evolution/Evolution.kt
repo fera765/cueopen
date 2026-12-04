@@ -8,7 +8,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Ponto único da camada evolutiva local. Hooks lidos pelo agente:
- * - plan/pre-tool: `order:<ferramenta>` (ordem das ferramentas) · pick-skill: `skill:<nome>`
+ * - plan/pre-tool: `order:<ferramenta>` (ordem das ferramentas). Foco no núcleo (uso de ferramentas); skills não são evoluídas.
  * - retry/timeout: `timeout:webapi:<slug>`, `retries:webapi:<slug>`, `poll:<slug>` · pick-model: `model` · compactação: `compact:factor`
  * - post-tool / end-of-task: métricas (sucesso, falhas por ferramenta, tokens, tempo) que fecham os canários.
  * Desligada, sem módulos ou com erro no módulo → null = comportamento original. Sem Context até [init] (testes JVM).
@@ -17,7 +17,9 @@ object Evolution {
     @Volatile var repo: EvolutionRepo? = null; private set
     private val engine = PolicyEngine()
     private val cache = ConcurrentHashMap<String, PolicyEngine.Module>()
-    private data class Open(val start: Long, val tokens: Long, val type: String, val fails: MutableMap<String, Int> = ConcurrentHashMap())
+    private data class Open(val start: Long, val tokens: Long, val type: String, val fails: MutableMap<String, Int> = ConcurrentHashMap(),
+        val failedArgs: MutableSet<String> = ConcurrentHashMap.newKeySet(), val repeats: MutableMap<String, Int> = ConcurrentHashMap(),
+        val calls: java.util.concurrent.atomic.AtomicInteger = java.util.concurrent.atomic.AtomicInteger())
     private val open = ConcurrentHashMap<String, Open>()
     private val _version = MutableStateFlow(0)
     /** Muda a cada aplicação/reversão/reset (a UI e o tema observam). */
@@ -78,20 +80,25 @@ object Evolution {
         open.putIfAbsent(sessionId, Open(now, tokens, type))
     }
 
-    fun onTool(sessionId: String, tool: String, ok: Boolean) {
-        if (!ok) open[sessionId]?.fails?.merge(tool, 1, Int::plus)
+    /** [args] só serve para detectar repetição de chamada que já falhou (guardado como hash, nunca o conteúdo). */
+    fun onTool(sessionId: String, tool: String, ok: Boolean, args: String = "") {
+        val o = open[sessionId] ?: return
+        o.calls.incrementAndGet()
+        val k = tool + "#" + args.hashCode()
+        if (k in o.failedArgs) o.repeats.merge(tool, 1, Int::plus)
+        if (!ok) { o.fails.merge(tool, 1, Int::plus); o.failedArgs += k }
     }
 
     fun onTaskEnd(sessionId: String, success: Boolean, tokens: Long, now: Long = System.currentTimeMillis()) {
         val o = open.remove(sessionId) ?: return
         val r = repo ?: return
         if (!enabled) return
-        val decided = r.recordTask(EvoMetric(now, success, (tokens - o.tokens).coerceAtLeast(0), (now - o.start).coerceAtLeast(0), o.fails.toMap(), o.type))
+        val decided = r.recordTask(EvoMetric(now, success, (tokens - o.tokens).coerceAtLeast(0), (now - o.start).coerceAtLeast(0), o.fails.toMap(), o.type, o.calls.get(), o.repeats.toMap()))
         decided.forEach { (c, d) -> log("canário ${c.id} ${c.path}: ${if (d.promote) "promovida" else "revertida"} (${d.reason})") }
         runCatching { r.trackExtras(now) }.onSuccess { made -> if (made.isNotEmpty()) log("registradas ${made.size} alteração(ões) em Web APIs/skills/workflows/lições") }
         if (decided.isNotEmpty()) reload()
         // Falhas recorrentes: propõe sozinho uma evolução (no máx. 1 por dia, sempre em canário).
-        if (!success || o.fails.isNotEmpty()) runCatching { AutoProposal.propose(r.metrics(), r.state(), now, r.read(AutoProposal.PATH)) }.getOrNull()?.let { p ->
+        if (!success || o.fails.isNotEmpty() || o.repeats.isNotEmpty()) runCatching { AutoProposal.propose(r.metrics(), r.state(), now, r.read(AutoProposal.PATH)) }.getOrNull()?.let { p ->
             val res = evolve(p.goal, p.evidence, listOf(p.change), now)
             r.setState(r.state().copy(lastAuto = now))
             log("proposta automática: ${res.message}")
