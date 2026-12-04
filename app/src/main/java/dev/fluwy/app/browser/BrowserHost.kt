@@ -455,6 +455,7 @@ class BrowserHost(internal val appCtx: Context, internal val sessionId: String =
         """.trimIndent()
 
         const val RELOAD_PREFIX = "⚠ PÁGINA RECARREGADA:"
+        const val START_TIMEOUT = "timeout: evaluateJavascript"
         const val HOME = "file:///android_asset/start/index.html"
         /** Marca de leitura sem texto e sem controles (canvas, app JS que não renderizou, página em branco). */
         const val EMPTY_PAGE_MARK = "(Página sem texto e sem controles legíveis.)"
@@ -903,17 +904,17 @@ class BrowserHost(internal val appCtx: Context, internal val sessionId: String =
      * e devolve o erro lançado em vez de "null". Sem valor de retorno, diz isso explicitamente para o agente mudar a abordagem.
      */
     /** Igual a [runJs], sem o aviso "PÁGINA RECARREGADA" no resultado (uso interno do API Hub). */
-    suspend fun runJsQuiet(code: String, promiseTimeoutMs: Long = 25_000): String = runJs(code, promiseTimeoutMs).let { r ->
+    suspend fun runJsQuiet(code: String, promiseTimeoutMs: Long = 25_000, startTimeoutMs: Long = 15_000): String = runJs(code, promiseTimeoutMs, startTimeoutMs).let { r ->
         if (r.startsWith(RELOAD_PREFIX)) r.substringAfter("\n\n", "") else r
     }
 
-    suspend fun runJs(code: String, promiseTimeoutMs: Long = 25_000): String {
+    suspend fun runJs(code: String, promiseTimeoutMs: Long = 25_000, startTimeoutMs: Long = 15_000): String {
         val tab = onMain { activeTab() } ?: return "ERROR: não há aba ativa no browser."
         busyCalls.incrementAndGet()
-        try { return runJsOn(tab, code, promiseTimeoutMs) } finally { busyCalls.decrementAndGet(); tab.lastUsed = System.currentTimeMillis() }
+        try { return runJsOn(tab, code, promiseTimeoutMs, startTimeoutMs) } finally { busyCalls.decrementAndGet(); tab.lastUsed = System.currentTimeMillis() }
     }
 
-    private suspend fun runJsOn(tab: BrowserTab, code: String, promiseTimeoutMs: Long): String {
+    private suspend fun runJsOn(tab: BrowserTab, code: String, promiseTimeoutMs: Long, startTimeoutMs: Long = 15_000): String {
         // Aba estacionada (memória): ela é recarregada agora; rodar o script no meio da recarga perdia o resultado
         // (o log mostrou um timeout de 25 s). Espera a página assentar e avisa o agente que o estado se perdeu.
         val reloaded = onMain { tab.webView == null }
@@ -926,17 +927,20 @@ class BrowserHost(internal val appCtx: Context, internal val sessionId: String =
                 "$RELOAD_PREFIX $it. Variáveis e scripts injetados antes se perderam; refaça o que precisar.\n\n"
             }
         }
-        return note + runJsCore(tab, code, promiseTimeoutMs)
+        return note + runJsCore(tab, code, promiseTimeoutMs, startTimeoutMs)
     }
 
-    private suspend fun runJsCore(tab: BrowserTab, code: String, promiseTimeoutMs: Long): String {
+    private suspend fun runJsCore(tab: BrowserTab, code: String, promiseTimeoutMs: Long, startTimeoutMs: Long = 15_000): String {
         val key = "__fjs" + System.nanoTime()
         val ser = "function(v){try{return v===undefined?'__UNDEF__':v===null?'__NULL__':(typeof v==='string'?v:JSON.stringify(v))}catch(e){return String(v)}}"
         // Sem eval (sites com CSP rígida — WhatsApp Web, bancos — bloqueiam 'unsafe-eval'): o evaluateJavascript do app
         // não passa pela CSP. 1) código como EXPRESSÃO; 2) se não for expressão (instruções soltas), roda como está e usa
         // o valor de conclusão do próprio WebView.
         val handle = "if(r&&typeof r.then==='function'){window['$key']=null;r.then(function(v){window['$key']={v:S(v)}},function(e){window['$key']={e:String(e&&e.stack||e)}});return '__PROMISE__'}return S(r)"
-        var start = eval("(function(){var S=$ser;try{var r=(\n$code\n);$handle}catch(e){return 'ERROR: exceção no script — '+String(e&&e.message||e)+'\\n__STACK__'+String(e&&e.stack||'')}})()", tab = tab)
+        var start = eval("(function(){var S=$ser;try{var r=(\n$code\n);$handle}catch(e){return 'ERROR: exceção no script — '+String(e&&e.message||e)+'\\n__STACK__'+String(e&&e.stack||'')}})()", timeoutMillis = startTimeoutMs, tab = tab)
+        // Thread da página ocupada (site pesado montando): o script pode ter começado mesmo sem resposta — segue esperando a Promise.
+        val startLost = (startTimeoutMs > 15_000 && start.startsWith(START_TIMEOUT)).also { if (it) start = "__PROMISE__" }
+        val startRaw = if (startLost) "timeout: evaluateJavascript não respondeu em ${startTimeoutMs / 1_000}s" else ""
         if (start == "null") {
             // Instruções soltas: embrulha numa função e devolve a última expressão (escopo próprio, sem "already declared").
             JsStatementWrap.wrap(code)?.let { w ->
@@ -952,8 +956,10 @@ class BrowserHost(internal val appCtx: Context, internal val sessionId: String =
             val deadline = System.currentTimeMillis() + promiseTimeoutMs
             while (got == null && System.currentTimeMillis() < deadline) {
                 kotlinx.coroutines.delay(120)
-                val r = eval("(function(){var x=window['$key'];if(!x)return '__WAIT__';delete window['$key'];return x.e!==undefined?'ERROR: Promise rejeitada — '+x.e:x.v})()", tab = tab)
-                if (r != "__WAIT__") got = r
+                val r = eval("(function(){var x=window['$key'];if(x===undefined&&$startLost)return '__NOSTART__';if(!x)return '__WAIT__';delete window['$key'];return x.e!==undefined?'ERROR: Promise rejeitada — '+x.e:x.v})()", tab = tab)
+                // Script nunca começou e a página continua sem responder por mais um ciclo: devolve o timeout original.
+                if (r == "__NOSTART__" && System.currentTimeMillis() > deadline - promiseTimeoutMs + startTimeoutMs) got = startRaw
+                else if (r != "__WAIT__" && r != "__NOSTART__" && !(startLost && r.startsWith(START_TIMEOUT))) got = r
             }
             got ?: "ERROR: timeout — a Promise não terminou em ${promiseTimeoutMs / 1000}s (algo no código ficou esperando para sempre; confira awaits, fetch sem resposta e streams que não fecham)."
         }

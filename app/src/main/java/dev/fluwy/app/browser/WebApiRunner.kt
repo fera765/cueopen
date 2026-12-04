@@ -60,6 +60,9 @@ object WebApiRunner {
         val changed = synchronized(slots) { val i = slots.indexOfFirst { it.key == key }; if (i >= 0 && slots[i].pinned) { slots[i] = slots[i].copy(pinned = false); true } else false }
         if (changed) host(key).let { it.busyCalls.decrementAndGet(); it.touchActive() }
     }
+    private val cache = WebApiCallCache()
+    /** Abas que já rodaram um script com sucesso (aquecidas): a 1ª chamada de cada uma ganha mais tempo. */
+    private val warmed = java.util.concurrent.ConcurrentHashMap.newKeySet<BrowserHost>()
     /** Última API (inclusive rascunho do webapi_test) bloqueada em cada aba: o Concluir refaz exatamente ela. */
     private val blockedApi = java.util.concurrent.ConcurrentHashMap<String, WebApi>()
     fun blockedApiOn(key: String): WebApi? = blockedApi[key]
@@ -81,6 +84,8 @@ object WebApiRunner {
         val key = keyFor(a.urlTemplate).let { if (it == WA_KEY) it else pick(a.urlTemplate, forceKey) }.also { lastKey = it }
         val lite = if (key != WA_KEY && WebApiLitePolicy.eligible(a.code, a.urlTemplate)) WebApiLitePolicy.Settings() else null
         var landed = ""
+        val ck = cache.key(a.slug, args).takeIf { cache.cacheable(a.slug, a.name, a.sensitive, args) && onChunk == null }
+        ck?.let { cache.get(it) }?.let { return cache.mark(it) }
         try { return lockFor(key).withLock {
             WebApiLitePolicy.activate(key, lite)
             // Arquivos (api.saveFile…) e stream (api.emit): na área de trabalho do chat que chamou, com token de uso único.
@@ -90,7 +95,7 @@ object WebApiRunner {
             h.busyCalls.incrementAndGet()
             try {
                 var first = runLocked(ctx, a, args, timeoutMs0, fsTok, h)
-                repeat(extra) { if (!first.contains("\"ok\":true") && dev.fluwy.app.agent.learning.ToolReliability.kindOf(first) == "rede") { kotlinx.coroutines.delay(2_000); first = runLocked(ctx, a, args, timeoutMs0, fsTok, host(key)) } }
+                repeat(extra) { i -> if (!first.contains("\"ok\":true") && dev.fluwy.app.agent.learning.ToolReliability.kindOf(first) == "rede") { kotlinx.coroutines.delay(WebApiRetryPolicy.backoffMs(i)); first = runLocked(ctx, a, args, timeoutMs0, fsTok, host(key)) } }
                 // O renderer morreu no meio (queda por memória): leitura repete 1× depois da aba recriada.
                 val res = if (!WebApiRetryPolicy.shouldRetry(first, 0, a.slug, a.sensitive)) first else {
                     val warm = WebApiRetryPolicy.classify(first) == WebApiRetryPolicy.Failure.WARMUP
@@ -100,6 +105,7 @@ object WebApiRunner {
                     runLocked(ctx, a, args, timeoutMs0, fsTok, host(key)).let { r -> if (r.contains("\"ok\":true")) r.replaceFirst("{", "{\"retried\":true,") else r }
                 }
                 if (res.contains("\"needs_human\":true")) { blockedApi[key] = a; if (lite != null) HumanVerifyTab.loadedLite(key) }
+                ck?.let { cache.put(it, res) }
                 withRetryAfter(res.let { if (it.contains("\"needs_human\":true") && !it.contains("\"tab\"")) it.replaceFirst("{", "{\"tab\":\"$key\",") else it })
             } finally {
                 WebApiFs.end(fsTok); h.busyCalls.decrementAndGet(); h.touchActive()
@@ -167,6 +173,8 @@ object WebApiRunner {
                 // A aba precisa estar na origem pedida: sem isso o código rodava na página anterior (ex.: duck.ai no Gmail).
                 if (!WebApiPool.sameOrigin(h.currentUrl(), url)) {
                     runCatching { h.runJsQuiet("window.onbeforeunload=null;1") }; h.navigate(url)
+                    // Página anterior presa (tradutor, SPA com beforeunload): passa por about:blank e tenta de novo.
+                    if (!WebApiPool.sameOrigin(h.currentUrl(), url)) { stage = "sair da página anterior ($from)"; h.navigate("about:blank"); kotlinx.coroutines.delay(300); h.navigate(url) }
                     if (!WebApiPool.sameOrigin(h.currentUrl(), url)) return@withTimeoutOrNull err(a, full, "a aba não saiu de ${WebApiPool.origin(h.currentUrl())} para $to; nada foi executado. Tente de novo em ~30 s.", h.currentUrl())
                 }
             } else if (vt) h.runJsQuiet(WebApiLitePolicy.RESUME_JS)
@@ -227,7 +235,9 @@ object WebApiRunner {
             // 4) Código da API — runJs aguarda a Promise e devolve o erro real.
             stage = WebApiRetryPolicy.RUN_STAGE
             val r = h.runJsQuiet("(async()=>{$helpers;const args=$argsJs;api.__tok='$fsTok';try{const r=await (async function(args,api){\n${a.code}\n})(args,api);" +
-                "return JSON.stringify({ok:true,url:location.href,data:r===undefined?null:r})}catch(e){return JSON.stringify({ok:false,url:location.href,error:String(e&&e.message||e)})}})()", promiseTimeoutMs = (timeoutMs - 10_000).coerceAtLeast(30_000))
+                "return JSON.stringify({ok:true,url:location.href,data:r===undefined?null:r})}catch(e){return JSON.stringify({ok:false,url:location.href,error:String(e&&e.message||e)})}})()", promiseTimeoutMs = (timeoutMs - 10_000).coerceAtLeast(30_000),
+                startTimeoutMs = WebApiRetryPolicy.startTimeoutMs(h !in warmed, timeoutMs - (System.currentTimeMillis() - started))).also { warmed.add(h) }
+            WebApiRetryPolicy.startTimeoutError(r)?.let { return@withTimeoutOrNull err(a, full, it, url) }
             val o = runCatching { json.parseToJsonElement(r).jsonObject }.getOrNull()
                 ?: return@withTimeoutOrNull err(a, full, "o código não devolveu JSON: ${r.take(300)}", url)
             val codeOk = o["ok"]?.jsonPrimitive?.contentOrNull == "true"

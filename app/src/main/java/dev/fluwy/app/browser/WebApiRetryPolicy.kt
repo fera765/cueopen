@@ -24,7 +24,7 @@ object WebApiRetryPolicy {
     }
 
     /** Página fria na 1ª chamada: bootstrap/handshake do site ainda não aconteceu (ex.: "nenhum /x capturado em 45s"). */
-    private val WARMUP = Regex("bootstrap|capturad[oa]|not ready|não ficou pronto|timeout|timed out", RegexOption.IGNORE_CASE)
+    private val WARMUP = Regex("bootstrap|capturad[oa]|not ready|não ficou pronto|não aceitou o script|timeout|timed out", RegexOption.IGNORE_CASE)
     private val RATE = Regex("\\b429\\b|rate.?limit|too many requests", RegexOption.IGNORE_CASE)
     private val RENDERER = listOf("motor do browser", "aba recriada", "renderer", "a aba do browser não existe mais")
     private val WRITE = Regex("(^|_)(send|post|reply|delete|remove|create|edit|update|forward|react|block|mark|pay|buy|upload|publish)(_|$)", RegexOption.IGNORE_CASE)
@@ -35,6 +35,19 @@ object WebApiRetryPolicy {
     /** Uma única repetição automática, apenas quando o renderer morreu durante a chamada. */
     fun shouldRetry(result: String, attempt: Int, slug: String, sensitive: Boolean): Boolean =
         attempt == 0 && classify(result).let { it == Failure.RENDERER_DIED || it == Failure.WARMUP } && idempotent(slug, sensitive)
+
+    /** Backoff exponencial por tentativa (1,5 s, 3 s, 6 s… até 12 s) para repetições de rede/etapa. */
+    fun backoffMs(attempt: Int): Long = (1_500L shl attempt.coerceIn(0, 3)).coerceAtMost(12_000)
+
+    /**
+     * Tempo para o WebView aceitar o script da API. Na 1ª chamada da aba (página fria, site pesado hidratando) a thread
+     * da página fica ocupada: 15 s fixos davam "evaluateJavascript não respondeu" no Mercado Livre.
+     */
+    fun startTimeoutMs(firstOnTab: Boolean, budgetMs: Long): Long = minOf(if (firstOnTab) 45_000L else 25_000L, (budgetMs / 2).coerceAtLeast(16_000))
+
+    /** Mensagem clara por etapa quando a página nem aceitou o script. */
+    fun startTimeoutError(raw: String): String? = if (raw.startsWith("timeout: evaluateJavascript"))
+        "a página não aceitou o script a tempo (thread do site ocupada carregando). ${raw.substringAfter("timeout: ")}. Tente de novo; a aba já fica aquecida." else null
 
     /** Segundos sugeridos em "tente de novo em X s" (lidos da mensagem; 30 s por padrão). */
     fun retryAfterSec(result: String): Int? = when (classify(result)) {
