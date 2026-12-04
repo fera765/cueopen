@@ -37,10 +37,12 @@ object CardSourceLoader {
         if (t.isEmpty()) error("fonte vazia")
         val rows: List<JsonElement> = when {
             !csvHint && (t.startsWith("[") || t.startsWith("{")) -> {
-                val parsed = lenient(t)
-                val el = parsed.getOrNull()
-                if (el == null && t.startsWith("{") && runCatching { Json.parseToJsonElement(t.lineSequence().first()) }.isSuccess) jsonLines(t) else {
-                    if (el == null) error(invalidJson(t, parsed.exceptionOrNull()))
+                val jsonl = t.startsWith("{") && runCatching { LENIENT.parseToJsonElement(t) }.isFailure &&
+                    t.lines().count { it.isNotBlank() } > 1 && runCatching { Json.parseToJsonElement(t.lineSequence().first()) }.isSuccess
+                val parsed = if (jsonl) null else lenient(t)
+                val el = parsed?.getOrNull()
+                if (jsonl) jsonLines(t) else {
+                    if (el == null) error(invalidJson(t, parsed?.exceptionOrNull()))
                     when (val at = walk(el, itemsPath)) {
                         is JsonArray -> at.toList()
                         is JsonObject -> firstArray(at)?.toList() ?: listOf(at)
