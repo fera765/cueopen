@@ -32,8 +32,15 @@ object LinceMarkdown {
     internal fun pickRoot(doc: Document): Element {
         doc.selectFirst("article, main, [role=main]")?.takeIf { it.text().length > 200 }?.let { return it }
         val body = doc.body() ?: return doc
-        val best = body.select("div, section").maxByOrNull { el -> el.select("> p, > div > p").sumOf { it.text().length } }
-        return best?.takeIf { b -> b.select("p").sumOf { it.text().length } > body.text().length * 0.4 } ?: body
+        var best: Element? = null
+        var bestScore = -1
+        for (el: Element in body.select("div, section")) {
+            val score = el.select("> p, > div > p").sumOf { p: Element -> p.text().length }
+            if (score > bestScore) { bestScore = score; best = el }
+        }
+        val chosen: Element = best ?: return body
+        val mainText = chosen.select("p").sumOf { p: Element -> p.text().length }
+        return if (mainText > body.text().length * 0.4) chosen else body
     }
 
     private fun block(el: Element, sb: StringBuilder) {
