@@ -61,7 +61,8 @@ fun FluwyTheme(mode: ThemeMode, content: @Composable () -> Unit) {
         bodyMedium = base.copy(fontSize = 14.sp * fs, lineHeight = 20.sp),
         labelMedium = base.copy(fontSize = 12.sp * fs, fontWeight = FontWeight.Medium, color = c.ink2),
     )
-    androidx.compose.runtime.CompositionLocalProvider(LocalFluwy provides c, androidx.compose.material3.LocalContentColor provides c.ink) {
+    val shapes = androidx.compose.runtime.remember(evoVersion) { EvolvedShapes.load() }
+    androidx.compose.runtime.CompositionLocalProvider(LocalFluwy provides c, LocalEvolvedShapes provides shapes, androidx.compose.material3.LocalContentColor provides c.ink) {
         MaterialTheme(colorScheme = scheme, typography = typo) {
             androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides c.ink, content = content)
         }

@@ -16,14 +16,18 @@ object ResponsesWire {
     private fun JsonObject.s(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull.orEmpty()
     private fun JsonObject.n(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()?.toLong() ?: 0L
 
-    fun body(messages: List<LlmMessage>, tools: JsonArray?, model: String, maxTokens: Int?): JsonObject = buildJsonObject {
+    /** [siwc]: Sign in with ChatGPT não aceita max_output_tokens (siwc "Preview limitations"). [cacheKey]: prompt_cache_key estável por sessão. */
+    data class Extras(val siwc: Boolean = false, val cacheKey: String? = null)
+
+    fun body(messages: List<LlmMessage>, tools: JsonArray?, model: String, maxTokens: Int?, extras: Extras = Extras()): JsonObject = buildJsonObject {
         put("model", model)
         put("store", false)
+        extras.cacheKey?.let { put("prompt_cache_key", it) }
         put("stream", true)
         val system = messages.filter { it.role == "system" }.mapNotNull { it.content }.joinToString("\n\n")
         if (system.isNotBlank()) put("instructions", system)
         put("input", input(messages))
-        if (maxTokens != null) put("max_output_tokens", maxTokens)
+        if (maxTokens != null && !extras.siwc) put("max_output_tokens", maxTokens)
         if (tools != null && tools.isNotEmpty()) {
             put("tools", buildJsonArray { tools.forEach { t -> functionTool(t as JsonObject)?.let { add(it) } } })
             put("tool_choice", "auto")

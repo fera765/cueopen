@@ -460,7 +460,7 @@ internal fun AgentRunner.toolContextPlan(sessionId: String, s: Session, all: kot
     val connIdOf = { n: String -> conns.keys.firstOrNull { n.startsWith("uic_${it}_") } }
     val mcpOf = { n: String -> n.substringBefore("__").takeIf { n.contains("__") } }
     // Ordem de fontes também na lista de ferramentas: API Hub → conectores → demais → web/browser (ordem estável).
-    val kept = buildJsonArray { SourceOrder.sortTools(all.filter { t -> plan.keepTool(toolName(t), connIdOf, mcpOf) }, { toolName(it) }) { runCatching { learning.param("order:$it", 0.0) }.getOrDefault(0.0) }.forEach { add(it) } }
+    val kept = buildJsonArray { SourceOrder.sortTools(all.filter { t -> plan.keepTool(toolName(t), connIdOf, mcpOf) }, { toolName(it) }) { runCatching { learning.param("order:$it", 0.0, sessionId) }.getOrDefault(0.0) }.forEach { add(it) } }
     return plan to kept
 }
 

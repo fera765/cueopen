@@ -33,7 +33,7 @@ data class EvoCommit(
 
 /** Uma tarefa concluída (métrica da série temporal dos gráficos). */
 @Serializable
-data class EvoMetric(val ts: Long, val success: Boolean, val tokens: Long, val ms: Long, val toolFails: Map<String, Int> = emptyMap())
+data class EvoMetric(val ts: Long, val success: Boolean, val tokens: Long, val ms: Long, val toolFails: Map<String, Int> = emptyMap(), val type: String = "")
 
 @Serializable
-data class EvoState(val enabled: Boolean = false, val disabled: Map<String, String> = emptyMap())
+data class EvoState(val enabled: Boolean = false, val disabled: Map<String, String> = emptyMap(), val lastAuto: Long = 0)

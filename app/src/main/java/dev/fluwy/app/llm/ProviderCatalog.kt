@@ -25,6 +25,8 @@ object ProviderCatalog {
     val all: List<Preset> = listOf(
         Preset("chatgpt", "ChatGPT", "https://api.openai.com/v1", "https://chatgpt.com",
             "Usa o seu plano do ChatGPT (Sign in with ChatGPT oficial)", oauth = true),
+        Preset("codex", "ChatGPT (Codex)", dev.fluwy.app.llm.codex.CodexProvider.BASE_URL, "https://github.com/openai/codex",
+            "Usa o seu plano do ChatGPT pelo Codex oficial rodando no Linux do app (login por código)", needsKey = false),
         Preset("claude", "Claude (Anthropic)", "https://api.anthropic.com/v1", "https://console.anthropic.com/settings/keys", "Pago por uso (API key do Console)"),
         Preset("meta", "Meta Model API", "https://api.meta.ai/v1", "https://ai.developer.meta.com", "API key do console Meta (modelos muse-*)"),
         Preset("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "https://openrouter.ai/keys",

@@ -87,7 +87,7 @@ class OpenRouter(private val settings: () -> Settings) {
     // modelos que recusam reasoning desligado (lembrado em runtime para não repetir o erro)
     private val forceReasoning = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
-    private data class HttpResult(val code: Int, val body: String, val retryAfterMillis: Long?)
+    private data class HttpResult(val code: Int, val body: String, val retryAfterMillis: Long?, val headers: Map<String, String> = emptyMap())
     private data class ModelPrice(val prompt: Double, val completion: Double, val cacheRead: Double?)
     @Volatile private var priceCacheAt = 0L
     @Volatile private var priceCache: Map<String, ModelPrice> = emptyMap()
@@ -156,8 +156,11 @@ class OpenRouter(private val settings: () -> Settings) {
         conversationId: String? = null,
     ): LlmReply = withContext(Dispatchers.IO) {
         settings().let { base -> OAuthRefresh.ensureFresh(ProviderRoute.split(model ?: base.model).first ?: ProviderCatalog.activeId(base)) }
-        val (s, mdl) = settings().let { base -> ProviderRoute.route(base, model ?: base.model) }
-        require(mdl.isNotBlank()) { "Escolha um modelo em Configurações › Provedores." }
+        val (s, requested) = settings().let { base -> ProviderRoute.route(base, model ?: base.model) }
+        require(requested.isNotBlank()) { "Escolha um modelo em Configurações › Provedores." }
+        // Modelo fora da lista da conta (ex.: gpt-5.6-luna sem acesso): troca pelo disponível com aviso, sem falhar em 0 ms.
+        val mdl = ModelAvailability.pick(s.baseUrl, s.apiKey, requested) { w -> runCatching { dev.fluwy.app.diag.ErrorLog.log("llm", w) } }
+        if (dev.fluwy.app.llm.codex.CodexProvider.isCodex(s.baseUrl)) return@withContext dev.fluwy.app.llm.codex.CodexBridge.chat(messages, tools, mdl, conversationId)
         val openRouter = isOpenRouter(s.baseUrl)
         val openCodeSession = OpenCodeProtocol.sessionHeader(s.baseUrl, conversationId)
         val openCodeUserAgent = OpenCodeProtocol.userAgent(s.baseUrl)
@@ -180,7 +183,7 @@ class OpenRouter(private val settings: () -> Settings) {
         val wire = ProviderDescriptors.wireFor(s.baseUrl)
         val oauthId = ProviderAuth.sentinelId(s.apiKey)
         suspend fun once(disableReasoning: Boolean, structuredOutput: Boolean): HttpResult {
-            if (wire != WireProtocol.CHAT_COMPLETIONS || oauthId != null) return onceWire(wire, oauthId, s, mdl, safeMessages, tools, maxTokens)
+            if (wire != WireProtocol.CHAT_COMPLETIONS || oauthId != null) return onceWire(wire, oauthId, s, mdl, safeMessages, tools, maxTokens, conversationId)
             val req = Request.Builder()
                 .url(endpoint(s.baseUrl, "chat/completions"))
                 .apply {
@@ -197,6 +200,7 @@ class OpenRouter(private val settings: () -> Settings) {
                         code = response.code,
                         body = response.body?.string().orEmpty(),
                         retryAfterMillis = LlmRetryPolicy.retryAfterMillis(response.header("Retry-After")),
+                        headers = response.headers.associate { it.first.lowercase() to it.second },
                     )
                 }
             } catch (e: IOException) {
@@ -209,14 +213,23 @@ class OpenRouter(private val settings: () -> Settings) {
         var text = ""
         var retryAfterMillis: Long? = null
         var attempts = 0
+        // Fila global por credencial (agente, workers e multi_agents dividem a mesma conta) e pausa do teto do plano.
+        LlmLimitErrors.pausedFailure(s.apiKey)?.let { throw it }
+        val gate = CredentialGate.gate(s.apiKey)
+        var headers: Map<String, String> = emptyMap()
         while (attempts < 3) {
             attempts++
-            val result = once(disable, structuredOutput)
+            val result = gate.run { once(disable, structuredOutput) }
+            headers = result.headers
             code = result.code
             text = result.body
             retryAfterMillis = result.retryAfterMillis
             if (code == 400 && structuredOutput && (text.contains("response_format", true) || text.contains("json_object", true))) {
                 structuredOutput = false
+                continue
+            }
+            if (code == 400 && ResponsesExtras.cacheKeyEnabled && text.contains("prompt_cache_key")) {
+                ResponsesExtras.cacheKeyEnabled = false
                 continue
             }
             if (code == 400 && disable && text.contains("reasoning", true)) {
@@ -226,7 +239,9 @@ class OpenRouter(private val settings: () -> Settings) {
             }
             break
         }
+        if (code in 200..299) gate.onSuccess()
         if (code !in 200..299) {
+            LlmLimitErrors.failure(code, text, headers, s.apiKey, mdl)?.let { throw it }
             val msg = runCatching { json.parseToJsonElement(text).jsonObject["error"]?.jsonObject?.get("message")?.jsonPrimitive?.content }.getOrNull()
             // Modelo descontinuado (HTTP 410 "Use Y instead"): repetir não adianta; diz exatamente o que trocar.
             val deprecated = Regex("(?i)model\\s+(\\S+)\\s+has been deprecated.*?use\\s+(\\S+)\\s+instead").find(msg ?: text)
@@ -263,7 +278,7 @@ class OpenRouter(private val settings: () -> Settings) {
     }
 
     /** Responses API / Anthropic Messages / chat com credencial OAuth do cofre (401 → 1 retry com token renovado). */
-    private suspend fun onceWire(wire: WireProtocol, oauthId: String?, s: Settings, mdl: String, messages: List<LlmMessage>, tools: JsonArray?, maxTokens: Int?): HttpResult {
+    private suspend fun onceWire(wire: WireProtocol, oauthId: String?, s: Settings, mdl: String, messages: List<LlmMessage>, tools: JsonArray?, maxTokens: Int?, conversationId: String? = null): HttpResult {
         val key = try { ProviderAuth.bearer(KeyPool.current(s.apiKey)) } catch (e: NeedsLoginException) {
             throw LlmRequestFailure(e.message.orEmpty(), retryable = false, cause = e)
         } catch (e: IOException) { throw LlmRequestFailure("Falha ao renovar o login: ${e.message}", retryable = true, cause = e) }
@@ -271,14 +286,14 @@ class OpenRouter(private val settings: () -> Settings) {
             put("model", mdl); if (maxTokens != null) put("max_tokens", maxTokens)
             put("messages", buildJsonArray { messages.forEach { add(it.toJson()) } })
             if (tools != null && tools.isNotEmpty()) { put("tools", tools); put("tool_choice", "auto") }
-        } else WireCall.body(wire, messages, tools, mdl, maxTokens)
+        } else WireCall.body(wire, messages, tools, mdl, maxTokens, ResponsesExtras.forCall(oauthId, conversationId))
         val req = WireCall.auth(wire, Request.Builder().url(endpoint(s.baseUrl, WireCall.path(wire))), key)
             .post(body.toString().toRequestBody("application/json".toMediaType())).build()
         val client = http().let { c -> if (oauthId != null) c.newBuilder().authenticator(ProviderAuth.tokens.authenticator(oauthId)).build() else c }
         return try {
             client.newCall(req).await().use { r ->
                 val (code, text) = WireCall.read(wire, r)
-                HttpResult(code, text, LlmRetryPolicy.retryAfterMillis(r.header("Retry-After")))
+                HttpResult(code, text, LlmRetryPolicy.retryAfterMillis(r.header("Retry-After")), r.headers.associate { it.first.lowercase() to it.second })
             }
         } catch (e: IOException) {
             throw LlmRequestFailure("Falha de comunicação com o provedor: ${Redact.text(e.message ?: "erro de rede")}", retryable = true, cause = e)

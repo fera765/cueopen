@@ -14,8 +14,8 @@ object WireCall {
         WireProtocol.CHAT_COMPLETIONS -> "chat/completions"
     }
 
-    fun body(wire: WireProtocol, messages: List<LlmMessage>, tools: JsonArray?, model: String, maxTokens: Int?) = when (wire) {
-        WireProtocol.RESPONSES -> ResponsesWire.body(messages, tools, model, maxTokens)
+    fun body(wire: WireProtocol, messages: List<LlmMessage>, tools: JsonArray?, model: String, maxTokens: Int?, extras: ResponsesWire.Extras = ResponsesWire.Extras()) = when (wire) {
+        WireProtocol.RESPONSES -> ResponsesWire.body(messages, tools, model, maxTokens, extras)
         WireProtocol.ANTHROPIC_MESSAGES -> AnthropicWire.body(messages, tools, model, maxTokens)
         WireProtocol.CHAT_COMPLETIONS -> error("use o caminho chat/completions")
     }

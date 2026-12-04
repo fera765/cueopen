@@ -785,6 +785,7 @@ internal suspend fun AgentRunner.callModelWithRecovery(
     var currentReplyTokenLimit = replyTokenLimit
 
     var attempt = 0
+    var callT0 = System.currentTimeMillis()
     while (true) {
         // Circuit breaker por provedor+modelo: se está aberto (ou em cooldown de rate limit), espera em vez de chamar.
         val breaker = dev.fluwy.app.llm.LlmRecovery.breaker(store.settings.baseUrl, stepModel(agent, sessionId))
@@ -796,6 +797,7 @@ internal suspend fun AgentRunner.callModelWithRecovery(
         }
         try {
             val usedModel = stepModel(agent, sessionId)
+            callT0 = System.currentTimeMillis()
             val response = llm.chat(listOf(sys) + history, tools = stepTools, model = usedModel, maxTokens = currentReplyTokenLimit, conversationId = sessionId)
             breaker.onSuccess()
             if (worker) WorkerRate.shared.onSuccess()
@@ -819,7 +821,7 @@ internal suspend fun AgentRunner.callModelWithRecovery(
             val retryable = llmFailure?.retryable == true
             val category = dev.fluwy.app.llm.LlmRecovery.classify(t.message, retryable, llmFailure?.responseTruncated == true)
             // Falhas do modelo entram no resumo por ferramenta (antes o resumo mostrava 0 falhas).
-            runCatching { dev.fluwy.app.diag.ActivityLog.llm(sessionId, stepModel(agent, sessionId), false, 0, "${category.name}: ${t.message.orEmpty().take(200)}") }
+            runCatching { dev.fluwy.app.diag.ActivityLog.llm(sessionId, stepModel(agent, sessionId), false, System.currentTimeMillis() - callT0, "${category.name}: ${t.message.orEmpty().take(200)}") }
             dev.fluwy.app.llm.PlanUsage.orgIdFrom(t.message)?.let { org -> if (store.settings.opencodeOrgId.isBlank()) store.updateSettings { it.copy(opencodeOrgId = org) } }
             if (llmFailure?.responseTruncated != true) breaker.onFailure(System.currentTimeMillis(), llmFailure?.retryAfterMillis)
             // Contexto estourado: compacta e continua (uma vez a cada 10 min, para nunca virar ciclo).
@@ -847,7 +849,7 @@ internal suspend fun AgentRunner.callModelWithRecovery(
                 continue
             }
             if (category == dev.fluwy.app.llm.LlmRecovery.Category.RATE_LIMIT &&
-                dev.fluwy.app.llm.ModelFallback.onRateLimit(failingModel, fallbackChain(), primary = primaryNow)) {
+                dev.fluwy.app.llm.ModelFallback.onRateLimit(failingModel, fallbackChain(), primary = primaryNow, sameCredential = accountCapped(failingKeys))) {
                 val next = stepModel(agent, sessionId)
                 val back = dev.fluwy.app.llm.ModelFallback.activeUntil(primaryNow)?.let { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(it)) }.orEmpty()
                 store.addItem(sessionId, ChatItem.Step(tool = "model_switch",
@@ -885,7 +887,7 @@ internal suspend fun AgentRunner.callModelWithRecovery(
             if (llmFailure != null && category != dev.fluwy.app.llm.LlmRecovery.Category.NETWORK &&
                 category != dev.fluwy.app.llm.LlmRecovery.Category.CONTEXT &&
                 (attempt >= 3 || !dev.fluwy.app.llm.LlmRecovery.shouldRetry(category, attempt, retryable)) &&
-                dev.fluwy.app.llm.ModelFallback.onRateLimit(failingModel, fallbackChain(), primary = primaryNow)) {
+                dev.fluwy.app.llm.ModelFallback.onRateLimit(failingModel, fallbackChain(), primary = primaryNow, sameCredential = accountCapped(failingKeys))) {
                 val next = stepModel(agent, sessionId)
                 store.addItem(sessionId, ChatItem.Step(tool = "model_switch", title = "Falha no provedor (${category.label}): usando o próximo da cadeia",
                     args = dev.fluwy.app.llm.ProviderRoute.label(next), result = "Depois de $attempt tentativa(s) em ${dev.fluwy.app.llm.ProviderRoute.label(failingModel)}. O principal é testado de novo em alguns minutos.", status = StepStatus.OK))

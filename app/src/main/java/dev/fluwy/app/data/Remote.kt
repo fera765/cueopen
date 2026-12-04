@@ -104,6 +104,7 @@ object ProviderModels {
         httpClient: OkHttpClient = http,
         cacheScope: String = "",
     ): List<Model> {
+        if (dev.fluwy.app.llm.codex.CodexProvider.isCodex(baseUrl)) return dev.fluwy.app.llm.codex.CodexProvider.models()
         val endpoint = modelsEndpoint(baseUrl)
         val cacheKey = "$endpoint|${fingerprint(apiKey)}|scope=$cacheScope"
         val now = System.currentTimeMillis()
@@ -141,6 +142,7 @@ object ProviderModels {
             val distinctModels = primary.filter { supportsChatCompletions(baseUrl, it.id) }.distinctBy { it.id }
             if (distinctModels.isEmpty()) throw IOException("O endpoint respondeu, mas não retornou modelos compatíveis.")
             cache[cacheKey] = Entry(System.currentTimeMillis(), distinctModels)
+            if (dev.fluwy.app.llm.auth.ProviderAuth.sentinelId(apiKey) == "chatgpt") dev.fluwy.app.llm.ModelAvailability.record(baseUrl, apiKey, distinctModels.map { it.id })
             distinctModels
             }
         }

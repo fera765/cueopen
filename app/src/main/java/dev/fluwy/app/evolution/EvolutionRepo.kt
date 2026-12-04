@@ -1,6 +1,7 @@
 package dev.fluwy.app.evolution
 
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.security.MessageDigest
@@ -17,6 +18,43 @@ class EvolutionRepo(val root: File) {
     private val stateFile get() = File(root, "state.json")
 
     data class Change(val path: String, val content: String?)
+
+    /** Web APIs (código JS), skills, workflows-modelo e lições: versionados aqui, gravados pelas próprias lojas. */
+    interface ExtrasPort {
+        /** "extras/<tipo>/<nome>" → conteúdo atual. */
+        fun snapshot(): Map<String, String>
+        /** Grava (null = apaga) pelo dono do dado, com as validações dele. */
+        fun restore(path: String, content: String?)
+    }
+    @Volatile var extras: ExtrasPort? = null
+    private val snapshotFile get() = File(root, "extras-snapshot.json")
+    private val mapSer = kotlinx.serialization.builtins.MapSerializer(String.serializer(), String.serializer())
+
+    private fun isExtra(path: String) = path.startsWith(EXTRAS)
+    private fun current(path: String): String? = if (isExtra(path)) runCatching { extras?.snapshot()?.get(path) }.getOrNull() else read(path)
+    private fun put(path: String, content: String?) {
+        if (isExtra(path)) { extras?.restore(path, content); saveSnapshot(read(snapshotFile) { json.decodeFromString(mapSer, it) }.orEmpty().let { m -> if (content == null) m - path else m + (path to content) }) }
+        else writeModule(path, content)
+    }
+    private fun saveSnapshot(m: Map<String, String>) = write(snapshotFile, json.encodeToString(mapSer, m))
+
+    /**
+     * Compara Web APIs/skills/workflows/lições com a última foto e registra cada alteração como commit "aplicada"
+     * (com diff), para aparecer no histórico, ser revertida, resetada e ir no ZIP. Primeira chamada só tira a foto.
+     */
+    @Synchronized fun trackExtras(now: Long): List<EvoCommit> {
+        val port = extras ?: return emptyList()
+        val cur = runCatching { port.snapshot() }.getOrNull()?.filterValues { it.length <= MAX_EXTRA_CHARS } ?: return emptyList()
+        val prev = read(snapshotFile) { json.decodeFromString(mapSer, it) }
+        saveSnapshot(cur)
+        if (prev == null) return emptyList()
+        val made = (prev.keys + cur.keys).sorted().filter { prev[it] != cur[it] }.map { p ->
+            EvoCommit(id(now, p, cur[p]), now, "Alteração em ${p.removePrefix(EXTRAS).substringBefore('/')}", "registrada no fim da tarefa", p,
+                prev[p], cur[p], UnifiedDiff.diff(p, prev[p], cur[p]), EvoCommit.APLICADA)
+        }
+        if (made.isNotEmpty()) saveHistory(history() + made)
+        return made
+    }
     data class Result(val ok: Boolean, val message: String, val commits: List<EvoCommit> = emptyList())
 
     @Synchronized fun history(): List<EvoCommit> = read(historyFile) { json.decodeFromString(ListSerializer(EvoCommit.serializer()), it) } ?: emptyList()
@@ -51,10 +89,20 @@ class EvolutionRepo(val root: File) {
     @Synchronized fun revert(id: String, reason: String, now: Long): Result {
         val h = history(); val c = h.firstOrNull { it.id == id } ?: return Result(false, "mudança não encontrada")
         if (c.status == EvoCommit.REVERTIDA) return Result(false, "já revertida")
-        val current = read(c.path)
-        writeModule(c.path, c.before)
-        val r = EvoCommit(id(now, "revert:" + c.path, c.before), now, "Reverter ${c.id}", reason.take(300), c.path, current, c.before,
-            UnifiedDiff.diff(c.path, current, c.before), EvoCommit.APLICADA, revertOf = c.id)
+        val current = current(c.path)
+        // Mudança antiga com mudanças posteriores no mesmo arquivo: desfaz só as linhas dela (merge de 3 vias).
+        val target = if (current == c.after) c.before else {
+            val m = ThreeWayMerge.merge(c.after, current, c.before)
+            if (!m.ok) {
+                val later = h.filter { it.path == c.path && it.ts >= c.ts && it.id != c.id && it.status != EvoCommit.REVERTIDA }.joinToString { it.id }
+                return Result(false, "BLOQUEADO: mudanças posteriores em ${c.path} ($later) alteraram as mesmas linhas. Reverta-as primeiro.")
+            }
+            m.content
+        }
+        if (!isExtra(c.path)) EvolutionGuard.check(c.path, target).let { if (!it.ok) return Result(false, "BLOQUEADO: o resultado da reversão ficaria inválido (${it.reason}).") }
+        put(c.path, target)
+        val r = EvoCommit(id(now, "revert:" + c.path, target), now, "Reverter ${c.id}", reason.take(300), c.path, current, target,
+            UnifiedDiff.diff(c.path, current, target), EvoCommit.APLICADA, revertOf = c.id)
         saveHistory(h.map { if (it.id == id) it.copy(status = EvoCommit.REVERTIDA, note = reason.take(300)) else it } + r)
         return Result(true, "revertida", listOf(r))
     }
@@ -77,7 +125,12 @@ class EvolutionRepo(val root: File) {
     }
 
     /** Apaga a camada inteira: o app volta ao comportamento original. */
-    @Synchronized fun reset() { root.deleteRecursively() }
+    @Synchronized fun reset() {
+        // Web APIs/skills/workflows/lições voltam ao conteúdo de antes da primeira alteração registrada.
+        history().filter { isExtra(it.path) && it.revertOf == null }.groupBy { it.path }
+            .forEach { (p, cs) -> runCatching { extras?.restore(p, cs.minByOrNull { it.ts }!!.before) } }
+        root.deleteRecursively()
+    }
 
     private fun writeModule(path: String, content: String?) {
         val f = moduleFile(path)
@@ -90,5 +143,5 @@ class EvolutionRepo(val root: File) {
     private fun id(now: Long, path: String, content: String?): String =
         MessageDigest.getInstance("SHA-1").digest("$now|$path|$content|${history().size}".toByteArray()).joinToString("") { "%02x".format(it) }.take(10)
 
-    companion object { const val MAX_METRICS = 1000; const val MAX_HISTORY = 500 }
+    companion object { const val MAX_METRICS = 1000; const val MAX_HISTORY = 500; const val EXTRAS = "extras/"; const val MAX_EXTRA_CHARS = 64_000 }
 }

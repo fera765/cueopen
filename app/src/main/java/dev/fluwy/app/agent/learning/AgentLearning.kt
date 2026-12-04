@@ -40,12 +40,12 @@ class AgentLearning(private val file: File, private val memory: MemoryFiles) {
     fun stats(): Map<String, ToolStat> = state.tools
 
     // ---- autoajuste de parâmetros (AutoTune) ----
-    fun param(key: String, default: Double): Double = dev.fluwy.app.evolution.Evolution.param(key) ?: AutoTune.num(state.tune, key, default)
+    fun param(key: String, default: Double, sessionId: String? = null): Double = dev.fluwy.app.evolution.Evolution.param(key, sessionId) ?: AutoTune.num(state.tune, key, default)
     fun tuneLog(): List<TuneAdjust> = state.tune.log
 
     /** Modelo preferido aprendido para o tipo da tarefa desta sessão (só se ainda estiver entre os configurados). */
     fun preferredModel(sessionId: String, configured: List<String>): String? =
-        dev.fluwy.app.evolution.Evolution.model(configured) ?: sessionType[sessionId]?.let { state.tune.params["model:$it"] }?.takeIf { it in configured }
+        dev.fluwy.app.evolution.Evolution.model(configured, sessionId) ?: sessionType[sessionId]?.let { state.tune.params["model:$it"] }?.takeIf { it in configured }
 
     @Synchronized fun recordPoll(slug: String, ok: Boolean, raw: String, now: Long = System.currentTimeMillis()) {
         state = state.copy(tools = ToolReliability.record(state.tools, "poll:$slug", "geral", ok, raw, "", now)); save()

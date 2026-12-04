@@ -33,6 +33,7 @@ object EvolutionExport {
     fun targetsFor(path: String, content: String?): List<String> = when {
         path == "ui/theme.json" -> listOf(THEME)
         path == "ui/components.json" -> listOf(COMPONENTS)
+        path.startsWith(EvolutionRepo.EXTRAS) -> listOf("dados do app (Web API/skill/workflow/lição), não código: ${path.removePrefix(EvolutionRepo.EXTRAS)}")
         content == null -> emptyList()
         else -> TARGETS.filter { (k, _) -> content.contains("\"$k") }.values.toList().ifEmpty { listOf("app/src/main/java/dev/fluwy/app/agent/learning/AgentLearning.kt") }
     }
@@ -67,6 +68,7 @@ object EvolutionExport {
             put("MANIFEST.json", manifest(repo, appVersion).toByteArray())
             repo.modules().forEach { p -> repo.read(p)?.let { put("modules/$p", it.toByteArray()) } }
             File(repo.root, "history.json").takeIf { it.isFile }?.let { put("history.json", it.readBytes()) }
+            File(repo.root, "extras-snapshot.json").takeIf { it.isFile }?.let { put("extras-snapshot.json", it.readBytes()) }
             File(repo.root, "metrics.json").takeIf { it.isFile }?.let { put("metrics.json", it.readBytes()) }
             repo.history().forEach { put("diffs/${it.id}.diff", it.diff.toByteArray()) }
             extras.forEach { (name, dir) ->
