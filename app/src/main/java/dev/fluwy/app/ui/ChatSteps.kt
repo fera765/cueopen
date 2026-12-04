@@ -58,10 +58,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun TimelineItem(item: ChatItem, onOpenComputer: (String) -> Unit, onOpenMedia: (String) -> Unit = {}, sessionId: String? = null, nav: androidx.navigation.NavController? = null, onSend: ((String) -> Unit)? = null, onReply: ((ChatItem.Assistant) -> Unit)? = null) {
+fun TimelineItem(item: ChatItem, onOpenComputer: (String) -> Unit, onOpenMedia: (String) -> Unit = {}, sessionId: String? = null, nav: androidx.navigation.NavController? = null, onSend: ((String) -> Unit)? = null, onReply: ((ChatItem.Assistant) -> Unit)? = null,
+    onEditUserMessage: ((ChatItem.User) -> Unit)? = null) {
     when (item) {
         is ChatItem.User -> when (val v = dev.fluwy.app.data.ChatVisibility.view(item)) {
-            is dev.fluwy.app.data.ChatVisibility.View.Text -> UserBubble(if (v.text == item.text) item else item.copy(text = v.text))
+            is dev.fluwy.app.data.ChatVisibility.View.Text -> UserBubble(if (v.text == item.text) item else item.copy(text = v.text),
+                onEdit = onEditUserMessage?.let { cb -> { cb(item) } })
             is dev.fluwy.app.data.ChatVisibility.View.Chip -> SelectionChip(v.label)
             is dev.fluwy.app.data.ChatVisibility.View.Event -> EventCard(v)
             dev.fluwy.app.data.ChatVisibility.View.Hidden -> Unit
@@ -96,7 +98,7 @@ fun TimelineItem(item: ChatItem, onOpenComputer: (String) -> Unit, onOpenMedia: 
 }
 
 @Composable
-internal fun UserBubble(i: ChatItem.User) {
+internal fun UserBubble(i: ChatItem.User, onEdit: (() -> Unit)? = null) {
     val c = Fluwy.c
     Column(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 10.dp), horizontalAlignment = Alignment.End) {
         i.replyTo?.takeIf { it.isNotBlank() }?.let { quoted ->
@@ -143,6 +145,7 @@ internal fun UserBubble(i: ChatItem.User) {
                     modifier = Modifier.padding(top = 6.dp).clip(RoundedCornerShape(8.dp)).clickable { expanded = !expanded }.padding(vertical = 2.dp))
             }
         }
+        UserMessageActions(i.text, onEdit)
     }
 }
 

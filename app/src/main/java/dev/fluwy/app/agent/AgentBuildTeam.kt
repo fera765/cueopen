@@ -1,101 +1,26 @@
 package dev.fluwy.app.agent
 
-import dev.fluwy.app.browser.BrowserHost
-import dev.fluwy.app.data.AgentProfile
 import dev.fluwy.app.data.ChatItem
-import dev.fluwy.app.data.KnowledgeItem
 import dev.fluwy.app.data.LlmMessage
-import dev.fluwy.app.data.PlanPhase
 import dev.fluwy.app.data.Session
-import dev.fluwy.app.data.Section
-import dev.fluwy.app.data.SectionTask
-import dev.fluwy.app.data.TaskStatus
-import dev.fluwy.app.data.newId
 import dev.fluwy.app.data.SessionStatus
 import dev.fluwy.app.data.StepStatus
-import dev.fluwy.app.data.Store
-import dev.fluwy.app.files.AtomicTextFile
-import dev.fluwy.app.llm.OpenRouter
-import dev.fluwy.app.llm.LlmTruncationPolicy
-import dev.fluwy.app.llm.ToolCall
-import dev.fluwy.app.llm.bool
-import dev.fluwy.app.llm.int
-import dev.fluwy.app.llm.str
-import dev.fluwy.app.llm.strArray
 import dev.fluwy.app.llm.tool
-import dev.fluwy.app.util.runCatchingCancellable
-import dev.fluwy.app.sandbox.Sandbox
-import dev.fluwy.app.trading.TradeCoordinator
-import dev.fluwy.app.uiconnector.iqoption.IqTradeWaitDirective
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
-import dev.fluwy.app.wallet.WalletAgentPolicyStore
-import dev.fluwy.app.wallet.SolanaWalletRepository
-import dev.fluwy.app.wallet.SolanaRpcClient
-import dev.fluwy.app.wallet.SolanaNetwork
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.joinAll
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.buildJsonArray
-import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.doubleOrNull
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.Json
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.HashMap
 import java.util.Locale
-import dev.fluwy.app.agent.AgentRunner.AgentTask
-import dev.fluwy.app.agent.AgentRunner.CustomDefParserFence
-import dev.fluwy.app.agent.AgentRunner.Delegation
-import dev.fluwy.app.agent.AgentRunner.Delivered
-import dev.fluwy.app.agent.AgentRunner.FileChange
-import dev.fluwy.app.agent.AgentRunner.QueuedMessage
-import dev.fluwy.app.agent.AgentRunner.SectionPermissions
 import dev.fluwy.app.agent.AgentRunner.SquadTask
-import dev.fluwy.app.agent.AgentRunner.ToolResult
-import dev.fluwy.app.agent.AgentRunner.WorkerMerge
-import dev.fluwy.app.agent.AgentRunner.WorkerOutcome
-import dev.fluwy.app.agent.AgentRunner.LoopGuards.ACTION_INTENT
-import dev.fluwy.app.agent.AgentRunner.LoopGuards.BROWSER_WAIT_FOREGROUND_MS
-import dev.fluwy.app.agent.AgentRunner.LoopGuards.CONTENT_REPEAT_TOOLS
-import dev.fluwy.app.agent.AgentRunner.LoopGuards.DELEGATION_STARTED
-import dev.fluwy.app.agent.AgentRunner.LoopGuards.MAX_AUTO_NUDGES
-import dev.fluwy.app.agent.AgentRunner.LoopGuards.MAX_EDIT_FAILS
-import dev.fluwy.app.agent.AgentRunner.LoopGuards.MAX_PARALLEL_MEMBERS
-import dev.fluwy.app.agent.AgentRunner.LoopGuards.MAX_PLAN_NUDGES
-import dev.fluwy.app.agent.AgentRunner.LoopGuards.MEMBER_SLOW_MINUTES
-import dev.fluwy.app.agent.AgentRunner.LoopGuards.NETWORK_MAX_WAIT_MS
-import dev.fluwy.app.agent.AgentRunner.LoopGuards.NETWORK_RETRY_HINT_MS
-import dev.fluwy.app.agent.AgentRunner.LoopGuards.POST_COMPACTION_READS
-import dev.fluwy.app.agent.AgentRunner.LoopGuards.PURE_REPEAT_TOOLS
-import dev.fluwy.app.agent.AgentRunner.LoopGuards.STALE_SNAPSHOT_MINUTES
-import dev.fluwy.app.agent.AgentRunner.LoopGuards.STRICT_REPEAT_TOOLS
-import dev.fluwy.app.agent.AgentRunner.LoopGuards.hasActionIntent
-import dev.fluwy.app.agent.AgentRunner.LoopGuards.memoizeConnectorBuilderCall
-import dev.fluwy.app.agent.AgentRunner.LoopGuards.repeatToolThreshold
-import dev.fluwy.app.agent.AgentRunner.LoopGuards.similar
 
 internal suspend fun AgentRunner.runBuildTeam(sessionId: String, argsJson: String): String {
     val o = runCatching { org.json.JSONObject(argsJson) }.getOrElse { org.json.JSONObject() }
@@ -136,9 +61,11 @@ internal suspend fun AgentRunner.runBuildTeam(sessionId: String, argsJson: Strin
     val personas = BuildSquad.assign(tasks.map { it.role to it.task })
     // Exército de especialistas: cada papel roda com uma skill (reaproveitada ou criada no modo rápido do skill-creator).
     val roleOf = tasks.mapIndexed { n, t -> t.id to t.role.ifBlank { personas[n].role } }.toMap()
-    val roleSkill: Map<String, String?> = if (o.optBoolean("specialist_skills", true))
-        ensureSpecialistSkills(sessionId, tasks.groupBy { roleOf[it.id]!! }.map { (role, ts) -> role to ts.joinToString("\n") { it.task.take(300) } })
-    else emptyMap()
+    // Em paralelo com a subida do preview (antes era sequencial e somava minutos antes do time entrar).
+    val roleSkillJob = scope.async { if (o.optBoolean("specialist_skills", true))
+        runCatching { ensureSpecialistSkills(sessionId, tasks.groupBy { roleOf[it.id]!! }.map { (role, ts) -> role to ts.joinToString("\n") { it.task.take(300) } }) }
+            .getOrElse { dev.fluwy.app.diag.ErrorLog.log("build_team", it, "skills de especialista"); emptyMap() }
+    else emptyMap() }
     val parent = store.session(sessionId)
     val parentRequest = parent?.llm?.lastOrNull { it.role == "user" && it.content?.startsWith("[Sistema]") != true }?.content.orEmpty()
     val teamLine = personas.joinToString { "${it.name} (${it.role})" }.take(900)
@@ -169,6 +96,7 @@ internal suspend fun AgentRunner.runBuildTeam(sessionId: String, argsJson: Strin
             alive = previewStatus(previewUrl, 15_000).first == 200 || (kotlinx.coroutines.withTimeoutOrNull(180_000) { appAliveInBrowser(sessionId, previewUrl, note) } == true)
     }
     if (preview.isNotBlank() && !alive) {
+        roleSkillJob.cancel()
         BuildSquad.edit(squadId) { it.copy(running = false) }
         store.replaceItem(sessionId, card.copy(result = "O app não ficou de pé; o time não começou.", status = StepStatus.ERROR))
         // Mesma falha de novo: não deixa o líder ficar tentando caminhos/portas às cegas.
@@ -203,6 +131,8 @@ internal suspend fun AgentRunner.runBuildTeam(sessionId: String, argsJson: Strin
         val prevDone = runCatching { f.readText() }.getOrDefault("").lines().filter { it.startsWith("- ") && (it.contains(" · ok") || it.contains("FALHOU")) }.takeLast(40)
         f.writeText("# Plano do time\n\nObjetivo: $goal\n\n$squadPlanText\n\n## Entregas" + (if (prevDone.isNotEmpty()) "\n" + prevDone.joinToString("\n") else ""))
     } } }
+    val roleSkill: Map<String, String?> = roleSkillJob.await()
+    dev.fluwy.app.diag.ErrorLog.log("build_team", "preparação ${WorkerMetrics.duration(System.currentTimeMillis() - startedAt)} · ${tasks.size} tarefas · paralelo $parallel", sessionId, "build_team")
     val workers = tasks.mapIndexed { n, t ->
         val p = personas[n]
         val label = BuildSquad.shortLabel(t.task)
@@ -239,9 +169,27 @@ internal suspend fun AgentRunner.runBuildTeam(sessionId: String, argsJson: Strin
                 finished[t.id]?.complete(false); return@launch
             }
             var ok = false
+            var stalled = false
+            var dog: Job? = null
             try {
                 sem.withPermit {
                     BuildSquad.editWorker(squadId, n) { it.copy(status = BuildSquad.St.RUNNING, doing = "começando") }
+                    val began = System.currentTimeMillis()
+                    val self = kotlin.coroutines.coroutineContext[Job]
+                    // Vigia: sem atividade há 8 min (e sem aprovação pendente) → worker travado, cancelado sem derrubar o time.
+                    dog = scope.launch {
+                        while (isActive) {
+                            kotlinx.coroutines.delay(30_000)
+                            val ss = store.session(w.sessionId) ?: break
+                            val now = System.currentTimeMillis()
+                            BuildSquad.editWorker(squadId, n) { it.copy(ms = now - began, tokens = ss.tokensIn + ss.tokensOut, calls = ss.llmCalls) }
+                            if (WorkerMetrics.stalled(maxOf(ss.updatedAt, began), now, ss.status == SessionStatus.WAITING_USER)) {
+                                stalled = true
+                                dev.fluwy.app.diag.ErrorLog.log("build_team", "worker travado: ${w.persona.name} sem atividade há ${WorkerMetrics.duration(now - ss.updatedAt)}")
+                                self?.cancel(); break
+                            }
+                        }
+                    }
                     var myBudget = budget
                     WorkerApprovals.register(w.sessionId, sessionId)
                     loop(w.sessionId, maxStepsOverride = WorkerLimits.MAX_STEPS, tokenBudgetOverride = myBudget, worker = true)
@@ -285,14 +233,19 @@ internal suspend fun AgentRunner.runBuildTeam(sessionId: String, argsJson: Strin
                         BuildSquad.editWorker(squadId, n) { it.copy(doing = "parou antes de terminar (limite)") }
                 }
             } catch (c: kotlinx.coroutines.CancellationException) {
+                dog?.cancel()
                 store.editSession(w.sessionId) { it.copy(status = SessionStatus.STOPPED) }
-                BuildSquad.editWorker(squadId, n) { it.copy(status = BuildSquad.St.FAILED, doing = "parado") }
+                BuildSquad.editWorker(squadId, n) { it.copy(status = BuildSquad.St.FAILED, doing = if (stalled) "travado (sem atividade)" else "parado") }
+                if (stalled) runCatching { terminals.get(w.sessionId).cancelAgentCommand() }
                 finished[t.id]?.complete(false)
                 throw c
             } catch (e: Throwable) {
                 store.addItem(w.sessionId, ChatItem.Error(text = "Agente falhou: " + (e.message ?: e.toString()).take(300)))
                 store.editSession(w.sessionId) { it.copy(status = SessionStatus.ERROR) }
             }
+            dog?.cancel()
+            store.session(w.sessionId)?.let { ss -> BuildSquad.editWorker(squadId, n) { it.copy(tokens = ss.tokensIn + ss.tokensOut, calls = ss.llmCalls,
+                ms = if (it.ms > 0 || ss.llmCalls > 0) maxOf(it.ms, ss.updatedAt - ss.createdAt) else 0) } }
             BuildSquad.editWorker(squadId, n) { it.copy(status = if (ok) BuildSquad.St.DONE else BuildSquad.St.FAILED,
                 doing = if (ok) "pronto" else it.doing.takeIf { d -> d.startsWith("parou") || d.startsWith("componente") } ?: "falhou") }
             BuildSquad.edit(squadId) { it.copy(log = (it.log + "${w.persona.name}|${w.label}|${if (ok) "ok" else "erro"}").takeLast(60)) }
@@ -523,10 +476,12 @@ internal suspend fun AgentRunner.runBuildTeam(sessionId: String, argsJson: Strin
     if (browser != null) scope.launch { kotlinx.coroutines.delay(4_000); browser.pushSquadOverlay(null); if (previewUrl!!.startsWith("file://")) browser.softReload() }
     return buildString {
         appendLine("Exército de agentes: $okCount de ${workers.size} concluíram (até $parallel ao mesmo tempo).")
-        sq?.workers?.forEach { w ->
+        val rows = sq?.workers.orEmpty().map { w ->
             val answer = (store.session(w.sessionId)?.items?.lastOrNull { it is ChatItem.Assistant } as? ChatItem.Assistant)?.text.orEmpty()
-            appendLine("- ${w.persona.name} (${w.persona.role}) · ${w.label}: ${if (w.status == BuildSquad.St.DONE) "ok" else "FALHOU"} — ${ContextRouting.condense(SecretVault.redact(w.sessionId, answer.ifBlank { w.doing }), 400).replace('\n', ' ')}")
+            WorkerMetrics.Row("${w.persona.name} (${w.persona.role})", w.label, w.status == BuildSquad.St.DONE, WorkerMetrics.label(w.ms, w.tokens, w.calls),
+                ContextRouting.condense(SecretVault.redact(w.sessionId, answer.ifBlank { w.doing }), 400).replace('\n', ' '))
         }
+        appendLine(WorkerMetrics.report(rows, System.currentTimeMillis() - startedAt, sq?.workers.orEmpty().sumOf { it.tokens }))
         append(workspaceChanges(sessionId, startedAt))
         if (previewNotes.isNotBlank()) append("\n" + previewNotes.toString().trim())
         if (previewUrl != null) append("\nPreview: $previewUrl (o usuário acompanhou no browser; o servidor de desenvolvimento continua no ar). Agora abra a página, confira o resultado e corrija o que faltar.")

@@ -236,6 +236,8 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
             androidx.compose.runtime.CompositionLocalProvider(LocalChatPersona provides ChatPersona.of(agent), LocalOpenFile provides openFile) {
             val onOpenComputer: (String) -> Unit = remember(sessionId) { { tab -> nav.navigate("computer/$sessionId?tab=$tab") } }
             val onOpenMedia: (String) -> Unit = remember { { mediaOpen = it } }
+            // Slot do botão Editar da mensagem do usuário: a lógica de edição/revert é do agente geral (ainda não ligada).
+            val onEditUserMessage: ((ChatItem.User) -> Unit)? = null
             val onSendMsg: (String) -> Unit = remember(sessionId) { { msg -> app.agent.sendOrQueue(sessionId, msg) } }
             val onReplyItem: (ChatItem.Assistant) -> Unit = remember { { replyingTo = it } }
             // "Nova mensagem": marca a última ordem do coordenador ainda não vista; some na próxima visita.
@@ -246,23 +248,31 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
                 val p = ctx.getSharedPreferences("coord_seen", android.content.Context.MODE_PRIVATE)
                 if (p.getString(sessionId, null) != lastCoord) { newCoordId = lastCoord; p.edit().putString(sessionId, lastCoord).apply() }
             }
-            LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val stepGroups = remember(visibleItems) { StepGrouping.group(visibleItems) }
+            val groupOpen = remember(sessionId) { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
+            LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(16.dp)) {
                 // Rolagem leve em chats longos: callbacks estáveis (não recompõem todos os itens a cada token do stream)
                 // e contentType por tipo (o LazyColumn reaproveita a composição de itens do mesmo tipo).
                 items(visibleItems, key = { it.id }, contentType = { it::class }) { item ->
-                  Box(if (item.id == highlight) Modifier.border(2.dp, c.accent, RoundedCornerShape(18.dp)).padding(4.dp) else Modifier) {
+                  // Passos consecutivos viram um bloco recolhível (o espaçamento fica no item, para membros ocultos não deixarem buracos).
+                  val g = stepGroups[item.id]
+                  val open = g != null && (groupOpen[g.headId] ?: StepGrouping.defaultExpanded(g))
+                  if (g != null && item.id == g.headId) StepGroupHeader(g, open) { groupOpen[g.headId] = !open }
+                  if (StepGrouping.visible(item.id, g, open))
+                  Box((if (item.id == highlight) Modifier.border(2.dp, c.accent, RoundedCornerShape(18.dp)).padding(4.dp) else Modifier)
+                      .padding(bottom = if (g != null) 4.dp else 12.dp, start = if (g != null) 8.dp else 0.dp)) {
                     if (item.id == newCoordId) Column { NewMessageDivider()
-                        TimelineItem(item, onOpenComputer = onOpenComputer, onOpenMedia = onOpenMedia, sessionId = sessionId, nav = nav, onSend = onSendMsg, onReply = onReplyItem) }
+                        TimelineItem(item, onOpenComputer = onOpenComputer, onOpenMedia = onOpenMedia, sessionId = sessionId, nav = nav, onSend = onSendMsg, onReply = onReplyItem, onEditUserMessage = onEditUserMessage) }
                     else TimelineItem(item, onOpenComputer = onOpenComputer, onOpenMedia = onOpenMedia, sessionId = sessionId, nav = nav,
-                        onSend = onSendMsg, onReply = onReplyItem)
+                        onSend = onSendMsg, onReply = onReplyItem, onEditUserMessage = onEditUserMessage)
                   }
                 }
-                if (running) item { ThinkingRow(act) }
+                if (running) item(key = "thinking") { ThinkingRow(act) }
                 if (session.status == SessionStatus.SLEEPING) item {
                     val t = session.wakeAt?.let { java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(it)) } ?: "—"
                     InfoRow(Icons.Rounded.Bedtime, "Modo contínuo: próxima verificação às $t. Toque em ■ ou envie uma mensagem para interromper.")
                 }
-                if (session.status == SessionStatus.STOPPED) item { InfoRow(Icons.Rounded.StopCircle, "Tarefa interrompida. Envie uma mensagem para continuar.") }
+                if (session.status == SessionStatus.STOPPED) item(key = "stopped") { StoppedRow { onSendMsg("Continue de onde parou.") } }
                 if (session.status == SessionStatus.DONE) item { DoneRow(onCopy = { copyText(ctx, lastAnswer(session)) }, onShare = { shareText(ctx, lastAnswer(session)) }, session = session) }
             }
             }

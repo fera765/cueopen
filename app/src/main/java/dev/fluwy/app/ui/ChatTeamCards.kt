@@ -198,6 +198,8 @@ internal fun BuildSquadCard(step: ChatItem.Step, sessionId: String?, nav: androi
                         append(" · ${w.persona.role} · ")
                         withStyle(SpanStyle(color = c.ink3)) { append(if (running) w.doing.ifBlank { w.label } else w.label) }
                     }, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    val metrics = dev.fluwy.app.agent.WorkerMetrics.label(w.ms, w.tokens, 0)
+                    if (metrics.isNotBlank()) Text(metrics, fontSize = 11.sp, color = c.ink3, maxLines = 1, modifier = Modifier.padding(horizontal = 6.dp))
                     when (w.status) {
                         dev.fluwy.app.agent.BuildSquad.St.RUNNING -> PulsingDot(Color(w.persona.color))
                         dev.fluwy.app.agent.BuildSquad.St.DONE -> Icon(Icons.Rounded.Check, null, Modifier.size(14.dp), tint = c.ok)
