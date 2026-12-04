@@ -34,7 +34,7 @@ object WebViewSearch {
             settings.blockNetworkImage = true
             settings.mediaPlaybackRequiresUserGesture = true
             settings.cacheMode = WebSettings.LOAD_DEFAULT
-            settings.userAgentString = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36"
+            settings.userAgentString = dev.fluwy.app.browser.BrowserWebConfig.userAgent(settings.userAgentString)
             // Sem layout na tela: mede um tamanho fixo para o site renderizar a lista normalmente.
             layout(0, 0, 1080, 2400)
         }

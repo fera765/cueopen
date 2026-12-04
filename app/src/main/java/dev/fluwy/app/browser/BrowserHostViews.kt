@@ -153,15 +153,14 @@ internal fun BrowserHost.createView(ctx: Context, tab: BrowserTab): WebView {
                 androidx.webkit.WebSettingsCompat.setRequestedWithHeaderOriginAllowList(this, emptySet())
         }
         // Nesse caso, bloquear toda rede externa em vez de permitir vazamento entre conversas.
-        blockNetworkLoads = !isolated
+        blockNetworkLoads = BrowserWebConfig.REQUIRED.blockNetworkLoads
         mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
         // O WebView padrão anuncia "Version/4.0" e "wv", identificadores que alguns sites
         // modernos (incluindo portais de notícias) recusam como navegador incompatível.
         // Manter o motor real do WebView, mas anunciar Chrome Android sem o marcador de WebView.
-        userAgentString = userAgentString
-            .replace("; wv", "")
-            .replace(" Version/4.0", "")
-            .replace(Regex("; Android [^;]+; [^;]+ Build/[^;)]+"), "; Android 12")
+        // UA único do app (BrowserWebConfig): o real do WebView, igual em todas as abas e no pool das Web APIs.
+        // Versão do Android/modelo reais: coerentes com os client hints; cookies de desafio são amarrados ao UA.
+        userAgentString = BrowserWebConfig.userAgent(userAgentString)
         cacheMode = WebSettings.LOAD_DEFAULT
         mediaPlaybackRequiresUserGesture = !sessionId.startsWith("__webapi") // páginas das Web APIs (ex.: WhatsApp) nunca tocam som
         setGeolocationEnabled(true)  // o site só recebe a localização se o usuário permitir (BrowserPermissions)
@@ -232,17 +231,21 @@ internal fun BrowserHost.createView(ctx: Context, tab: BrowserTab): WebView {
             // SPA (pushState) muda a URL sem recarregar: scripts com filtro de caminho podem passar a valer.
             // O envelope evita injeção duplicada no mesmo documento.
             if (!isReload) runCatching { BrowserFeatures.applyUserScripts(view, url, sessionId) }
+            // Desafio resolvido costuma só trocar a URL (sem onPageFinished): grava o cookie de liberação já.
+            runCatching { cookieManagerFor(view).flush() }
         }
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): android.webkit.WebResourceResponse? {
             // alimenta o painel de rede; rastreadores/anúncios respondem vazio (carrega mais rápido)
             val url = request.url.toString()
-            if (dev.fluwy.app.web.LoadBoost.shouldBlock(url, request.isForMainFrame))
-                return android.webkit.WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
-            // Web API em site pesado (Google Maps…): sem imagens/vídeo/fontes — o scraper lê o DOM e a memória cai muito.
-            val lite = if (WebApiPool.isPoolKey(sessionId)) WebApiLitePolicy.activeFor(sessionId) else null
-            if (lite != null && WebApiLitePolicy.shouldBlock(url, request.requestHeaders["Accept"], request.isForMainFrame, lite) ||
-                WebApiPool.isPoolKey(sessionId) && HeavySites.isHeavy(tab.url.ifBlank { tab.diag.target }) &&
+            // Aba humana: nada é bloqueado (scripts/telemetria/iframes de desafio anti-robô precisam rodar, senão o
+            // captcha resolvido volta em loop). Pool das Web APIs: economia, mas nunca recursos de desafio.
+            val pool = WebApiPool.isPoolKey(sessionId)
+            val lite = if (pool) WebApiLitePolicy.activeFor(sessionId) else null
+            val wouldBlock = pool && (dev.fluwy.app.web.LoadBoost.shouldBlock(url, request.isForMainFrame) ||
+                lite != null && WebApiLitePolicy.shouldBlock(url, request.requestHeaders["Accept"], request.isForMainFrame, lite) ||
+                HeavySites.isHeavy(tab.url.ifBlank { tab.diag.target }) &&
                 LightPagePolicy.shouldBlock(url, request.requestHeaders["Accept"], request.isForMainFrame))
+            if (BrowserWebConfig.mayBlock(!pool, url, request.isForMainFrame, wouldBlock))
                 return android.webkit.WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
             if (!url.startsWith("data:")) addNet(NetEntry(netSeq.incrementAndGet(), url, request.method ?: "GET",
                 guessType(url, request.requestHeaders["Accept"], request.isForMainFrame), request.isForMainFrame, System.currentTimeMillis(),

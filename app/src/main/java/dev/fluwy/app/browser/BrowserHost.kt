@@ -262,7 +262,7 @@ class BrowserHost(internal val appCtx: Context, internal val sessionId: String =
             tab.webView = view
             tab.liveSince = System.currentTimeMillis()
             ensureSized(view)
-            if (_ui.value.desktop) view.settings.userAgentString = DESKTOP_UA
+            if (_ui.value.desktop) view.settings.userAgentString = BrowserWebConfig.desktopUa(defaultUa)
             if (restore) restoreViewState(tab, view)
             trimLiveViews(keep = tab.id)
         }
@@ -312,7 +312,7 @@ class BrowserHost(internal val appCtx: Context, internal val sessionId: String =
 
     /** Restaura navegação/histórico independente da aba, com fallback para URL. */
     internal fun restoreViewState(tab: BrowserTab, view: WebView) {
-        if (_ui.value.desktop) view.settings.userAgentString = DESKTOP_UA
+        if (_ui.value.desktop) view.settings.userAgentString = BrowserWebConfig.desktopUa(defaultUa)
         applyColorScheme(view, darkPages)
         val restored = runCatching {
             if (!_ui.value.profileIsolated && (tab.url.startsWith("http://") || tab.url.startsWith("https://"))) false
@@ -523,7 +523,7 @@ class BrowserHost(internal val appCtx: Context, internal val sessionId: String =
         _ui.value = _ui.value.copy(desktop = on)
         tabs.values.forEach { tab ->
             tab.webView?.let { view ->
-                view.settings.userAgentString = if (on) DESKTOP_UA else defaultUa
+                view.settings.userAgentString = if (on) BrowserWebConfig.desktopUa(defaultUa) else defaultUa
                 view.settings.useWideViewPort = true
                 view.settings.loadWithOverviewMode = true
                 view.reload()

@@ -110,6 +110,7 @@ object WebhookHub {
         scope.launch {
             while (true) {
                 runCatching { WebhookServerHealth.ensure(app) }.onFailure { ErrorLog.log("webhooks", it, "health check do servidor local") }
+                runCatching { WhatsAppHub.watchdog(app) }.onFailure { ErrorLog.log("webhooks", it, "watchdog do escutador do WhatsApp") }
                 dev.fluwy.app.triggers.TriggerWatchdog.sweep(app)  // escutadores/loops/agendas que deveriam ter disparado
                 kotlinx.coroutines.delay(30_000)
             }
