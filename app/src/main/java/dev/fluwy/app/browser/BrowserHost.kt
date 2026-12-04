@@ -707,7 +707,8 @@ class BrowserHost(internal val appCtx: Context, internal val sessionId: String =
     }
 
     suspend fun selectTabForAgent(tabId: String): String = onMain {
-        if (selectTab(tabId)) "OK: aba ativa id=$tabId." else "ERROR: aba não encontrada nesta conversa."
+        val id = tabId.trim().let { if (it in tabs || it.toIntOrNull() == null) it else "tab-$it" } // "1" → "tab-1"
+        if (selectTab(id)) "OK: aba ativa id=$id." else "ERROR: aba \"$tabId\" não existe nesta conversa. Abas abertas: " + tabs.entries.joinToString { (k, t) -> "$k (${t.url.take(80)})" }.ifBlank { "nenhuma — use browser_navigate" } + "."
     }
 
     suspend fun closeTabForAgent(tabId: String): String = onMain {

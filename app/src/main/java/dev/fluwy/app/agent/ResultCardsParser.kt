@@ -2,7 +2,6 @@ package dev.fluwy.app.agent
 
 import dev.fluwy.app.data.CardEntry
 import dev.fluwy.app.data.ChatItem
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -32,7 +31,10 @@ object ResultCardsParser {
         val kind = kindRaw.trim().lowercase().takeIf { it in KINDS } ?: "search"
         val arr = when (itemsEl) {
             is JsonArray -> itemsEl
-            is JsonPrimitive -> itemsEl.contentOrNull?.let { runCatching { Json.parseToJsonElement(it) as? JsonArray }.getOrNull() }
+            // modelos mandam a lista como string (às vezes em cercas ```json, com vírgula final) ou um objeto só
+            is JsonPrimitive -> itemsEl.contentOrNull?.let { dev.fluwy.app.agent.cards.CardSourceLoader.lenient(dev.fluwy.app.agent.cards.CardSourceLoader.unwrap(it)).getOrNull() }
+                ?.let { it as? JsonArray ?: (it as? kotlinx.serialization.json.JsonObject)?.let { o -> JsonArray(listOf(o)) } }
+            is kotlinx.serialization.json.JsonObject -> JsonArray(listOf(itemsEl))
             else -> null
         } ?: error("items precisa ser uma lista de objetos com pelo menos 'title'.")
         val items = arr.mapNotNull { it as? JsonObject }.mapNotNull { entry(it) }.take(MAX)
