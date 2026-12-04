@@ -7,6 +7,7 @@ object EvolutionBoot {
     fun start(ctx: Context) {
         Evolution.log = { msg -> runCatching { dev.fluwy.app.diag.ActivityLog.write("evolução", msg) } }
         Evolution.init(ctx.filesDir)
+        Evolution.repo?.extras = EvolutionExtrasPort(ctx.filesDir)
     }
 
     /** Pastas de dados extras incluídas no ZIP de exportação (skills, workflows e lições). */

@@ -19,8 +19,9 @@ estado `canário|promovida|revertida|aplicada`), `metrics.json` (uma linha por t
   - pick-model `model` (só se estiver entre os modelos configurados) → `AgentLearning.preferredModel`
   - compactação `compact:factor` (0,6..1,5) → `MemoryHygiene.shouldCompact`
   - post-tool / end-of-task: métricas (`Evolution.onTool/onTaskEnd`) que fecham os canários.
-- `ui/theme.json` — cores da paleta (`light`/`dark`, `#RRGGBB`), `fontScale` (0,85..1,3); `radius`/`spacing` validados e exportados,
-  ainda não consumidos pelos componentes. `ui/components.json` — variantes guardadas/exportadas (não lidas pela UI ainda).
+- `ui/theme.json` — cores da paleta (`light`/`dark`, `#RRGGBB`), `fontScale` (0,85..1,3), `radius` (0..28) e `spacing` (2..24).
+  `ui/components.json` — `{card|chip|input|button: {radius 0..28, padding 2..24, height 36..64}}`. Lidos por `ui/theme/EvolvedShapes`
+  (`LocalEvolvedShapes`) e aplicados em `FluwyCard`, `Chip`, `FluwyField` e `PillButton`; inválido/desligado → formas originais.
 A camada sobrepõe o `AutoTune` (vem antes em `AgentLearning.param`).
 
 ## Ferramenta `evolve {goal, evidence, changes}`
@@ -28,6 +29,20 @@ Só agente geral e com a evolução ligada (grupo `self`). `changes` = JSON `[{p
 Valida tudo (`EvolutionGuard`) antes de gravar, aplica em **canário** (padrão 5 tarefas), roda teste de fumaça no sandbox e,
 ao fim da janela, `Canary.decide` compara com as 20 tarefas anteriores: reverte se o sucesso cair >10 pp, falhas por tarefa subirem
 muito, ou tokens subirem >30% sem ganho de sucesso; senão promove.
+
+## Web APIs, skills, workflows e lições no histórico
+`EvolutionExtrasPort` tira uma foto (Web APIs do usuário/IA com o código JS, sem estatísticas; workflows; arquivos de skills; lições) no fim
+de cada tarefa; cada diferença vira commit `aplicada` com diff (`extras/<tipo>/<nome>`). Reverter grava a versão anterior pela própria loja;
+Reset geral devolve cada item ao conteúdo de antes da primeira alteração registrada. O ZIP leva os diffs e `extras-snapshot.json`.
+
+## Reverter mudança antiga
+Se houve mudanças posteriores no mesmo arquivo, a reversão faz merge de 3 vias (`ThreeWayMerge`): desfaz só as linhas da mudança antiga.
+Se as edições se sobrepõem, é **bloqueada** com mensagem listando as mudanças a reverter primeiro; o resultado também passa pelo `EvolutionGuard`.
+
+## Tipo de tarefa e propostas automáticas
+- O tipo de tarefa é por sessão (`Evolution.typeFor(sessionId)`); hooks sem sessão só usam o tipo se houver uma única tarefa aberta.
+- `AutoProposal`: no fim de tarefa com falha, se uma ferramenta falhou em ≥3 das últimas 10 tarefas, propõe em `policy/auto.json` uma regra
+  `order:<ferramenta>` −1 (quando a taxa de falha > 30%), no máximo 1 por dia, em canário e pelo mesmo `EvolutionGuard`.
 
 ## Segurança
 - Allowlist de caminhos e de chaves + denylist de termos (prompt, instrução, schema, descrição, cofre/segredo/senha/token/2FA/cartão,
@@ -43,6 +58,5 @@ lista de mudanças com diff colorido, evidência, antes/depois, "Ver código atu
 `README.md` e `MANIFEST.json` (cada módulo → arquivo Kotlin a portar).
 
 ## Limitações
-Não altera código Kotlin, layouts Compose arbitrários, prompts nem ferramentas; skills/workflows/Web APIs/lições têm ferramentas próprias e
-entram só no ZIP (não no histórico/reset da camada). Reverter uma mudança antiga restaura o conteúdo anterior a ela mesmo que haja mudança
-posterior no mesmo módulo. Métricas de tarefas concorrentes compartilham o "tipo atual".
+Não altera código Kotlin, layouts Compose arbitrários, prompts nem ferramentas. Skills/workflows/Web APIs/lições são só versionados
+(a camada não os cria); itens maiores que 64 KB ficam fora da foto. A proposta automática só mexe na ordem de ferramentas.

@@ -37,9 +37,25 @@ Erros de refresh: `invalid_grant`/`refresh_token_*` → status *needs_login* (ma
 - Escopos `openid profile email offline_access resource.invoke chatgpt.tokens.use.direct`, `resource=https://api.openai.com/v1`. Sem `chatgpt.tokens.use.direct` concedido, o login é recusado.
 - Redirect: a doc exige loopback `127.0.0.1` (só a porta varia) — não há App Link/scheme; o navegador abre em Custom Tab.
 - Modelos: `GET /v1/models` (`models[]` com `slug`/`display_name`, só `visibility=list`).
-- Uso/teto: não há API; `subscription_sharing_usage_limit_exceeded` vira HTTP 429 com mensagem e o card tem "Ver uso do plano".
+- Uso/teto: a doc do SIWC não publica API de uso, `Retry-After`/reset nem limite de concorrência. `subscription_sharing_usage_limit_exceeded` é o **teto do plano para este app** (não um limite por minuto): a conta é pausada (10→20→40→60 min, sem inventar reset) e o card tem "Ver uso do plano".
+- Pedido: `store:false`, `stream:true`, sem `max_output_tokens` (campo não suportado pelo SIWC), `prompt_cache_key` estável por conversa (hash do id; desligado sozinho se o provedor recusar). Sem `previous_response_id` (exige `store`).
+
+## Limites (429/503) — `llm/RateLimitKind`, `LlmLimitErrors`, `CredentialGate`
+- O corpo e os headers são lidos de verdade: `error.code/type`/`detail`, `Retry-After`, `retry-after-ms`, `x-ratelimit-reset-*`. Tipos: **APP_CAP** (teto do plano no app), **BURST** (por minuto: espera o Retry-After), **CONCURRENCY** (serializa: concorrência adaptativa cai pela metade), **QUOTA** (`insufficient_quota`, sem repetir), **UNAVAILABLE** (503, backoff). Headers seguros (`x-ratelimit-*`, `retry-after`, `x-request-id`, `x-codex-*`…; nunca auth/cookie/token) vão ao diagnóstico.
+- Fila global por credencial (`CredentialGate`): agente, workers e multi_agents com a mesma conta dividem as vagas (ChatGPT/Codex: 2 simultâneas, 1,5 s entre inícios). Conta pausada falha na hora, sem requisição.
+- Fallback: no teto da conta, todos os modelos da cadeia com a MESMA credencial entram em espera juntos (`ModelFallback.onRateLimit(sameCredential)`) e a tarefa segue no próximo modelo de outra credencial; o principal é testado de novo quando a pausa acaba.
+- Modelo fora da lista da conta (`ModelAvailability`, de `/v1/models` ou `model/list`): troca pelo primeiro disponível com aviso no diagnóstico.
+- O "0 ms" das falhas no diagnóstico era o log gravando 0 fixo; agora é a duração real.
+
+## ChatGPT (Codex) — `llm/codex/`
+Alternativa ao SIWC, escolhida pelo usuário em Provedores. Roda o binário **oficial** do Codex (`openai/codex` release `rust-v0.174.0`, `codex-aarch64-unknown-linux-musl`, SHA-256 fixado em `CodexInstaller`) no Linux do app, sob demanda (~115 MB). O login é o do próprio Codex (`account/login/start {type:"chatgptDeviceCode"}` → código + link exibidos no app → `account/login/completed`); tokens ficam em `CODEX_HOME=/opt/codex/home`, só com o Codex. `clientInfo` = Fluwy (nada é falsificado).
+- `CodexAppServer`: processo supervisionado (`codex app-server`, stdio JSONL sem `jsonrpc`), `initialize` com `experimentalApi`, pedidos com timeout, reinício (máx. 3 em 5 min), pendentes falham quando o processo morre.
+- `CodexBridge`: cada pedido novo abre thread efêmera (`thread/start` com `baseInstructions` = system do Fluwy, `dynamicTools` = ferramentas do Fluwy, `sandbox: read-only`, aprovações do Codex sempre recusadas) e `turn/start` com o histórico em texto. `item/tool/call` vira tool_call do AgentLoop; o próximo `chat()` com os resultados responde o pedido e o mesmo turno continua. Erros do turno (`codexErrorInfo`): `usageLimitExceeded` → pausa até o reset lido em `account/rateLimits/read`; `rateLimitExceeded`/`serverOverloaded` → retry; `modelNotFound`; `contextWindowExceeded` → compactação.
+- `CodexProvider`: estado de login, `account/rateLimits/read` + `account/rateLimits/updated` (uso % e reset das janelas no card), `model/list`.
+- Testes: `CodexProtocolTest` (parsing JSONL, login, limites), `RateLimitKindTest` (cada tipo de 429, fila global, fallback por credencial).
 
 ## Limitações
+- Codex: não testado em aparelho nesta entrega (instalação no proot, login por código, dynamicTools experimental e mapeamento de itens podem precisar de ajuste); as ferramentas embutidas do Codex ficam em só-leitura dentro de `/opt/codex/work`.
 - A OpenAI não documenta revogação para este fluxo: desconectar apaga localmente.
 - Chaves de API dos provedores antigos continuam em `Settings` (como antes); o cofre cifrado guarda as credenciais OAuth novas.
 - Análise de imagem e streaming de voz só em provedores chat/completions; nos demais o app cai no pedido normal.

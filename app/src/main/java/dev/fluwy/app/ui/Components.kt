@@ -50,13 +50,15 @@ fun FluwyTopBar(title: String, onBack: () -> Unit, actions: @Composable RowScope
 @Composable
 fun FluwyCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     val c = Fluwy.c
+    val sh = dev.fluwy.app.ui.theme.LocalEvolvedShapes.current
+    val shape = RoundedCornerShape(sh.cardRadius.dp)
     Column(
         modifier
-            .clip(RoundedCornerShape(20.dp))
+            .clip(shape)
             .background(c.surface)
-            .border(1.dp, c.line, RoundedCornerShape(20.dp))
+            .border(1.dp, c.line, shape)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(16.dp),
+            .padding(sh.cardPadding.dp),
         content = content,
     )
 }
@@ -64,8 +66,9 @@ fun FluwyCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, cont
 @Composable
 fun PillButton(text: String, icon: ImageVector? = null, primary: Boolean = true, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     val c = Fluwy.c
+    val sh = dev.fluwy.app.ui.theme.LocalEvolvedShapes.current
     Button(
-        onClick = onClick, enabled = enabled, modifier = modifier.height(48.dp), shape = CircleShape,
+        onClick = onClick, enabled = enabled, modifier = modifier.height(sh.buttonHeight.dp), shape = sh.buttonRadius?.let { RoundedCornerShape(it.dp) } ?: CircleShape,
         colors = ButtonDefaults.buttonColors(
             containerColor = if (primary) c.ink else c.surface2, contentColor = if (primary) c.bg else c.ink,
         ),
@@ -78,11 +81,13 @@ fun PillButton(text: String, icon: ImageVector? = null, primary: Boolean = true,
 @Composable
 fun Chip(text: String, selected: Boolean = false, icon: ImageVector? = null, onClick: () -> Unit) {
     val c = Fluwy.c
+    val sh = dev.fluwy.app.ui.theme.LocalEvolvedShapes.current
+    val shape = sh.chipRadius?.let { RoundedCornerShape(it.dp) } ?: CircleShape
     Row(
-        Modifier.clip(CircleShape)
+        Modifier.clip(shape)
             .background(if (selected) c.ink else c.surface)
-            .border(1.dp, if (selected) c.ink else c.line, CircleShape)
-            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
+            .border(1.dp, if (selected) c.ink else c.line, shape)
+            .clickable(onClick = onClick).padding(horizontal = sh.chipPaddingH.dp, vertical = sh.chipPaddingV.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) { Icon(icon, null, Modifier.size(16.dp), tint = if (selected) c.bg else c.ink); Spacer(Modifier.width(6.dp)) }
@@ -115,7 +120,7 @@ fun FluwyField(value: String, onChange: (String) -> Unit, label: String, modifie
     val c = Fluwy.c
     OutlinedTextField(
         value = value, onValueChange = onChange, label = { Text(label) }, modifier = modifier.fillMaxWidth(),
-        minLines = minLines, singleLine = singleLine, shape = RoundedCornerShape(16.dp),
+        minLines = minLines, singleLine = singleLine, shape = RoundedCornerShape(dev.fluwy.app.ui.theme.LocalEvolvedShapes.current.inputRadius.dp),
         visualTransformation = if (password) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
         colors = dev.fluwy.app.ui.theme.FieldStyle.colors(),
     )

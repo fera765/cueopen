@@ -17,7 +17,6 @@ object Evolution {
     @Volatile var repo: EvolutionRepo? = null; private set
     private val engine = PolicyEngine()
     private val cache = ConcurrentHashMap<String, PolicyEngine.Module>()
-    @Volatile private var currentType = ""
     private data class Open(val start: Long, val tokens: Long, val type: String, val fails: MutableMap<String, Int> = ConcurrentHashMap())
     private val open = ConcurrentHashMap<String, Open>()
     private val _version = MutableStateFlow(0)
@@ -52,9 +51,13 @@ object Evolution {
         log("módulo $path desativado: $why")
     }
 
-    private fun lookup(key: String, tool: String, f: (PolicyEngine.Module, PolicyEngine.Ctx) -> Any?): Any? {
+    /** Tipo de tarefa DA SESSÃO (não global): sem sessão, só vale se houver exatamente uma tarefa aberta. */
+    fun typeFor(sessionId: String?): String =
+        sessionId?.let { open[it]?.type } ?: open.values.map { it.type }.distinct().singleOrNull().orEmpty()
+
+    private fun lookup(key: String, tool: String, sessionId: String?, f: (PolicyEngine.Module, PolicyEngine.Ctx) -> Any?): Any? {
         if (cache.isEmpty() || !enabled) return null
-        val ctx = PolicyEngine.Ctx(currentType, tool, failRate)
+        val ctx = PolicyEngine.Ctx(typeFor(sessionId), tool, failRate)
         for ((p, m) in cache.toSortedMap()) {
             val v = try { f(m, ctx) } catch (e: Throwable) { disable(p, e.message ?: "erro"); null }
             if (v != null) return v
@@ -63,16 +66,15 @@ object Evolution {
     }
 
     /** Parâmetro numérico sobreposto pela camada (ou null). */
-    fun param(key: String): Double? = lookup(key, key.substringAfter(':', "")) { m, c -> engine.number(m, key, c) } as Double?
+    fun param(key: String, sessionId: String? = null): Double? = lookup(key, key.substringAfter(':', ""), sessionId) { m, c -> engine.number(m, key, c) } as Double?
 
     /** Modelo sugerido, só se estiver entre os configurados pelo usuário. */
-    fun model(configured: List<String>): String? =
-        (lookup("model", "") { m, c -> (engine.value(m, "model", c) as? JsonPrimitive)?.content } as String?)?.takeIf { it in configured }
+    fun model(configured: List<String>, sessionId: String? = null): String? =
+        (lookup("model", "", sessionId) { m, c -> (engine.value(m, "model", c) as? JsonPrimitive)?.content } as String?)?.takeIf { it in configured }
 
     fun compactFactor(): Double = param("compact:factor") ?: 1.0
 
     fun onTaskBegin(sessionId: String, type: String, tokens: Long, now: Long = System.currentTimeMillis()) {
-        currentType = type
         open.putIfAbsent(sessionId, Open(now, tokens, type))
     }
 
@@ -84,9 +86,16 @@ object Evolution {
         val o = open.remove(sessionId) ?: return
         val r = repo ?: return
         if (!enabled) return
-        val decided = r.recordTask(EvoMetric(now, success, (tokens - o.tokens).coerceAtLeast(0), (now - o.start).coerceAtLeast(0), o.fails.toMap()))
+        val decided = r.recordTask(EvoMetric(now, success, (tokens - o.tokens).coerceAtLeast(0), (now - o.start).coerceAtLeast(0), o.fails.toMap(), o.type))
         decided.forEach { (c, d) -> log("canário ${c.id} ${c.path}: ${if (d.promote) "promovida" else "revertida"} (${d.reason})") }
+        runCatching { r.trackExtras(now) }.onSuccess { made -> if (made.isNotEmpty()) log("registradas ${made.size} alteração(ões) em Web APIs/skills/workflows/lições") }
         if (decided.isNotEmpty()) reload()
+        // Falhas recorrentes: propõe sozinho uma evolução (no máx. 1 por dia, sempre em canário).
+        if (!success || o.fails.isNotEmpty()) runCatching { AutoProposal.propose(r.metrics(), r.state(), now, r.read(AutoProposal.PATH)) }.getOrNull()?.let { p ->
+            val res = evolve(p.goal, p.evidence, listOf(p.change), now)
+            r.setState(r.state().copy(lastAuto = now))
+            log("proposta automática: ${res.message}")
+        }
     }
 
     /** Ferramenta evolve: valida, aplica em canário e recarrega. */

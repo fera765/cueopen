@@ -29,6 +29,8 @@ object EvolutionGuard {
         "poll:" to 1.0..8.0, "compact:factor" to 0.6..1.5,
     )
     val COLOR_KEYS = setOf("bg", "surface", "surface2", "line", "ink", "ink2", "ink3", "accent", "accentSoft", "ok", "warn", "err", "bubble")
+    val COMPONENTS = setOf("card", "chip", "input", "button")
+    private val COMPONENT_KEYS = mapOf("radius" to 0.0..28.0, "padding" to 2.0..24.0, "height" to 36.0..64.0)
     private val WHEN_KEYS = setOf("type", "tool", "failRateAbove", "failRateBelow")
     private val HEX = Regex("^#[0-9A-Fa-f]{6}$")
 
@@ -85,7 +87,16 @@ object EvolutionGuard {
     }
 
     private fun checkUi(path: String, root: JsonObject): Verdict {
-        if (path == "ui/components.json") return if (root.values.all { it is JsonObject }) Verdict(true) else no("componentes: objeto por componente")
+        if (path == "ui/components.json") {
+            root.forEach { (name, v) ->
+                if (name !in COMPONENTS) return no("componente desconhecido: $name (use card, chip, input, button)")
+                (v as? JsonObject ?: return no("componentes: objeto por componente")).forEach { (k, x) ->
+                    val r = COMPONENT_KEYS[k] ?: return no("$name.$k não permitido (radius, padding, height)")
+                    num(x, r) ?: return no("$name.$k fora da faixa ${r.start}..${r.endInclusive}")
+                }
+            }
+            return Verdict(true)
+        }
         root.forEach { (k, v) ->
             when (k) {
                 "light", "dark" -> (v as? JsonObject ?: return no("$k deve ser objeto")).forEach { (ck, cv) ->
