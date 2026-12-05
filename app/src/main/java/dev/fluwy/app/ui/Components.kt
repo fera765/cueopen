@@ -40,7 +40,7 @@ fun AgentFace(color: Color, face: String = "jelly", size: Dp = 40.dp, modifier: 
 @Composable
 fun FluwyTopBar(title: String, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}) {
     TopAppBar(
-        title = { Text(title, style = MaterialTheme.typography.titleLarge) },
+        title = { Text(title, fontSize = 24.sp, fontWeight = FontWeight.Normal, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
         navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Voltar") } },
         actions = actions,
         colors = TopAppBarDefaults.topAppBarColors(containerColor = Fluwy.c.bg),
@@ -51,12 +51,12 @@ fun FluwyTopBar(title: String, onBack: () -> Unit, actions: @Composable RowScope
 fun FluwyCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     val c = Fluwy.c
     val sh = dev.fluwy.app.ui.theme.LocalEvolvedShapes.current
-    val shape = RoundedCornerShape(sh.cardRadius.dp)
+    // Kit: cartão sem borda, cantos generosos; o contraste vem da superfície sobre o fundo.
+    val shape = RoundedCornerShape(maxOf(sh.cardRadius, 20f).dp)
     Column(
         modifier
             .clip(shape)
             .background(c.surface)
-            .border(1.dp, c.line, shape)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(sh.cardPadding.dp),
         content = content,
@@ -97,16 +97,16 @@ fun Chip(text: String, selected: Boolean = false, icon: ImageVector? = null, onC
 
 @Composable
 fun SectionLabel(text: String) {
-    Text(text.uppercase(), style = MaterialTheme.typography.labelMedium, color = Fluwy.c.ink3, letterSpacing = 1.sp,
-        modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 8.dp))
+    // Kit: título de grupo em frase normal (docs/design-system.md).
+    Text(text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Fluwy.c.ink2,
+        modifier = Modifier.padding(start = 6.dp, top = 18.dp, bottom = 8.dp))
 }
 
 @Composable
 fun EmptyState(icon: ImageVector, title: String, body: String, action: (@Composable () -> Unit)? = null) {
     val c = Fluwy.c
     Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(88.dp).clip(RoundedCornerShape(28.dp)).background(c.accentSoft).border(2.dp, c.ink, RoundedCornerShape(28.dp)),
-            contentAlignment = Alignment.Center) { Icon(icon, null, Modifier.size(40.dp), tint = c.ink) }
+        dev.fluwy.app.ui.kit.KitTile(icon, dev.fluwy.app.ui.kit.KitHue.of(title), 76.dp)
         Spacer(Modifier.height(16.dp))
         Text(title, style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(6.dp))

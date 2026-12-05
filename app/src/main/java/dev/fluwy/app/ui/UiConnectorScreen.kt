@@ -90,7 +90,7 @@ fun UiConnectorsSection(nav: NavController) {
     key(version) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { SectionLabel("UI Conectores") }
+            Box(Modifier.weight(1f)) { dev.fluwy.app.ui.kit.KitHeader("Conectores nativos") }
             TextButton({ exportLauncher.launch("fluwy-ui-conectores-backup.json") }) {
                 Icon(Icons.Rounded.Backup, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Backup")
             }
@@ -99,61 +99,25 @@ fun UiConnectorsSection(nav: NavController) {
             }
         }
         report?.let { Text(it, fontSize = 12.sp, color = c.ink2) }
-        Text(
-            "Conectores com interface própria: login, painéis ao vivo e ferramentas para o agente. Credenciais ficam cifradas no aparelho; o Proxy configura a rede do app e não vira ferramenta do agente.",
-            fontSize = 13.sp, color = c.ink2,
-        )
-        hub.connectors.forEach { uc ->
-            val status = when {
-                uc.isLoggedIn -> "Conectado" to c.ok
-                hub.hasSavedCredentials(uc.spec.id) -> "Credenciais salvas" to c.warn
-                else -> "Desconectado" to c.ink3
-            }
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surface)
-                    .border(1.dp, c.line, RoundedCornerShape(16.dp))
-                    .clickable { nav.navigate("uiconnector/${uc.spec.id}") }.padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(Color(uc.spec.accent)), contentAlignment = Alignment.Center) {
-                    Text(uc.spec.name.take(1), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        dev.fluwy.app.ui.kit.KitGroup {
+            hub.connectors.forEach { uc ->
+                val status = when {
+                    !hub.enabled(uc.spec.id) -> "Desabilitado"
+                    uc.isLoggedIn -> "Conectado"
+                    hub.hasSavedCredentials(uc.spec.id) -> "Credenciais salvas"
+                    else -> uc.spec.description
                 }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(uc.spec.name + if (hub.isCustom(uc.spec.id)) "  ·  Personalizado" else "", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                    Text(uc.spec.description, fontSize = 12.sp, color = c.ink2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-                        Box(Modifier.size(7.dp).clip(CircleShape).background(status.second))
-                        Spacer(Modifier.width(6.dp))
-                        Text(status.first, fontSize = 12.sp, color = c.ink2)
-                        if (!hub.enabled(uc.spec.id)) Text("  ·  desabilitado", fontSize = 12.sp, color = c.ink3)
-                    }
-                }
-                Icon(Icons.Rounded.ChevronRight, null, tint = c.ink3)
+                dev.fluwy.app.ui.kit.KitRow(uc.spec.name + if (hub.isCustom(uc.spec.id)) " · Personalizado" else "", sub = status, chevron = true,
+                    leading = {
+                        Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Color(uc.spec.accent)), contentAlignment = Alignment.Center) {
+                            Text(uc.spec.name.take(1), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                        }
+                    },
+                    trailing = if (uc.isLoggedIn) ({ Box(Modifier.size(8.dp).clip(CircleShape).background(c.ok)) }) else null,
+                ) { nav.navigate("uiconnector/${uc.spec.id}") }
             }
-        }
-        // Proxy é uma configuração compartilhada do app, não uma ferramenta do agente.
-        // Mostre-o no mesmo catálogo visual e reutilize a tela de perfis já existente.
-        Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surface)
-                .border(1.dp, c.line, RoundedCornerShape(16.dp))
-                .clickable { nav.navigate("proxy") }.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(c.accent), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.SettingsEthernet, null, tint = Color.White, modifier = Modifier.size(23.dp))
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Proxy", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                Text("Perfis independentes para Browser, Terminal e Agent/API.", fontSize = 12.sp, color = c.ink2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-                    Box(Modifier.size(7.dp).clip(CircleShape).background(c.accent))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Configuração de rede", fontSize = 12.sp, color = c.ink2)
-                }
-            }
-            Icon(Icons.Rounded.ChevronRight, null, tint = c.ink3)
+            // Proxy é configuração compartilhada do app, não ferramenta do agente; fica no mesmo catálogo visual.
+            dev.fluwy.app.ui.kit.KitRow("Proxy", Icons.Rounded.SettingsEthernet, dev.fluwy.app.ui.kit.KitHue.Blue, "Perfis para Browser, Terminal e Agent/API", chevron = true) { nav.navigate("proxy") }
         }
         OutlinedButton(
             onClick = { nav.navigate("uiconnector/edit/new") },

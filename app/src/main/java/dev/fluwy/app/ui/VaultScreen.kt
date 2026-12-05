@@ -47,6 +47,9 @@ import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeWriter
 import dev.fluwy.app.ui.theme.Fluwy
+import dev.fluwy.app.ui.kit.*
+import dev.fluwy.app.vault.EnvRules
+import dev.fluwy.app.vault.EnvVault
 import dev.fluwy.app.vault.CardRules
 import dev.fluwy.app.vault.CardVault
 import dev.fluwy.app.vault.PixRules
@@ -62,10 +65,17 @@ fun VaultScreen(nav: NavController) {
     val ctx = LocalContext.current
     val vault = remember { CardVault(ctx) }
     val pix = remember { PixVault(ctx) }
+    val env = remember { EnvVault(ctx) }
     var cards by remember { mutableStateOf(vault.list()) }
     var keys by remember { mutableStateOf(pix.list()) }
+    var vars by remember { mutableStateOf(env.list()) }
+    var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
     var adding by remember { mutableStateOf(false) }
     var addingPix by remember { mutableStateOf(false) }
+    var pasteEnv by remember { mutableStateOf(false) }
+    var editVar by remember { mutableStateOf<EnvVault.Variable?>(null) }
+    var newVar by remember { mutableStateOf(false) }
+    var report by remember { mutableStateOf<String?>(null) }
     var charge by remember { mutableStateOf<PixVault.PixKey?>(null) }
     var removing by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
     DisposableEffect(Unit) {
@@ -73,70 +83,125 @@ fun VaultScreen(nav: NavController) {
         w?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         onDispose { w?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
     }
-    @Composable fun header(title: String, action: String, onAction: () -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) {
-        SectionLabel(title); Spacer(Modifier.weight(1f))
-        Box(Modifier.clip(CircleShape).background(c.ink).clickable(onClick = onAction).padding(horizontal = 14.dp, vertical = 7.dp)) {
-            Text(action, color = c.bg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+    fun importText(text: String, source: String) {
+        val r = runCatching { env.import(text, source) }
+        vars = env.list()
+        report = r.fold({ res ->
+            buildString {
+                append("${res.added} nova(s), ${res.updated} atualizada(s).")
+                if (res.skippedLines.isNotEmpty()) append(" Linhas ignoradas: ${res.skippedLines.joinToString()}.")
+                if (res.tooLong.isNotEmpty()) append(" Nomes longos demais: ${res.tooLong.joinToString()}.")
+            }
+        }, { it.message ?: "Falha ao importar." })
+    }
+    val envPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val text = runCatching { ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } }.getOrNull()
+            if (text == null || text.length > 512_000) report = "Não foi possível ler o arquivo."
+            else importText(text, uri.lastPathSegment?.substringAfterLast('/') ?: ".env")
         }
     }
-    Scaffold(containerColor = c.bg, topBar = { FluwyTopBar("Cofre", { nav.popBackStack() }) }) { pad ->
-        LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Scaffold(containerColor = c.bg, topBar = { FluwyTopBar("Cofre", { nav.popBackStack() }) {
+        IconButton({ if (tab == 0) newVar = true else adding = true }) { Icon(Icons.Rounded.Add, "Novo item") }
+    } }) { pad ->
+        LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(horizontal = KitSpace.screen, vertical = 4.dp)) {
             item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Lock, null, tint = c.ok, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp))
-                    Text("Cifrado no aparelho. Os agentes nunca veem estes dados.", fontSize = 12.sp, color = c.ink2)
-                }
+                Text("Chaves, variáveis e pagamentos dos agentes. Cifrado no aparelho; os agentes nunca veem os valores.",
+                    fontSize = 14.sp, color = c.ink2, lineHeight = 19.sp, modifier = Modifier.padding(start = 6.dp, bottom = 14.dp))
+                KitTabs(listOf("Variáveis" to vars.size, "Pagamentos" to cards.size + keys.size), tab) { tab = it }
             }
-            item { SectionLabel("Carteira Solana") }
-            item {
-                FluwyCard(onClick = { nav.navigate("wallet") }) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x339945FF)), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.AccountBalanceWallet, null, tint = Color(0xFF9945FF))
+            if (tab == 0) {
+                report?.let { r -> item { KitNote(r) } }
+                if (vars.isEmpty()) item {
+                    KitEmpty("Suas chaves num lugar só",
+                        "Importe um arquivo .env ou crie variáveis. O agente usa pelo nome, sem nunca ver o valor.",
+                        "Importar .env") { envPicker.launch(arrayOf("*/*")) }
+                } else {
+                    item { KitHeader("Variáveis de ambiente", vars.size) }
+                    item {
+                        KitGroup {
+                            vars.forEach { v ->
+                                KitRow(v.key, Icons.Rounded.Key, KitHue.of(v.key), EnvRules.mask(v.value) + "  ·  {{secret:${v.secretName}}}", chevron = true) { editVar = v }
+                            }
                         }
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("Carteira Solana", fontWeight = FontWeight.SemiBold)
-                            Text("Criar ou importar, endereço, saldo, enviar e receber", fontSize = 12.sp, color = c.ink2)
-                        }
-                        Icon(Icons.Rounded.ChevronRight, null, tint = c.ink3)
                     }
                 }
-            }
-            item { header("Cartões de crédito", "+ Adicionar cartão") { adding = true } }
-            if (cards.isEmpty()) item { Text("Nenhum cartão no Cofre.", fontSize = 12.sp, color = c.ink3) }
-            items(cards, key = { it.id }) { card ->
-                Box {
-                    CardFace(card.brand, "•••• •••• •••• ${card.last4}", card.holder, card.expiry, Modifier.fillMaxWidth())
-                    IconButton({ removing = card.masked to { vault.remove(card.id); cards = vault.list() } }, Modifier.align(Alignment.TopEnd)) {
-                        Icon(Icons.Rounded.DeleteOutline, "Remover", tint = Color.White.copy(alpha = 0.85f))
+                item { KitHeader("Adicionar") }
+                item {
+                    KitGroup {
+                        KitRow("Importar .env", Icons.Rounded.UploadFile, KitHue.Slate, "Arquivo do aparelho; chaves repetidas são atualizadas", chevron = true) { envPicker.launch(arrayOf("*/*")) }
+                        KitRow("Colar conteúdo .env", Icons.Rounded.ContentPaste, KitHue.Slate, "Cole várias linhas CHAVE=valor de uma vez", chevron = true) { pasteEnv = true }
+                        KitRow("Nova variável", Icons.Rounded.Add, KitHue.Slate, "Uma chave por vez", chevron = true) { newVar = true }
+                        if (vars.isNotEmpty()) KitRow("Apagar todas as variáveis", Icons.Rounded.DeleteSweep, danger = true) {
+                            removing = "todas as variáveis" to { env.clear(); vars = env.list() }
+                        }
+                    }
+                    KitNote("No chat, o agente escreve {{secret:nome}} no comando; o app troca pelo valor só na execução e esconde o valor em qualquer resposta.")
+                }
+            } else {
+                item { KitHeader("Carteira") }
+                item {
+                    KitGroup { KitRow("Carteira Solana", Icons.Rounded.AccountBalanceWallet, KitHue.Violet, "Criar ou importar, saldo, enviar e receber", chevron = true) { nav.navigate("wallet") } }
+                }
+                item { KitHeader("Cartões", cards.size, "Adicionar") { adding = true } }
+                if (cards.isEmpty()) item { KitGroup { KitRow("Nenhum cartão", Icons.Rounded.CreditCard, KitHue.Blue, "O CVV nunca é guardado", onClick = { adding = true }) } }
+                items(cards, key = { it.id }) { card ->
+                    Box(Modifier.padding(bottom = 10.dp)) {
+                        CardFace(card.brand, "•••• •••• •••• ${card.last4}", card.holder, card.expiry, Modifier.fillMaxWidth())
+                        IconButton({ removing = card.masked to { vault.remove(card.id); cards = vault.list() } }, Modifier.align(Alignment.TopEnd)) {
+                            Icon(Icons.Rounded.DeleteOutline, "Remover", tint = Color.White.copy(alpha = 0.85f))
+                        }
                     }
                 }
-            }
-            item { header("Pix", "+ Adicionar chave") { addingPix = true } }
-            if (keys.isEmpty()) item { Text("Nenhuma chave Pix. Adicione a sua para gerar QR Codes de cobrança com valor definido.", fontSize = 12.sp, color = c.ink3) }
-            items(keys, key = { it.id }) { k ->
-                FluwyCard {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x2232BCAD)), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.QrCode2, null, tint = Color(0xFF32BCAD))
+                item { KitHeader("Pix", keys.size, "Adicionar") { addingPix = true } }
+                item {
+                    KitGroup {
+                        if (keys.isEmpty()) KitRow("Nenhuma chave Pix", Icons.Rounded.QrCode2, KitHue.Teal, "Adicione para gerar cobranças com valor fixo", onClick = { addingPix = true })
+                        keys.forEach { k ->
+                            KitRow(k.label.ifBlank { "Pix · ${k.type.lowercase().replaceFirstChar { it.uppercase() }}" }, Icons.Rounded.QrCode2, KitHue.Teal, "${k.masked} · ${k.name}",
+                                trailing = {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        TextButton({ charge = k }) { Text("Gerar QR", color = c.ink, fontWeight = FontWeight.SemiBold) }
+                                        IconButton({ removing = "a chave ${k.masked}" to { pix.remove(k.id); keys = pix.list() } }) { Icon(Icons.Rounded.DeleteOutline, "Remover", tint = c.ink3) }
+                                    }
+                                }) { charge = k }
                         }
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(k.label.ifBlank { "Pix · ${k.type.lowercase().replaceFirstChar { it.uppercase() }}" }, fontWeight = FontWeight.SemiBold)
-                            Text("${k.masked} · ${k.name}", fontSize = 12.sp, color = c.ink2)
-                        }
-                        TextButton({ charge = k }) { Text("Gerar QR", color = c.accent) }
-                        IconButton({ removing = "a chave ${k.masked}" to { pix.remove(k.id); keys = pix.list() } }) { Icon(Icons.Rounded.DeleteOutline, "Remover", tint = c.err) }
                     }
+                    KitNote("Cartões: o CVV não é guardado (PCI DSS) e o número completo nunca vai para o chat, os agentes ou os registros. Pix: o QR leva valor fixo e CRC; qualquer alteração invalida o pagamento.")
                 }
             }
-            item {
-                Text("Cartões: o CVV não é guardado (regra PCI DSS) e o número completo nunca vai para o chat, os agentes ou os registros. " +
-                    "Pix: o QR gerado leva o valor fixo e um código de integridade (CRC) — qualquer alteração no código invalida o pagamento.",
-                    fontSize = 11.sp, color = c.ink3)
-            }
+            item { Spacer(Modifier.height(24.dp)) }
         }
+    }
+    if (pasteEnv) {
+        var text by remember { mutableStateOf("") }
+        AlertDialog(onDismissRequest = { pasteEnv = false }, title = { Text("Colar .env") }, text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FluwyField(text, { text = it }, "CHAVE=valor (uma por linha)", minLines = 6)
+                val n = remember(text) { EnvRules.parse(text).entries.size }
+                Text("$n variável(is) reconhecida(s)", fontSize = 12.sp, color = c.ink3)
+            }
+        }, confirmButton = { TextButton({ importText(text, "colado"); pasteEnv = false }, enabled = text.isNotBlank()) { Text("Importar") } },
+            dismissButton = { TextButton({ pasteEnv = false }) { Text("Cancelar") } })
+    }
+    if (newVar || editVar != null) {
+        val orig = editVar
+        var k by remember(orig) { mutableStateOf(orig?.key.orEmpty()) }
+        var v by remember(orig) { mutableStateOf(orig?.value.orEmpty()) }
+        var err by remember(orig) { mutableStateOf<String?>(null) }
+        val close = { newVar = false; editVar = null }
+        AlertDialog(onDismissRequest = close, title = { Text(if (orig == null) "Nova variável" else orig.key) }, text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (orig == null) FluwyField(k, { k = it }, "Nome (ex.: OPENAI_API_KEY)")
+                FluwyField(v, { v = it }, "Valor", password = true)
+                EnvRules.secretName(k)?.let { Text("O agente usa: {{secret:$it}}", fontSize = 12.sp, color = c.ink3) }
+                err?.let { Text(it, fontSize = 12.sp, color = c.err) }
+                if (orig != null) TextButton({ close(); removing = orig.key to { env.remove(orig.key); vars = env.list() } }) { Text("Remover variável", color = c.err) }
+            }
+        }, confirmButton = { TextButton({
+            err = env.put(k, v)
+            if (err == null) { vars = env.list(); close() }
+        }, enabled = k.isNotBlank()) { Text("Salvar") } }, dismissButton = { TextButton(close) { Text("Cancelar") } })
     }
     if (adding) AddCardDialog(vault, onDone = { adding = false; cards = vault.list() }, onDismiss = { adding = false })
     if (addingPix) AddPixDialog(pix, onDone = {

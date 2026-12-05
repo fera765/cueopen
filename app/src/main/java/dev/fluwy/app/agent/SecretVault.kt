@@ -28,14 +28,19 @@ object SecretVault {
     @Volatile var scopeOf: ((String) -> String?)? = null
     private fun k(sessionId: String): String = runCatching { scopeOf?.invoke(sessionId) }.getOrNull() ?: sessionId
 
+    /** Variáveis persistentes do Cofre (.env), válidas em todas as tarefas. A tarefa sobrescreve pelo mesmo nome. */
+    @Volatile var global: (() -> Map<String, String>)? = null
+    private fun globals(): Map<String, String> = runCatching { global?.invoke() }.getOrNull().orEmpty()
+
     fun put(sessionId: String, values: Map<String, String>) {
         val m = vault.getOrPut(k(sessionId)) { LinkedHashMap() }
         synchronized(m) { values.forEach { (k, v) -> if (NAME.matches(k) && v.isNotEmpty()) m[k] = v } }
     }
 
-    fun names(sessionId: String): List<String> = vault[k(sessionId)]?.let { synchronized(it) { it.keys.toList() } }.orEmpty()
+    fun names(sessionId: String): List<String> =
+        (vault[k(sessionId)]?.let { synchronized(it) { it.keys.toList() } }.orEmpty() + globals().keys).distinct()
 
-    fun get(sessionId: String, name: String): String? = vault[k(sessionId)]?.let { synchronized(it) { it[name] } }
+    fun get(sessionId: String, name: String): String? = vault[k(sessionId)]?.let { synchronized(it) { it[name] } } ?: globals()[name]
 
     fun has(sessionId: String, name: String) = get(sessionId, name) != null
 
@@ -64,8 +69,9 @@ object SecretVault {
 
     /** Esconde qualquer valor do cofre que apareça no texto (cru, URL-encoded ou base64). */
     fun redact(sessionId: String, text: String): String {
-        val m = vault[k(sessionId)] ?: return text
-        val entries = synchronized(m) { m.entries.map { it.key to it.value } }
+        val m = vault[k(sessionId)]
+        val entries = (m?.let { synchronized(it) { it.entries.map { e -> e.key to e.value } } }.orEmpty() + globals().map { it.key to it.value })
+        if (entries.isEmpty()) return text
         var out = text
         for ((k, v) in entries.sortedByDescending { it.second.length }) {
             if (v.length < 3) continue
@@ -82,5 +88,5 @@ object SecretVault {
     }
 
     /** Todos os valores desta tarefa (para o Redactor dos conectores). */
-    fun values(sessionId: String): List<String> = vault[k(sessionId)]?.let { synchronized(it) { it.values.toList() } }.orEmpty()
+    fun values(sessionId: String): List<String> = vault[k(sessionId)]?.let { synchronized(it) { it.values.toList() } }.orEmpty() + globals().values
 }
