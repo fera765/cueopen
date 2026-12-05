@@ -9,7 +9,7 @@ enum class MascotState { IDLE, THINKING, TALKING, SLEEPING }
 
 /** Movimento global aplicado a mascotes importados (os nativos têm animação própria). */
 enum class MascotMotion(val label: String) {
-    FLOAT("Flutuar"), BOUNCE("Pular"), SWAY("Balançar"), PULSE("Pulsar"), JELLY("Gelatina"), NONE("Parado");
+    FLOAT("Flutuar"), BOUNCE("Pular"), SWAY("Balançar"), PULSE("Pulsar"), JELLY("Gelatina"), SPIN("Girar"), NONE("Parado");
 
     companion object {
         fun of(id: String?): MascotMotion = entries.firstOrNull { it.name.equals(id, ignoreCase = true) } ?: FLOAT

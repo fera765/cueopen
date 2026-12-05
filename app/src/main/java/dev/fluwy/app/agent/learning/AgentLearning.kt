@@ -35,6 +35,9 @@ class AgentLearning(private val file: File, private val memory: MemoryFiles) {
         TuneHooks.param = { k, d -> param(k, d) }
         TuneHooks.onPoll = { slug, ok, raw -> recordPoll(slug, ok, raw) }
         dev.fluwy.app.evolution.Evolution.failRate = { t -> state.tools[t]?.let { s -> if (s.ok + s.fail == 0) null else s.fail.toDouble() / (s.ok + s.fail) } }
+        dev.fluwy.app.evolution.Evolution.failRateByType = { type, tool -> state.tools["$type|$tool"]?.let { s ->
+            if (s.ok + s.fail == 0) null else s.fail.toDouble() / (s.ok + s.fail)
+        } }
     }
 
     fun stats(): Map<String, ToolStat> = state.tools

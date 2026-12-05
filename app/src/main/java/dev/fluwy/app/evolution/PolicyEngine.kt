@@ -8,16 +8,21 @@ import kotlinx.serialization.json.doubleOrNull
 
 /**
  * Interpretador da DSL de políticas (módulos policy/NOME.json). Roda em "sandbox": só enxerga [Ctx] (tipo da tarefa,
- * ferramenta em questão e taxa de falha agregada) — sem segredos, sem rede, sem arquivos; limite de passos e de tempo.
+ * ferramenta em questão e taxas de falha agregadas global ou por tipo) — sem segredos, sem rede, sem arquivos; limite de passos e de tempo.
  *
- * Formato: {"params": {chave: valor}, "rules": [{"when": {type, tool, failRateAbove, failRateBelow}, "set": {chave: valor}}]}.
+ * Formato: {"params": {chave: valor}, "rules": [{"when": {type, tool, failRateAbove, failRateBelow, failRateByTypeAbove, failRateByTypeBelow}, "set": {chave: valor}}]}.
  * A primeira regra que casa e define a chave vence; depois "params"; senão null (comportamento original).
  */
 class PolicyEngine(private val maxSteps: Int = 2_000, private val budgetNanos: Long = 20_000_000L, private val clock: () -> Long = System::nanoTime) {
     class SandboxError(msg: String) : RuntimeException(msg)
 
     /** O que um hook pode ver. Nada de segredos: só nomes e números agregados. */
-    data class Ctx(val type: String = "", val tool: String = "", val failRate: (String) -> Double? = { null })
+    data class Ctx(
+        val type: String = "",
+        val tool: String = "",
+        val failRate: (String) -> Double? = { null },
+        val failRateByType: (String, String) -> Double? = { _, _ -> null },
+    )
 
     data class Module(val path: String, val root: JsonObject)
 
@@ -48,6 +53,8 @@ class PolicyEngine(private val maxSteps: Int = 2_000, private val budgetNanos: L
                 "tool" -> p.content == ctx.tool
                 "failRateAbove" -> (ctx.failRate(ctx.tool) ?: return false) > (p.doubleOrNull ?: return false)
                 "failRateBelow" -> (ctx.failRate(ctx.tool) ?: return false) < (p.doubleOrNull ?: return false)
+                "failRateByTypeAbove" -> (ctx.failRateByType(ctx.type, ctx.tool) ?: return false) > (p.doubleOrNull ?: return false)
+                "failRateByTypeBelow" -> (ctx.failRateByType(ctx.type, ctx.tool) ?: return false) < (p.doubleOrNull ?: return false)
                 else -> false
             }
             if (!ok) return false

@@ -22,6 +22,16 @@ class PolicyEngineTest {
         assertEquals(2.5, e.number(wild, "timeout:webapi:x", PolicyEngine.Ctx())!!, 0.0)
     }
 
+    @Test fun failRateCanBeScopedToTaskType() {
+        val content = """{"rules":[{"when":{"type":"pesquisa","tool":"web_search","failRateByTypeAbove":0.3},"set":{"order:web_search":-1}}]}"""
+        assertTrue(EvolutionGuard.check("policy/typed.json", content).ok)
+        val engine = PolicyEngine()
+        val module = engine.parse("policy/typed.json", content)
+        val rate = { type: String, tool: String -> if (type == "pesquisa" && tool == "web_search") 0.6 else 0.1 }
+        assertEquals(-1.0, engine.number(module, "order:web_search", PolicyEngine.Ctx("pesquisa", "web_search", failRateByType = rate))!!, 0.0)
+        assertNull(engine.number(module, "order:web_search", PolicyEngine.Ctx("compras", "web_search", failRateByType = rate)))
+    }
+
     @Test(expected = PolicyEngine.SandboxError::class) fun sandboxTimeout() {
         var t = 0L
         val e = PolicyEngine(budgetNanos = 10, clock = { t += 100; t })
@@ -30,7 +40,7 @@ class PolicyEngineTest {
 
     @Test fun ctxCarriesNoSecretsOnlyNamesAndNumbers() {
         val fields = PolicyEngine.Ctx::class.java.declaredFields.map { it.name }.filterNot { it.startsWith("$") }.toSet()
-        assertEquals(setOf("type", "tool", "failRate"), fields)
+        assertEquals(setOf("type", "tool", "failRate", "failRateByType"), fields)
     }
 
     @Test fun hookErrorDisablesModuleAndFallsBack() {

@@ -337,12 +337,17 @@ class ContextManager(private val store: Store, private val sandbox: Sandbox, pri
     private fun autoNotes(s: Session, summary: String, n: Int) {
         if (sandbox.isConnectorSession(s.id)) return
         val f = notesFile(s.id)
-        if (f.isFile && f.readText().isNotBlank() && !f.readText().contains("gravadas automaticamente")) return
+        val previous = f.takeIf { it.isFile }?.readText().orEmpty()
+        val safePrevious = LinceContext.sanitizeNotes(previous)
+        if (safePrevious != previous) f.writeText(safePrevious)
+        if (safePrevious.isNotBlank() && !safePrevious.contains("gravadas automaticamente")) return
         f.parentFile?.mkdirs()
-        f.writeText(dev.fluwy.app.prompts.Prompts.render("context.auto_notes", mapOf("n" to n,
+        val generated = dev.fluwy.app.prompts.Prompts.render("context.auto_notes", mapOf("n" to n,
             "original" to CompactionSummary.section(summary, 1).take(3_000).ifBlank { "-" },
             "goal" to CompactionSummary.section(summary, 2).take(1_000).ifBlank { "-" },
-            "next" to CompactionSummary.section(summary, 8).take(1_000).ifBlank { "-" })))
+            "next" to CompactionSummary.section(summary, 8).take(1_000).ifBlank { "-" }))
+        val safeGenerated = LinceContext.sanitizeNotes(generated)
+        if (dev.fluwy.app.agent.memfiles.SensitiveText.blockReason(safeGenerated) == null) f.writeText(safeGenerated)
     }
 
     /**
@@ -361,15 +366,33 @@ class ContextManager(private val store: Store, private val sandbox: Sandbox, pri
 
     // ---------- Camada 3 ----------
     fun notesFile(sessionId: String) = File(sandbox.workspaceFor(sessionId), "NOTES.md")
-    fun readNotes(sessionId: String): String = notesFile(sessionId).takeIf { it.exists() }?.readText().orEmpty()
+    fun readNotes(sessionId: String): String = notesFile(sessionId).takeIf { it.exists() }?.readText()
+        ?.let(LinceContext::sanitizeNotes).orEmpty()
+
+    /** Resolve todas as fontes autorizadas de uma vez, preservando Notes do workspace e limites de tokens. */
+    internal fun linceSnapshot(
+        query: String,
+        session: Session,
+        agentId: String?,
+        memoryChars: Int = 2_400,
+        knowledgeChars: Int = 4_500,
+    ): LinceContext.Snapshot {
+        val groupId = LinceContext.sharedGroupId(session, store.state.value.sessions)
+        return LinceContext.Snapshot(
+            memories = relevantMemories(query, agentId, maxChars = memoryChars, sharedGroupId = groupId),
+            knowledge = relevantKnowledge(query, maxChars = knowledgeChars),
+            notes = readNotes(session.id),
+            sharedGroupId = groupId,
+        )
+    }
 
     /** Recupera memórias relevantes com limite total de caracteres, não apenas limite por quantidade. */
-    fun relevantMemories(query: String, agentId: String?, k: Int = 8, maxChars: Int = 2400): List<MemoryItem> {
+    fun relevantMemories(query: String, agentId: String?, k: Int = 8, maxChars: Int = 2400, sharedGroupId: String? = null): List<MemoryItem> {
         // Memórias com validade vencida ("· até AAAA-MM-DD") não entram mais no contexto.
-        val active = store.state.value.memories.filter { MemoryHygiene.active(it.text) }
-        val picked = MemoryRecallPolicy.select(active, query, agentId, k, maxChars)
+        val active = store.state.value.memories.filter { MemoryHygiene.active(it.text) }.map(LinceContext::sanitizeMemory)
+        val picked = MemoryRecallPolicy.select(active, query, agentId, k, maxChars, sharedGroupId)
         // Segundo cérebro: notas ligadas às escolhidas entram junto (contexto conectado), dentro do orçamento.
-        val visible = active.filter { it.agentId == null || it.agentId == agentId }
+        val visible = active.filter { LinceContext.visible(it, agentId, sharedGroupId) }
         var budget = maxChars - picked.sumOf { it.text.length + 4 }
         val extra = MemoryGraph.expand(picked, visible, (k / 2).coerceAtLeast(2)).drop(picked.size)
             .filter { budget -= it.text.length + 4; budget >= 0 }
@@ -377,8 +400,8 @@ class ContextManager(private val store: Store, private val sandbox: Sandbox, pri
     }
 
     /** Linhas com título, categoria e ligações de cada nota (para prompt e memory_search). */
-    fun describeMemories(items: List<MemoryItem>): List<String> {
-        val all = store.state.value.memories
+    fun describeMemories(items: List<MemoryItem>, agentId: String? = null, sharedGroupId: String? = null): List<String> {
+        val all = store.state.value.memories.filter { LinceContext.visible(it, agentId, sharedGroupId) }.map(LinceContext::sanitizeMemory)
         val e = MemoryGraph.edges(all)
         return items.map { MemoryGraph.describe(it, all, e) }
     }
@@ -402,24 +425,29 @@ class ContextManager(private val store: Store, private val sandbox: Sandbox, pri
         return result
     }
 
-    fun searchMemories(query: String, agentId: String?): List<MemoryItem> = relevantMemories(query, agentId, 15)
+    fun searchMemories(query: String, agentId: String?, sharedGroupId: String? = null): List<MemoryItem> = relevantMemories(query, agentId, 15, sharedGroupId = sharedGroupId)
 
     /** Salva com deduplicação/merge: fatos parecidos no mesmo escopo atualizam o existente. Resposta curta para o agente. */
     fun saveMemory(text: String, agentId: String?, tags: List<String> = emptyList(), title: String = "", kind: String = "", links: List<String> = emptyList(),
-                   source: String = MemoryCurator.SOURCE_AGENT, sessionId: String? = null): String {
-        val t = text.trim().take(MEMORY_MAX_CHARS)
+                   source: String = MemoryCurator.SOURCE_AGENT, sessionId: String? = null, sharedGroupId: String? = null): String {
+        val sensitiveReason = (listOf(text, title) + tags).firstNotNullOfOrNull { dev.fluwy.app.agent.memfiles.SensitiveText.blockReason(it) }
+        sensitiveReason?.let { return "RECUSADO: a memória não guarda $it. Remova esse dado e tente novamente." }
+        val t = dev.fluwy.app.agent.memfiles.SensitiveText.scrub(text).trim().take(MEMORY_MAX_CHARS)
         if (t.isBlank()) return "ERRO: fact vazio. Envie o fato em uma frase."
         val all = store.state.value.memories
-        val dup = MemoryCurator.findDuplicate(all, t, agentId)
-        val linkIds = MemoryGraph.linkIds(links + MemoryGraph.wikiTargets(t).map { "[[$it]]" }, all, dup?.id)
+        val dup = MemoryCurator.findDuplicate(all, t, agentId, sharedGroupId)
+        val visible = all.filter { LinceContext.visible(it, agentId, sharedGroupId) }
+        val linkIds = MemoryGraph.linkIds(links + MemoryGraph.wikiTargets(t).map { "[[$it]]" }, visible, dup?.id)
         val now = System.currentTimeMillis()
         return if (dup != null) {
-            val merged = MemoryCurator.merge(dup, t, tags, title, kind, linkIds, now)
+            val merged = MemoryCurator.merge(LinceContext.sanitizeMemory(dup), t, tags, title, kind, linkIds, now)
             store.upsertMemory(merged)
             "Atualizada (fundida com nota parecida ${dup.id.take(8)} «${MemoryGraph.titleOf(merged)}»)."
         } else {
-            val item = MemoryItem(text = t, agentId = agentId, tags = MemoryCurator.cleanTags(tags), title = title.trim().take(MemoryCurator.MAX_TITLE),
-                kind = MemoryCurator.canonicalKind(kind), links = linkIds, source = source, sessionId = sessionId)
+            val safeTitle = dev.fluwy.app.agent.memfiles.SensitiveText.scrub(title).trim().take(MemoryCurator.MAX_TITLE)
+            val safeTags = MemoryCurator.cleanTags(tags.map { dev.fluwy.app.agent.memfiles.SensitiveText.scrub(it) })
+            val item = MemoryItem(text = t, agentId = agentId, tags = safeTags, title = safeTitle,
+                kind = MemoryCurator.canonicalKind(kind), links = linkIds, source = source, sessionId = sessionId, shareGroupId = sharedGroupId)
             store.upsertMemory(item)
             MemoryCurator.overflow(store.state.value.memories).forEach { store.deleteMemory(it) }
             "Salva: ${item.id.take(8)} «${MemoryGraph.titleOf(item)}» (${MemoryGraph.kindOf(item)}" +
@@ -439,11 +467,14 @@ class ContextManager(private val store: Store, private val sandbox: Sandbox, pri
      */
     suspend fun extractMemories(s: Session) {
         val convo = s.llm.filter { it.role == "user" || (it.role == "assistant" && !it.content.isNullOrBlank()) }
-            .takeLast(16).joinToString("\n") { "${it.role}: ${(it.content ?: "").take(800)}" }
+            .takeLast(16).joinToString("\n") { "${it.role}: ${dev.fluwy.app.agent.memfiles.SensitiveText.scrub(it.content.orEmpty().take(800))}" }
         if (convo.length < 200) return
         // Sem nada duradouro dito pelo usuário, não gasta uma chamada ao modelo.
         if (!MemoryGate.worthExtracting(s.llm.filter { it.role == "user" }.map { it.content.orEmpty() })) return
-        val existing = store.state.value.memories.takeLast(40).joinToString("\n") { "- [[${MemoryGraph.titleOf(it)}]] ${MemoryGraph.plain(it.text)}" }
+        val groupId = LinceContext.sharedGroupId(s, store.state.value.sessions)
+        val existing = store.state.value.memories.filter { LinceContext.visible(it, s.agentId, groupId) }.takeLast(40)
+            .map(LinceContext::sanitizeMemory)
+            .joinToString("\n") { "- [[${MemoryGraph.titleOf(it)}]] ${MemoryGraph.plain(it.text)}" }
         val out = runCatching {
             llm.quick(dev.fluwy.app.prompts.Prompts.render("context.1", mapOf<String, Any?>("kinds" to (MemoryGraph.KINDS.joinToString("/")), "existing_memories" to (PromptContextPolicy.untrustedBlock("existing_memories", existing, 4_000)), "conversation" to (PromptContextPolicy.untrustedBlock("conversation", convo, 12_000)), "lb" to "{{")), maxTokens = 400, conversationId = s.id)
         }.getOrNull() ?: return
@@ -497,4 +528,3 @@ object CompactionIdentifiers {
     fun project(text: String, max: Int): String =
         if (text.length <= max) text else text.take(max / 2) + "\n…[${text.length - max} caracteres omitidos — não adivinhe o conteúdo]…\n" + text.takeLast(max / 2 - 100)
 }
-

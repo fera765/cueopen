@@ -34,6 +34,13 @@ object MascotLibrary {
 
     fun find(id: String): CustomMascot? = _items.value.firstOrNull { it.id == id }
 
+    /** Valida um SVG gerado pela IA antes de exibi-lo na prévia. */
+    fun validateGeneratedSvg(text: String): Result<SvgMascotParser.Model> = runCatching {
+        val trimmed = text.trim().removePrefix("\uFEFF")
+        if (trimmed.length > SvgMascotParser.MAX_BYTES) throw SvgMascotParser.InvalidMascot("Arquivo grande demais (máx. 1 MB).")
+        if (UNSAFE_SVG.containsMatchIn(trimmed)) throw SvgMascotParser.InvalidMascot("O SVG contém scripts, eventos ou recursos externos não permitidos.")
+        SvgMascotParser.parse(trimmed)
+    }
     /**
      * Valida e salva. Aceita SVG (renderizado pelo AndroidSVG, com partes animadas pelo parser próprio)
      * e VectorDrawable XML. Falha com mensagem amigável quando o arquivo não serve.
@@ -79,6 +86,7 @@ object MascotLibrary {
         }
     }.getOrDefault(emptyList())
 
+    private val UNSAFE_SVG = Regex("(?i)<script|javascript:|<foreignObject|\\bon[a-z][a-z0-9_-]*\\s*=|(?:href|xlink:href)\\s*=\\s*['\"]\\s*(?:https?:|//)|url\\(\\s*['\"]?(?:https?:|//)")
     private fun writeIndex() {
         val arr = JSONArray()
         _items.value.forEach { arr.put(JSONObject().put("id", it.id).put("name", it.name).put("motion", it.motion.name).put("format", it.format)) }

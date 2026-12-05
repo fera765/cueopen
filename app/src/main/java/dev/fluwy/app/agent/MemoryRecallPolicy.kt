@@ -10,20 +10,25 @@ internal object MemoryRecallPolicy {
         agentId: String?,
         k: Int = 8,
         maxChars: Int = 2_400,
+        sharedGroupId: String? = null,
     ): List<MemoryItem> {
         if (k <= 0 || maxChars <= 0) return emptyList()
         val queryWords = MemoryCurator.terms(query)
-        val pool = memories.filter { it.agentId == null || it.agentId == agentId }
+        val pool = memories.filter { LinceContext.visible(it, agentId, sharedGroupId) }
         val ranked = pool.map { it to MemoryCurator.memoryScore(queryWords, it) }
             .sortedByDescending { it.second }
             .filter { it.second > 0 }
             .map { it.first }
-        // Memórias próprias recentes continuam recuperáveis mesmo sem correspondência lexical.
+        // Memórias recentes do escopo próprio continuam recuperáveis sem correspondência lexical.
         val recentAgent = if (agentId == null) emptyList() else pool
-            .filter { it.agentId == agentId }
+            .filter { it.agentId == agentId && it.shareGroupId == null }
             .sortedByDescending { it.createdAt }
             .take(3)
-        val candidates = (ranked + recentAgent).distinctBy { it.id }.take(k)
+        val recentShared = if (sharedGroupId == null) emptyList() else pool
+            .filter { it.shareGroupId == sharedGroupId }
+            .sortedByDescending { it.createdAt }
+            .take(3)
+        val candidates = (ranked + recentAgent + recentShared).distinctBy { it.id }.take(k)
         var used = 0
         return candidates.filter { item ->
             val cost = item.text.length + item.tags.sumOf(String::length)

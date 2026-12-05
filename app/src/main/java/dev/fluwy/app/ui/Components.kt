@@ -28,13 +28,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.fluwy.app.ui.theme.Fluwy
 
-/**
- * Mascote do Agent em versão estática (listas, cabeçalhos). Delega ao novo sistema de mascotes;
- * IDs antigos salvos em `face` são migrados para um mascote novo automaticamente.
- */
+/** Avatar compartilhado pelo app: mantém o mesmo movimento em listas, cabeçalhos, chat e sidebar. */
 @Composable
 fun AgentFace(color: Color, face: String = "jelly", size: Dp = 40.dp, modifier: Modifier = Modifier) =
-    dev.fluwy.app.ui.mascot.Mascot(face, color, size, modifier, animated = false)
+    dev.fluwy.app.ui.mascot.Mascot(face, color, size, modifier, animated = true)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

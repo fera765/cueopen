@@ -38,6 +38,17 @@ class MemoryCuratorTest {
         assertNull(MemoryCurator.findDuplicate(items, "O projeto usa Kotlin e Compose", null))
     }
 
+    @Test fun `duplicatas respeitam grupo compartilhado sem fundir com fatos globais`() {
+        val items = listOf(
+            MemoryItem(id = "global", text = "O projeto usa Kotlin e Compose"),
+            MemoryItem(id = "project-a", text = "O projeto usa Kotlin e Compose", shareGroupId = "project:a"),
+            MemoryItem(id = "project-b", text = "O projeto usa Kotlin e Compose", shareGroupId = "project:b"),
+        )
+        assertEquals("project-a", MemoryCurator.findDuplicate(items, "O projeto usa Kotlin e Compose", null, "project:a")?.id)
+        assertNull(MemoryCurator.findDuplicate(items, "O projeto usa Kotlin e Compose", null, "project:c"))
+        assertEquals("global", MemoryCurator.findDuplicate(items, "O projeto usa Kotlin e Compose", null)?.id)
+    }
+
     @Test fun `merge preserva o texto mais completo e une tags`() {
         val old = MemoryItem(id = "m", text = "Usa Kotlin no projeto Fluwy", tags = listOf("kotlin"), kind = "projeto", title = "Stack")
         val m = MemoryCurator.merge(old, "Usa Kotlin", listOf("android"), "", "", listOf("m", "x"), 5)

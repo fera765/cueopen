@@ -397,6 +397,8 @@ data class MemoryItem(
     val source: String = "",
     /** Sessão em que o fato foi salvo (quando conhecida). */
     val sessionId: String? = null,
+    /** Grupo explícito de compartilhamento (seção/projeto/time); null preserva o escopo global/Agent legado. */
+    val shareGroupId: String? = null,
 )
 
 @Serializable

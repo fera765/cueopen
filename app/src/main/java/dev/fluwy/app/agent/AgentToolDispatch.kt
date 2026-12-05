@@ -562,18 +562,38 @@ internal suspend fun AgentRunner.executeTool(
         }
         "exploration_note" -> ExplorationLog.note(sessionId, s("target"), s("text"))
         "notes_write" -> {
-            val f = ctxMgr.notesFile(sessionId)
-            if (a["append"]?.jsonPrimitive?.booleanOrNull != false && f.exists()) f.appendText("\n" + s("content")) else f.writeText(s("content"))
-            "NOTES.md atualizado (${f.length()} bytes)."
+            val content = s("content")
+            LinceContext.notesWriteError(content) ?: run {
+                val f = ctxMgr.notesFile(sessionId)
+                val append = a["append"]?.jsonPrimitive?.booleanOrNull != false
+                val previous = f.takeIf { append && it.isFile }?.readText().orEmpty()
+                val safePrevious = LinceContext.sanitizeNotes(previous)
+                val next = LinceContext.notesForWrite(previous, content, append)
+                val nextError = LinceContext.notesWriteError(next)
+                // Corrige Notes legadas mesmo se o novo trecho ultrapassar o limite e for recusado.
+                if (append && safePrevious != previous) { f.parentFile?.mkdirs(); f.writeText(safePrevious) }
+                if (nextError != null) nextError
+                else { f.parentFile?.mkdirs(); f.writeText(next); "NOTES.md atualizado (${f.length()} bytes)." }
+            }
         }
         "memory_save", "remember" -> {
             val sess = store.session(sessionId)
-            val agentScoped = s("scope") == "agent" && sess?.agentId != null
-            val tags = a["tags"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty()
-            val fact = s("fact").trim()
-            // OpenBot 0.73: em vez de cortar em silêncio, diz o limite para o agente salvar fatos menores.
-            ContextManager.memoryTooLong(fact) ?: ctxMgr.saveMemory(fact, if (agentScoped) sess?.agentId else null, tags,
-                s("title"), s("kind"), a["links"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty(), sessionId = sessionId)
+            val scope = s("scope").lowercase().ifBlank { "global" }
+            val groupId = LinceContext.sharedGroupId(sess, store.state.value.sessions)
+            when {
+                scope !in setOf("global", "agent", "project") -> "ERRO: escopo deve ser global, agent ou project."
+                scope == "agent" && sess?.agentId == null -> "ERRO: este chat não está vinculado a um Agent; escolha global ou project."
+                scope == "project" && groupId == null -> "ERRO: este chat não tem grupo compartilhado de seção/projeto/time. Use global ou agent."
+                else -> {
+                    val tags = a["tags"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty()
+                    val fact = s("fact").trim()
+                    // Fatos de grupo exigem escolha explícita do escopo project; os demais seguem global/Agent.
+                    ContextManager.memoryTooLong(fact) ?: ctxMgr.saveMemory(fact,
+                        if (scope == "agent") sess?.agentId else null, tags, s("title"), s("kind"),
+                        a["links"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty(), sessionId = sessionId,
+                        sharedGroupId = if (scope == "project") groupId else null)
+                }
+            }
         }
         "notes_read" -> ctxMgr.readNotes(sessionId).let { n ->
             when {
@@ -602,15 +622,15 @@ internal suspend fun AgentRunner.executeTool(
         "memory_search" -> {
             val q = s("query").trim()
             if (q.isBlank()) "ERRO: informe query com palavras-chave (nome, projeto, tema)."
-            else ctxMgr.describeMemories(ctxMgr.searchMemories(q, store.session(sessionId)?.agentId))
-                .joinToString("\n") { "- $it" }
-                .ifBlank { "Nenhuma memória sobre \"$q\". Tente outros termos; se o fato for novo e duradouro, salve com memory_save." }
+            else {
+                val sess = store.session(sessionId)
+                val groupId = LinceContext.sharedGroupId(sess, store.state.value.sessions)
+                ctxMgr.describeMemories(ctxMgr.searchMemories(q, sess?.agentId, groupId), sess?.agentId, groupId)
+                    .joinToString("\n") { "- $it" }
+                    .ifBlank { "Nenhuma memória sobre \"$q\". Tente outros termos; se o fato for novo e duradouro, salve com memory_save." }
+            }
         }
-        "remember_legacy" -> {
-            val sess = store.session(sessionId)
-            val ag = store.generalAgent()
-            store.upsertAgent(ag.copy(memory = ag.memory + s("fact"))); "Memória salva."
-        }
+        "remember_legacy" -> "ERRO: a ferramenta antiga de memória foi desativada; use memory_save para validar escopo e dados sensíveis."
         else -> if (call.name.startsWith("mcp_")) dev.fluwy.app.connectors.Connectors.callTool(store, call.name, resolveArgs(sessionId, a))
                 else if (call.name.startsWith("uic_")) {
                     val ag = store.agent(store.session(sessionId)?.agentId)

@@ -41,6 +41,7 @@ internal fun DrawTransform.applyMotion(motion: MascotMotion, t: Float, w: Float,
         MascotMotion.SWAY -> rotate(sin(t * 1.5f * fast) * 7f, Offset(w / 2, h * .95f))
         MascotMotion.PULSE -> { val s = 1f + sin(t * 3f * fast) * .05f; scale(s, s, Offset(w / 2, h / 2)) }
         MascotMotion.JELLY -> { val s = sin(t * 3f * fast) * .06f; scale(1f + s, 1f - s, Offset(w / 2, h * .95f)) }
+        MascotMotion.SPIN -> rotate(t * 45f * fast, Offset(w / 2, h / 2))
         MascotMotion.NONE -> Unit
     }
 }

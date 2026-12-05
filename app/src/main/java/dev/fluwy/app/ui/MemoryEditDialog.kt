@@ -25,6 +25,7 @@ internal fun MemoryEditDialog(m: MemoryItem, onDismiss: () -> Unit, onSave: (Mem
     var kind by remember(m.id) { mutableStateOf(MemoryGraph.kindOf(m)) }
     var tags by remember(m.id) { mutableStateOf(m.tags.joinToString(", ")) }
     val tooLong = text.trim().length > MemoryCurator.MAX_CHARS
+    val sensitiveReason = (listOf(text, title) + tags.split(',')).firstNotNullOfOrNull { dev.fluwy.app.agent.memfiles.SensitiveText.blockReason(it) }
     AlertDialog(onDismissRequest = onDismiss,
         title = { Text("Editar memória") },
         text = {
@@ -37,14 +38,19 @@ internal fun MemoryEditDialog(m: MemoryItem, onDismiss: () -> Unit, onSave: (Mem
                     MemoryGraph.KINDS.forEach { k -> Chip(k, kind == k) { kind = k } }
                 }
                 FluwyField(tags, { tags = it }, "Tags (separadas por vírgula)")
+                sensitiveReason?.let { Text("Não é possível guardar $it em uma memória.", fontSize = 12.sp, color = c.err) }
                 Text(memoryOrigin(m), fontSize = 11.sp, color = c.ink3)
             }
         },
         confirmButton = {
             TextButton({
-                onSave(m.copy(text = text.trim(), title = title.trim(), kind = MemoryCurator.canonicalKind(kind),
-                    tags = MemoryCurator.cleanTags(tags.split(','))))
-            }, enabled = text.isNotBlank() && !tooLong) { Text("Salvar", color = c.accent) }
+                onSave(m.copy(
+                    text = dev.fluwy.app.agent.memfiles.SensitiveText.scrub(text.trim()),
+                    title = dev.fluwy.app.agent.memfiles.SensitiveText.scrub(title.trim()),
+                    kind = MemoryCurator.canonicalKind(kind),
+                    tags = MemoryCurator.cleanTags(tags.split(',').map { dev.fluwy.app.agent.memfiles.SensitiveText.scrub(it) }),
+                ))
+            }, enabled = text.isNotBlank() && !tooLong && sensitiveReason == null) { Text("Salvar", color = c.accent) }
         },
         dismissButton = {
             Row {

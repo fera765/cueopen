@@ -25,6 +25,7 @@ object Evolution {
     /** Muda a cada aplicação/reversão/reset (a UI e o tema observam). */
     val version: StateFlow<Int> = _version
     @Volatile var failRate: (String) -> Double? = { null }
+    @Volatile var failRateByType: (String, String) -> Double? = { _, _ -> null }
     @Volatile var log: (String) -> Unit = {}
 
     fun init(filesDir: File) { if (repo == null) attach(EvolutionRepo(File(filesDir, "evolution"))) }
@@ -59,7 +60,7 @@ object Evolution {
 
     private fun lookup(key: String, tool: String, sessionId: String?, f: (PolicyEngine.Module, PolicyEngine.Ctx) -> Any?): Any? {
         if (cache.isEmpty() || !enabled) return null
-        val ctx = PolicyEngine.Ctx(typeFor(sessionId), tool, failRate)
+        val ctx = PolicyEngine.Ctx(typeFor(sessionId), tool, failRate, failRateByType)
         for ((p, m) in cache.toSortedMap()) {
             val v = try { f(m, ctx) } catch (e: Throwable) { disable(p, e.message ?: "erro"); null }
             if (v != null) return v

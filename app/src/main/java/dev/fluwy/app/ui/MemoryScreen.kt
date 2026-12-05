@@ -51,6 +51,7 @@ fun MemoryScreen(nav: NavController) {
     val c = Fluwy.c
     var q by remember { mutableStateOf("") }
     var new by remember { mutableStateOf("") }
+    var memoryError by remember { mutableStateOf<String?>(null) }
     // Busca: mesmo ranking do agente (sem acento, título/tags pesam mais) + correspondência literal.
     val list = if (q.isBlank()) st.memories.sortedByDescending { it.lastUsedAt } else {
         val terms = dev.fluwy.app.agent.MemoryCurator.terms(q)
@@ -107,12 +108,24 @@ fun MemoryScreen(nav: NavController) {
                 }
             }
             item {
-                Row(Modifier.fillMaxWidth().fluwyFieldFrame(radius = 16.dp).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Add, null, tint = c.ink3, modifier = Modifier.size(20.dp))
-                    BasicTextField(new, { new = it }, Modifier.weight(1f).padding(14.dp), singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.ink), cursorBrush = androidx.compose.ui.graphics.SolidColor(c.accent),
-                        decorationBox = { inner -> if (new.isEmpty()) Text("Adicionar uma memória…", color = c.ink3); inner() })
-                    if (new.isNotBlank()) TextButton({ app.store.upsertMemory(MemoryItem(text = new.trim().take(dev.fluwy.app.agent.MemoryCurator.MAX_CHARS), source = dev.fluwy.app.agent.MemoryCurator.SOURCE_USER)); new = "" }) { Text("Salvar", color = c.accent) }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(Modifier.fillMaxWidth().fluwyFieldFrame(radius = 16.dp).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Add, null, tint = c.ink3, modifier = Modifier.size(20.dp))
+                        BasicTextField(new, { new = it; memoryError = null }, Modifier.weight(1f).padding(14.dp), singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.ink), cursorBrush = androidx.compose.ui.graphics.SolidColor(c.accent),
+                            decorationBox = { inner -> if (new.isEmpty()) Text("Adicionar uma memória…", color = c.ink3); inner() })
+                        if (new.isNotBlank()) TextButton({
+                            val fact = new.trim()
+                            val reason = dev.fluwy.app.agent.memfiles.SensitiveText.blockReason(fact)
+                            if (reason != null) memoryError = "Não é possível guardar $reason em uma memória."
+                            else {
+                                val safe = dev.fluwy.app.agent.memfiles.SensitiveText.scrub(fact).take(dev.fluwy.app.agent.MemoryCurator.MAX_CHARS)
+                                if (safe.isNotBlank()) app.store.upsertMemory(MemoryItem(text = safe, source = dev.fluwy.app.agent.MemoryCurator.SOURCE_USER))
+                                new = ""; memoryError = null
+                            }
+                        }) { Text("Salvar", color = c.accent) }
+                    }
+                    memoryError?.let { Text(it, fontSize = 12.sp, color = c.err, modifier = Modifier.padding(horizontal = 12.dp)) }
                 }
             }
             item {

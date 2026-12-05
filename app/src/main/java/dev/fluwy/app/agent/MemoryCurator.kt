@@ -64,9 +64,9 @@ internal object MemoryCurator {
         return maxOf(jac, if (containment >= 0.9) DUP_THRESHOLD else 0.0)
     }
 
-    /** Fato do mesmo escopo (global ou do mesmo Agent) parecido o bastante para ser fundido. */
-    fun findDuplicate(items: List<MemoryItem>, text: String, agentId: String?): MemoryItem? = items
-        .filter { it.agentId == agentId }
+    /** Fato do mesmo escopo global, Agent ou grupo compartilhado parecido o bastante para ser fundido. */
+    fun findDuplicate(items: List<MemoryItem>, text: String, agentId: String?, shareGroupId: String? = null): MemoryItem? = items
+        .filter { it.agentId == agentId && it.shareGroupId == shareGroupId }
         .map { it to similarity(it.text, text) }
         .filter { it.second >= DUP_THRESHOLD }
         .maxByOrNull { it.second }?.first

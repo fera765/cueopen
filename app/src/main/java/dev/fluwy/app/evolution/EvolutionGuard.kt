@@ -31,7 +31,7 @@ object EvolutionGuard {
     val COLOR_KEYS = setOf("bg", "surface", "surface2", "line", "ink", "ink2", "ink3", "accent", "accentSoft", "ok", "warn", "err", "bubble")
     val COMPONENTS = setOf("card", "chip", "input", "button")
     private val COMPONENT_KEYS = mapOf("radius" to 0.0..28.0, "padding" to 2.0..24.0, "height" to 36.0..64.0)
-    private val WHEN_KEYS = setOf("type", "tool", "failRateAbove", "failRateBelow")
+    private val WHEN_KEYS = setOf("type", "tool", "failRateAbove", "failRateBelow", "failRateByTypeAbove", "failRateByTypeBelow")
     private val HEX = Regex("^#[0-9A-Fa-f]{6}$")
 
     data class Verdict(val ok: Boolean, val reason: String = "")

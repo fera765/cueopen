@@ -119,9 +119,12 @@ internal fun AgentRunner.systemPrompt(
         .take(contextPlan?.skillsShown ?: Int.MAX_VALUE)
         // Ordem fixa (alfabética) depois de escolher as relevantes: o bloco de skills não muda a cada pedido (cache de prefixo).
         .sortedBy { it.name }
-    val memories = ctxMgr.relevantMemories(query, agent?.id, maxChars = contextPlan?.memoryChars ?: 2400).also { ctxMgr.touch(it) }
-    val knowledge = ctxMgr.relevantKnowledge(query, maxChars = contextPlan?.knowledgeChars ?: 4500)
-    val notes = ctxMgr.readNotes(sessionId)
+    val linceContext = ctxMgr.linceSnapshot(query, session, agent?.id,
+        memoryChars = contextPlan?.memoryChars ?: 2_400,
+        knowledgeChars = contextPlan?.knowledgeChars ?: 4_500)
+    val memories = linceContext.memories.also { ctxMgr.touch(it) }
+    val knowledge = linceContext.knowledge
+    val notes = linceContext.notes
     val date = SimpleDateFormat("EEEE, d 'de' MMMM 'de' yyyy", Locale("pt", "BR")).format(Date())
     return run {
         val requestedCaps = if (allowDeviceTools) agent?.deviceCaps.orEmpty() else emptyList()
@@ -141,8 +144,8 @@ internal fun AgentRunner.systemPrompt(
             hub.get(dev.fluwy.app.uiconnector.polymarket.PolymarketPublicConnector.ID)?.let { hub.usableBy(it, agent) } == true
         }.getOrDefault(false)
         val memoryFacts = PromptContextPolicy.boundedFacts(
-            agentFacts = agent?.memory.orEmpty().takeLast(10),
-            recalledFacts = ctxMgr.describeMemories(memories),
+            agentFacts = agent?.memory.orEmpty().takeLast(10).map { dev.fluwy.app.agent.memfiles.SensitiveText.scrub(it) },
+            recalledFacts = ctxMgr.describeMemories(memories, agent?.id, linceContext.sharedGroupId),
             maxChars = contextPlan?.memoryChars ?: 2_400,
         )
         dev.fluwy.app.prompts.Prompts.render(

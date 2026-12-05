@@ -432,8 +432,10 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
     add(tool("exploration_note", dev.fluwy.app.prompts.Prompts.render("explore.tool_note"), buildJsonObject {
         put("target", str("URL ou domínio a que a conclusão se refere (ex.: https://site.com/busca ou site.com)")); put("text", str("Conclusão curta (1–2 frases): o que funciona, o que não funciona e por quê"))
     }, listOf("target", "text")))
-    if (allowMultiAgent) add(tool("memory_save", "Guarda um fato duradouro sobre o usuário ou um projeto para conversas futuras (preferências, decisões, contas, contexto). Um fato por chamada, até ${ContextManager.MEMORY_MAX_CHARS} caracteres. Fatos parecidos já salvos são fundidos automaticamente; não salve segredos nem detalhes da tarefa pontual.", buildJsonObject {
-        put("fact", str("O fato, em uma frase autossuficiente. Pode citar notas relacionadas como [[Título]]")); put("scope", str("global (vale para todos os agentes) ou agent (só este)")); put("tags", strArray("Palavras-chave"))
+    if (allowMultiAgent) add(tool("memory_save", "Guarda um fato duradouro (até ${ContextManager.MEMORY_MAX_CHARS} caracteres). Escolha explicitamente scope: global (todos os chats), agent (somente este Agent) ou project (somente a mesma seção/projeto/time vinculado). Use o escopo mais restrito que permita o trabalho; project só funciona quando o vínculo é explícito. Fatos parecidos do mesmo escopo são fundidos. Nunca salve senhas, tokens, documentos ou dados pontuais.", buildJsonObject {
+        put("fact", str("O fato, em uma frase autossuficiente. Pode citar notas relacionadas como [[Título]]"))
+        put("scope", buildJsonObject { put("type", "string"); put("enum", buildJsonArray { listOf("global", "agent", "project").forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }); put("description", "global = todos; agent = Agent atual; project = seção/projeto/time explicitamente relacionado") })
+        put("tags", strArray("Palavras-chave"))
         put("title", str("Título curto da nota (2 a 5 palavras), ex.: Tom · design")); put("kind", str("Categoria: ${MemoryGraph.KINDS.joinToString("/")}")); put("links", strArray("Notas relacionadas já existentes: título ou id (de memory_search)"))
     }, listOf("fact")))
     add(tool("notes_read", "Lê o NOTES.md desta tarefa (memória de trabalho escrita com notes_write). Use após uma compactação de contexto para recuperar achados, caminhos e próximos passos. Para fatos de longo prazo use memory_search.", buildJsonObject {}))
