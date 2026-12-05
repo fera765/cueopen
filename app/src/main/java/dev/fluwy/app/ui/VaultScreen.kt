@@ -115,7 +115,7 @@ fun VaultScreen(nav: NavController) {
                 if (vars.isEmpty()) item {
                     KitEmpty("Suas chaves num lugar só",
                         "Importe um arquivo .env ou crie variáveis. O agente usa pelo nome, sem nunca ver o valor.",
-                        "Importar .env") { envPicker.launch(arrayOf("*/*")) }
+                        "Importar .env", onAction = { envPicker.launch(arrayOf("*/*")) })
                 } else {
                     item { KitHeader("Variáveis de ambiente", vars.size) }
                     item {

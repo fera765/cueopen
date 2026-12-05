@@ -287,6 +287,9 @@ fun FluwyNav(nav: NavHostController, startOnboarding: Boolean) {
         composable("settings/network") { SettingsNetworkScreen(nav) }
         composable("settings/diagnostics") { SettingsDiagnosticsScreen(nav) }
         composable("settings/data") { SettingsDataScreen(nav) }
+        composable("settings/notifications") { dev.fluwy.app.ui.settings.NotificationsScreen(nav) }
+        composable("settings/avatar") { dev.fluwy.app.ui.settings.AvatarScreen(nav) }
+        composable("settings/approvals") { dev.fluwy.app.ui.settings.ApprovalsScreen(nav) }
         composable("settings/appearance") { dev.fluwy.app.ui.settings.AppearanceScreen(nav) }
         composable("proxy") { ProxyScreen(nav) }
         composable("error_logs") { dev.fluwy.app.ui.settings.ErrorLogsScreen(nav) }

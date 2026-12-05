@@ -183,7 +183,7 @@ fun KitButton(text: String, primary: Boolean = true, modifier: Modifier = Modifi
 
 /** Estado vazio com o mascote: título, explicação e ação. */
 @Composable
-fun KitEmpty(title: String, body: String, action: String? = null, onAction: (() -> Unit)? = null, art: (@Composable () -> Unit)? = null) {
+fun KitEmpty(title: String, body: String, action: String? = null, art: (@Composable () -> Unit)? = null, onAction: (() -> Unit)? = null) {
     val c = Fluwy.c
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         (art ?: { dev.fluwy.app.ui.AgentFace(KitHue.Teal, "wink", 84.dp) })()

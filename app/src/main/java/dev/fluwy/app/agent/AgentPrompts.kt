@@ -195,6 +195,16 @@ internal fun AgentRunner.systemPrompt(
     }.removeSuffix("\n")),
                 "secret" to (buildString {
     SecretVault.names(sessionId).takeIf { it.isNotEmpty() }?.let { appendLine(dev.fluwy.app.prompts.Prompts.render("agent_system.4", mapOf<String, Any?>("lb" to "{{")) + it.joinToString { n -> "{{secret:$n}}" }) }
+    agent?.let { a ->
+        val rules = ActionGate.Category.entries.mapNotNull { cat ->
+            when (ActionGate.policy(a.confirmMode, a.confirmCategories, a.blockCategories, cat)) {
+                ActionGate.Policy.BLOCK -> "${cat.label}: bloqueado"
+                ActionGate.Policy.ASK -> "${cat.label}: pedir aprovação"
+                ActionGate.Policy.AUTO -> null
+            }
+        }
+        if (rules.isNotEmpty()) appendLine(dev.fluwy.app.prompts.Prompts.render("agent_system.approvals", mapOf<String, Any?>("rules" to rules.joinToString("; "))))
+    }
     }.removeSuffix("\n")),
                 "last_user" to (if ((!session.webApiBuilder)) (buildString {
     append(sourcesHint(sessionId, lastUser))

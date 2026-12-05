@@ -31,6 +31,15 @@ object ActionGate {
     /** Aprovação/negação valem por este tempo; depois o agente precisa pedir de novo. */
     const val DECISION_TTL_MS = 30 * 60_000L
 
+    enum class Policy { AUTO, ASK, BLOCK }
+
+    /** Política efetiva de uma categoria: bloqueio vence tudo; no modo "auto" o resto é automático. */
+    fun policy(mode: String?, confirm: List<String>?, block: List<String>?, category: Category): Policy = when {
+        category.id in block.orEmpty() -> Policy.BLOCK
+        requiresConfirmation(mode, confirm, category) -> Policy.ASK
+        else -> Policy.AUTO
+    }
+
     fun requiresConfirmation(mode: String?, categories: List<String>?, category: Category): Boolean =
         mode != "auto" && category.id in (categories ?: DEFAULT_CATEGORIES)
 

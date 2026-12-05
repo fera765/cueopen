@@ -104,36 +104,29 @@ fun SkillsScreen(nav: NavController) {
             sections.forEach { sec ->
             item(key = "__sec_" + sec.title) { SectionLabel("${sec.title} (${sec.items.size})") }
             items(sec.items, key = { it.name }) { s ->
-                FluwyCard(onClick = { nav.navigate("skill/${s.name}") }) {
-                    // Cabeçalho: nome + selo "nativa" à esquerda, chave à direita.
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(s.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false))
-                        Spacer(Modifier.width(8.dp))
-                        Text(SkillCatalog.category(s), fontSize = 11.sp, color = c.ink3, maxLines = 1, softWrap = false)
-                        if (s.builtIn) {
-                            Spacer(Modifier.width(8.dp))
-                            Text("nativa", fontSize = 11.sp, color = c.ink3, maxLines = 1, softWrap = false,
-                                modifier = Modifier.clip(RoundedCornerShape(50)).background(c.surface2).padding(horizontal = 8.dp, vertical = 2.dp))
-                        }
-                        Spacer(Modifier.weight(1f))
-                        Switch(s.enabled && s.valid, { repo.setEnabled(s.name, it) }, enabled = s.valid,
-                            colors = SwitchDefaults.colors(checkedTrackColor = c.ink, checkedThumbColor = c.bg))
-                    }
-                    // Descrição na largura inteira.
-                    Text(if (s.valid) s.description else "Inválida: " + s.errors.first(), fontSize = 13.sp,
-                        color = if (s.valid) c.ink2 else c.err, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
-                    // Ações alinhadas à direita.
-                    Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { nav.navigate("skill/${s.name}") }) {
-                            Icon(Icons.Rounded.Code, null, Modifier.size(18.dp), tint = c.ink2); Spacer(Modifier.width(4.dp)); Text("Código", color = c.ink2, fontSize = 13.sp)
-                        }
-                        TextButton(onClick = { dev.fluwy.app.skills.creator.SkillEditRunner.openChat(s.name)?.let { nav.navigate("chat/${android.net.Uri.encode(it)}") } }) {
-                            Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(18.dp), tint = c.ink2); Spacer(Modifier.width(4.dp)); Text("Editar com IA", color = c.ink2, fontSize = 13.sp)
-                        }
-                        IconButton(onClick = { confirmDelete = s.name }) { Icon(Icons.Rounded.DeleteOutline, "Apagar skill", tint = c.err) }
-                    }
+                // Kit: linha compacta (azulejo + nome + estado + chave); ações raras no menu ⋮.
+                var menu by remember(s.name) { mutableStateOf(false) }
+                Box(Modifier.padding(bottom = 2.dp).clip(RoundedCornerShape(18.dp))) {
+                    dev.fluwy.app.ui.kit.KitRow(
+                        s.name + if (s.builtIn) " · nativa" else "", skillIcon(s.name), dev.fluwy.app.ui.kit.KitHue.of(SkillCatalog.category(s)),
+                        if (s.valid) s.description else "Inválida: " + s.errors.first(), danger = !s.valid,
+                        trailing = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Switch(s.enabled && s.valid, { repo.setEnabled(s.name, it) }, enabled = s.valid,
+                                    colors = SwitchDefaults.colors(checkedTrackColor = c.ink, checkedThumbColor = c.bg))
+                                Box {
+                                    IconButton({ menu = true }, Modifier.size(36.dp)) { Icon(Icons.Rounded.MoreVert, "Opções", tint = c.ink3) }
+                                    DropdownMenu(menu, { menu = false }) {
+                                        DropdownMenuItem(text = { Text("Ver código") }, leadingIcon = { Icon(Icons.Rounded.Code, null) }, onClick = { menu = false; nav.navigate("skill/${s.name}") })
+                                        DropdownMenuItem(text = { Text("Editar com IA") }, leadingIcon = { Icon(Icons.Rounded.AutoAwesome, null) }, onClick = {
+                                            menu = false; dev.fluwy.app.skills.creator.SkillEditRunner.openChat(s.name)?.let { nav.navigate("chat/${android.net.Uri.encode(it)}") }
+                                        })
+                                        DropdownMenuItem(text = { Text("Apagar skill", color = c.err) }, leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = c.err) }, onClick = { menu = false; confirmDelete = s.name })
+                                    }
+                                }
+                            }
+                        },
+                    ) { nav.navigate("skill/${s.name}") }
                 }
             }
             }

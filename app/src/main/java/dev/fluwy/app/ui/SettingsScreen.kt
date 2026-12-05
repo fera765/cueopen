@@ -58,16 +58,31 @@ fun SettingsScreen(nav: NavController) {
     val connected = st.connectors.count { it.connectedAt != null }
     val skills by app.skills.skills.collectAsState()
     val envCount = remember { dev.fluwy.app.vault.EnvVault(ctx).list().size }
+    val np by dev.fluwy.app.notify.NotifyPrefs.state.collectAsStateWithLifecycle()
+    val notifyOff = dev.fluwy.app.notify.NotifyRules.Kind.entries.count { it.key in np.disabled }
+    val notifySummary = (if (notifyOff == 0) "Todas ativas" else "$notifyOff tipo(s) desligado(s)") + if (np.quietEnabled) " · silêncio %02d–%02d h".format(np.quietFrom, np.quietTo) else ""
+    val approvalSummary = when {
+        agent.confirmMode == "auto" -> "Autônomo" + if (agent.blockCategories.isNotEmpty()) " · ${agent.blockCategories.size} bloqueio(s)" else ""
+        else -> "Pergunta em ${agent.confirmCategories.size} de 5 tipos" + if (agent.blockCategories.isNotEmpty()) " · ${agent.blockCategories.size} bloqueio(s)" else ""
+    }
     Scaffold(containerColor = c.bg, topBar = { FluwyTopBar("Configurações", { nav.popBackStack() }) }) { pad ->
         LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(horizontal = KitSpace.screen, vertical = 4.dp)) {
             item {
                 KitProfileHeader(s.userName.ifBlank { "Você" }, agent.name + " · tudo local no aparelho",
-                    avatar = { AgentFace(Color(agent.color), agent.face, 96.dp) }) { nav.navigate("settings/about") }
+                    avatar = {
+                        Box {
+                            AgentFace(Color(agent.color), agent.face, 96.dp)
+                            Box(Modifier.align(Alignment.TopEnd).size(30.dp).clip(CircleShape).background(c.surface2), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.Edit, "Trocar avatar", Modifier.size(16.dp), tint = c.ink)
+                            }
+                        }
+                    }) { nav.navigate("settings/avatar") }
             }
             item { KitHeader("Conta") }
             item {
                 KitGroup {
                     KitRow("Sobre você", Icons.Rounded.Person, KitHue.Blue, s.userName.ifBlank { "Defina como o agente te chama" }) { nav.navigate("settings/about") }
+                    KitRow("Avatar do agente", Icons.Rounded.Face, KitHue.Pink, "Mascote e cor de ${agent.name}") { nav.navigate("settings/avatar") }
                     KitRow("Agente", Icons.Rounded.SmartToy, KitHue.Teal, agent.name + " · instruções, modelo e autonomia") { nav.navigate("settings/agent") }
                     KitRow("IA e uso", Icons.Rounded.Insights, KitHue.Indigo, "$providerName · ${s.maxSteps} passos por execução") { nav.navigate("settings/ai") }
                 }
@@ -96,9 +111,8 @@ fun SettingsScreen(nav: NavController) {
                 KitGroup {
                     KitRow("Aparência", Icons.Rounded.Palette, KitHue.Pink, themeLabel(s.theme) + " · ícone do app") { nav.navigate("settings/appearance") }
                     KitRow("Voz e assistente", Icons.Rounded.RecordVoiceOver, KitHue.Orange, "Voz do app e gesto do Android") { nav.navigate("settings/voice") }
-                    KitToggle("Notificações", s.notifyOnDone, Icons.Rounded.Notifications, KitHue.Red, if (s.notifyOnDone) "Avisar ao concluir agendadas" else "Desligadas") { v ->
-                        app.store.updateSettings { it.copy(notifyOnDone = v) }
-                    }
+                    KitRow("Notificações", Icons.Rounded.Notifications, KitHue.Red, notifySummary) { nav.navigate("settings/notifications") }
+                    KitRow("Aprovações", Icons.Rounded.VerifiedUser, KitHue.Orange, approvalSummary) { nav.navigate("settings/approvals") }
                 }
             }
             item { KitHeader("Sistema") }

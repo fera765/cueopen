@@ -72,6 +72,7 @@ fun AgentRunner.completeHumanVerification(id: String) {
 }
 
 internal fun AgentRunner.notifyHumanVerification(sessionId: String, domain: String) {
+    if (!dev.fluwy.app.notify.NotifyPrefs.allowSystem(dev.fluwy.app.notify.NotifyRules.Kind.SECURITY)) return
     val target = dev.fluwy.app.notify.NotificationRouter.Target.Chat(sessionId)
     val intent = android.content.Intent(ctx, dev.fluwy.app.MainActivity::class.java)
         .setAction(dev.fluwy.app.notify.NotificationRouter.ACTION_OPEN)

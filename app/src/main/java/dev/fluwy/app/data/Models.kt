@@ -445,6 +445,8 @@ data class AgentProfile(
     val confirmMode: String = "ask",
     /** Categorias que exigem confirmação no modo "ask" (ids de ActionGate.Category). */
     val confirmCategories: List<String> = listOf("purchase", "delete", "send", "transfer", "account"),
+    /** Categorias que o agente NUNCA pode executar (bloqueio vale até no modo "auto"). */
+    val blockCategories: List<String> = emptyList(),
     /** Ciclos autônomos com falha em sequência; ao chegar no limite a autonomia é desligada. */
     val consecutiveFailures: Int = 0,
 )

@@ -18,6 +18,7 @@ internal class DownloadNotifier(private val name: String) {
         val now = System.currentTimeMillis()
         if (now - last < 700) return
         last = now
+        if (!dev.fluwy.app.notify.NotifyPrefs.allowSystem(dev.fluwy.app.notify.NotifyRules.Kind.DOWNLOAD)) return
         runCatching {
             val pct = if (total > 0) ((done * 100) / total).toInt() else 0
             NotificationManagerCompat.from(FluwyApp.instance).notify(id, builder().setOngoing(true)

@@ -93,6 +93,7 @@ object BrowserPermissions {
     }
 
     private fun notifyBackground(ctx: Context, origin: String, kinds: List<Kind>) = runCatching {
+        if (!dev.fluwy.app.notify.NotifyPrefs.allowSystem(dev.fluwy.app.notify.NotifyRules.Kind.SECURITY)) return@runCatching
         val intent = android.content.Intent(ctx, dev.fluwy.app.MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val pi = android.app.PendingIntent.getActivity(ctx, 7301, intent, android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
         val n = androidx.core.app.NotificationCompat.Builder(ctx, dev.fluwy.app.FluwyApp.CH_TASKS)

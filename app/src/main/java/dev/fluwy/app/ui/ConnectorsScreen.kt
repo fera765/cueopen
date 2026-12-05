@@ -118,6 +118,10 @@ fun ConnectorsScreen(nav: NavController) {
                 val hubLog by ActivepiecesHub.log.collectAsStateWithLifecycle()
                 var hubLogOpen by remember { mutableStateOf(false) }
                 LaunchedEffect(Unit) { ActivepiecesHub.refresh(); dev.fluwy.app.connectors.HubConnectors.syncConnector(app.store) }
+                // Enquanto mostra "Iniciando…", confere a saúde de verdade a cada 2 s (o processo pode já estar no ar).
+                LaunchedEffect(hubState) {
+                    while (hubState == ActivepiecesHub.State.STARTING) { kotlinx.coroutines.delay(2000); ActivepiecesHub.refresh() }
+                }
                 val hubConn = st.connectors.firstOrNull { it.id == ActivepiecesHub.CONNECTOR_ID }
                 val busyState = hubState == ActivepiecesHub.State.INSTALLING || hubState == ActivepiecesHub.State.STARTING
                 FluwyCard {
