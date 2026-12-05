@@ -314,7 +314,8 @@ class TerminalManager(private val ctx: Context, private val sandbox: Sandbox) {
 
         /**
          * Executa um comando do agente no terminal visível, como uma pessoa digitando:
-         * aparece só o comando real. O fim é detectado pelo PROMPT_COMMAND do bash, que emite
+         * aparece o comando real sob o prompt personalizado, sem o invólucro técnico. O fim é detectado
+         * pelo PROMPT_COMMAND do bash, que emite
          * uma sequência OSC 777 invisível com o código de saída (nada de marcadores na tela).
          */
         suspend fun runAgentCommand(command: String, timeoutSec: Long, background: Boolean): Sandbox.ExecResult =
@@ -355,13 +356,16 @@ class TerminalManager(private val ctx: Context, private val sandbox: Sandbox) {
                         "$invocation > $gfluwy/out_$id.log 2>&1 < /dev/null" + if (selfSignal) "; printf '\\033]777;fluwy;done;%s\\007' \"\$?\"" else ""
                     }
                 }
+                val agentCommandFile = File(sandbox.publicFor(key), ".fluwy/agent_current.sh").apply {
+                    parentFile?.mkdirs()
+                    writeText(TerminalCommandDisplay.script(cmd, typed))
+                }
                 val waiter = kotlinx.coroutines.CompletableDeferred<Int>()
                 pending = waiter
-                // IMPORTANTE: apenas \u0015 (mata a linha) + o comando + \r. NÃO enviar '\n' antes
-                // do comando: um '\n' submete uma linha vazia, o bash retorna o prompt e dispara o
-                // OSC de fim (fluwy;done;0) ANTES do comando rodar — completando o waiter com exit 0 e
-                // saída vazia. Era a causa de "executou mas não retornou saída".
-                write("\u0015$typed\r")
+                // IMPORTANTE: apenas \u0015 (mata a linha) + alias + \r. O alias avalia o invólucro
+                // original sem ecoá-lo; o script substitui visualmente essa linha pelo comando real.
+                // NÃO enviar '\n' antes: uma linha vazia dispara o OSC de fim antes do comando.
+                write("\u0015${TerminalCommandDisplay.ALIAS}\r")
                 // Enquanto espera: se a saída parar numa pergunta (y/n, senha, menu), interrompe na hora e avisa o agente,
                 // em vez de esperar o tempo todo e o agente repetir o mesmo comando.
                 var waitingPrompt: String? = null
@@ -395,6 +399,7 @@ class TerminalManager(private val ctx: Context, private val sandbox: Sandbox) {
                         }
                     }
                     if (pending === waiter) pending = null
+                    agentCommandFile.delete()
                 }
                 if (exit == null) { write("\u0003"); delay(500) }
                 val out = if (background) {
@@ -467,6 +472,8 @@ class TerminalManager(private val ctx: Context, private val sandbox: Sandbox) {
             "set +H 2>/dev/null  # sem expansão de histórico: '!' em HTML/JS não quebra comandos\n" +
             "__fluwy_pc() { local e=\$?; (umask 077; printf '%s\\n' \"\$PWD\" > /root/.fluwy/terminal_cwd.tmp && mv -f /root/.fluwy/terminal_cwd.tmp /root/.fluwy/terminal_cwd) 2>/dev/null; printf '\\033]777;fluwy;done;%s\\007' \"\$e\"; return \$e; }\n" +
             "case \"\$PROMPT_COMMAND\" in *__fluwy_pc*) ;; *) PROMPT_COMMAND=\"__fluwy_pc\${PROMPT_COMMAND:+;\$PROMPT_COMMAND}\" ;; esac\n" +
+            TerminalCommandDisplay.promptFunction() + "\n" +
+            TerminalCommandDisplay.aliasLine() + "\n" +
             "# Navegador do app como única fonte de verdade (puppeteer/playwright/selenium não baixam nem abrem Chrome/Firefox)\n" +
             dev.fluwy.app.agent.BrowserRedirect.ENV_EXPORTS)
         runCatching { dev.fluwy.app.agent.BrowserRedirect.installShims(fluwy) }
