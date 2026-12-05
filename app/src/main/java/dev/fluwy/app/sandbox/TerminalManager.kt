@@ -95,6 +95,7 @@ class TerminalManager(private val ctx: Context, private val sandbox: Sandbox) {
             val result = kotlinx.coroutines.CompletableDeferred<Boolean>()
             startResult = result
             promptReady = kotlinx.coroutines.CompletableDeferred()
+            selfSignal = false
             startJob = startupScope.launch {
                 val prepared = runCatching {
                     scriptsLock.withLock { sandbox.prepareScripts() }
@@ -167,7 +168,13 @@ class TerminalManager(private val ctx: Context, private val sandbox: Sandbox) {
             if (!f.isFile && create) { f.parentFile?.mkdirs(); f.writeText(java.util.UUID.randomUUID().toString()) }
             if (f.isFile) f.readText().trim() else null
         }.getOrNull()
-        private fun environmentReplaced(): Boolean = _alive.value && envToken != null && currentEnvToken(create = false) != envToken
+        private fun environmentReplaced(): Boolean {
+            if (!_alive.value || envToken == null) return false
+            val f = File(sandbox.publicFor(key), ".fluwy/env_token")
+            // Arquivo sumiu (limpeza de .fluwy, agente apagou): recria com o token atual. Só é "trocado" se existir com OUTRO valor.
+            if (!f.isFile) { runCatching { f.parentFile?.mkdirs(); f.writeText(envToken!!) }; return false }
+            return runCatching { f.readText().trim() }.getOrNull() != envToken
+        }
 
         fun kill() {
             startJob?.cancel()
@@ -269,9 +276,40 @@ class TerminalManager(private val ctx: Context, private val sandbox: Sandbox) {
         @Volatile private var promptReady = kotlinx.coroutines.CompletableDeferred<Unit>()
         private var startJob: Job? = null
         private var startResult = kotlinx.coroutines.CompletableDeferred<Boolean>().also { it.complete(false) }
+        /** true = o shell não tem o hook de PROMPT_COMMAND (ex.: ash); o fim vem de um printf no próprio comando. */
+        @Volatile private var selfSignal = false
         internal fun onPromptReturned(exit: Int) {
             promptReady.complete(Unit)
             pending?.complete(exit)
+        }
+        internal fun onShellMode(mode: String?) {
+            selfSignal = mode != "hook"
+            promptReady.complete(Unit)
+        }
+
+        private suspend fun awaitPrompt(ms: Long): Boolean = withTimeoutOrNull(ms) { promptReady.await(); true } ?: false
+
+        /**
+         * Garante um shell que responde antes de digitar o comando. Camadas:
+         *  1) espera o sinal do prompt (início lento do proot em aparelho fraco: até 30 s);
+         *  2) shell vivo e mudo: recarrega o hook e, se estiver no ash, troca para o bash; o próprio reparo avisa o modo;
+         *  3) ainda mudo: reinicia o terminal uma vez.
+         */
+        private suspend fun ensureShellReady(): Boolean {
+            val startup = withContext(Dispatchers.Main) { if (!_alive.value) start(); startResult }
+            val started = withTimeoutOrNull(45_000) { startup.await() } ?: false
+            if (!started || !_alive.value) return false
+            if (promptReady.isCompleted || awaitPrompt(30_000)) return true
+            dev.fluwy.app.diag.ActivityLog.write("terminal", "shell vivo sem sinal do prompt; recarregando o hook", key)
+            write("\u0015$REPAIR\r")
+            if (awaitPrompt(10_000)) {
+                // O prompt do próprio reparo ainda vai sinalizar "done"; deixa passar antes do comando real (sem waiter, é ignorado).
+                delay(800); return true
+            }
+            dev.fluwy.app.diag.ActivityLog.write("terminal", "reparo sem resposta; reiniciando o terminal", key)
+            withContext(Dispatchers.Main) { kill(); start() }
+            val again = withTimeoutOrNull(45_000) { startResult.await() } ?: false
+            return again && _alive.value && awaitPrompt(30_000)
         }
 
         /**
@@ -282,13 +320,15 @@ class TerminalManager(private val ctx: Context, private val sandbox: Sandbox) {
         suspend fun runAgentCommand(command: String, timeoutSec: Long, background: Boolean): Sandbox.ExecResult =
             agentLock.withLock {
                 if (environmentReplaced()) withContext(Dispatchers.Main) { kill() }
-                val startup = withContext(Dispatchers.Main) { if (!_alive.value) start(); startResult }
-                // A preparação é assíncrona; iniciar o processo não significa que o prompt do bash já apareceu.
-                val ready = withTimeoutOrNull(12_000) {
-                    if (!startup.await()) false else { promptReady.await(); true }
-                } ?: false
-                if (!ready || !_alive.value) {
-                    return@withLock Sandbox.ExecResult(-1, "Shell não ficou pronto: prompt do bash não foi detectado.", true)
+                if (!ensureShellReady()) {
+                    // Último recurso: o comando RODA mesmo assim, num processo próprio do Linux do chat (sem o PTY visível).
+                    dev.fluwy.app.diag.ActivityLog.write("terminal", "terminal não respondeu; executando direto no Linux do chat", key)
+                    val r = if (background) null else runCatching {
+                        sandbox.exec(InteractivePrompts.ENV + "; " + command, cwd, timeoutSec, sessionId = key)
+                    }.getOrNull()
+                    return@withLock r?.let { Sandbox.ExecResult(it.exitCode, it.output + "\n\n[App] O terminal visível não respondeu; o comando rodou direto no Linux do chat (cd não persiste).", it.timedOut) }
+                        ?: Sandbox.ExecResult(-1, "O terminal do chat não respondeu nem após reiniciar. Abra Computador › Terminal para ver o erro; " +
+                            "se aparecer 'Sandbox não instalado', reinstale em Configurações › Computador.", true)
                 }
                 val id = System.nanoTime().toString(36)
                 val dir = File(sandbox.workspaceFor(key), ".fluwy").apply { mkdirs() }
@@ -312,7 +352,7 @@ class TerminalManager(private val ctx: Context, private val sandbox: Sandbox) {
                         // não depende do tamanho da tela, do scrollback ou de parsing do transcript.
                         // PROMPT_COMMAND é a única fonte do exit code. O segundo OSC aqui emitia
                         // outro marcador (geralmente 0 do printf), que podia ser atribuído ao próximo comando.
-                        "$invocation > $gfluwy/out_$id.log 2>&1 < /dev/null"
+                        "$invocation > $gfluwy/out_$id.log 2>&1 < /dev/null" + if (selfSignal) "; printf '\\033]777;fluwy;done;%s\\007' \"\$?\"" else ""
                     }
                 }
                 val waiter = kotlinx.coroutines.CompletableDeferred<Int>()
@@ -411,7 +451,9 @@ class TerminalManager(private val ctx: Context, private val sandbox: Sandbox) {
         com.termux.terminal.TerminalEmulator.OSC_LISTENER = com.termux.terminal.TerminalEmulator.OscListener { emu, text ->
             // formato: fluwy;done;<exit>
             val parts = text.split(';')
-            if (parts.size >= 3 && parts[0] == "fluwy" && parts[1] == "done") {
+            if (parts.size >= 2 && parts[0] == "fluwy" && parts[1] == "mode") {
+                sessions.values.firstOrNull { s -> runCatching { s.term.emulator === emu }.getOrDefault(false) }?.onShellMode(parts.getOrNull(2))
+            } else if (parts.size >= 3 && parts[0] == "fluwy" && parts[1] == "done") {
                 val code = parts[2].trim().toIntOrNull() ?: 0
                 sessions.values.firstOrNull { s -> runCatching { s.term.emulator === emu }.getOrDefault(false) }?.onPromptReturned(code)
             }
@@ -447,6 +489,13 @@ class TerminalManager(private val ctx: Context, private val sandbox: Sandbox) {
     fun closeAll() { main.post { sessions.values.forEach { it.kill() }; sessions.clear(); _count.value = 0 } }
 
     companion object {
+        /**
+         * Reparo digitado quando o shell está vivo mas não sinaliza o prompt: recarrega o hook; se for o ash e houver
+         * bash, troca para o bash (cujo PROMPT_COMMAND sinaliza sozinho); senão informa o modo ("hook" ou vazio).
+         */
+        const val REPAIR = ". /root/.fluwy/hook.sh 2>/dev/null; " +
+            "if [ -z \"\$BASH_VERSION\" ] && command -v bash >/dev/null 2>&1; then exec bash --rcfile /root/.bashrc -i; fi; " +
+            "__m=self; [ -n \"\$BASH_VERSION\" ] && case \"\$PROMPT_COMMAND\" in *__fluwy_pc*) __m=hook ;; esac; printf '\\033]777;fluwy;mode;%s\\007' \"\$__m\""
         fun shQuote(s: String) = "'" + s.replace("'", "'\\''") + "'"
     }
 }
