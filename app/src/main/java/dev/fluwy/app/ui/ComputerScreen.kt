@@ -137,7 +137,12 @@ private fun ExecutionsPane(sessionId: String) {
                 val (label, color) = when (e.status) {
                     dev.fluwy.app.agent.ToolExecutionManager.Status.QUEUED -> "aguardando" to c.ink3
                     dev.fluwy.app.agent.ToolExecutionManager.Status.RUNNING -> "executando" to c.accent
-                    dev.fluwy.app.agent.ToolExecutionManager.Status.COMPLETED -> (if (exit != null && exit != "0") "concluído com avisos" else "concluído") to c.ok
+                    // exit -1 = não rodou ou estourou o tempo: é falha, não "aviso".
+                    dev.fluwy.app.agent.ToolExecutionManager.Status.COMPLETED -> when {
+                        exit == "-1" -> "não executou" to c.err
+                        exit != null && exit != "0" -> "terminou com erro (exit $exit)" to c.warn
+                        else -> "concluído" to c.ok
+                    }
                     dev.fluwy.app.agent.ToolExecutionManager.Status.FAILED -> "falhou" to c.err
                     dev.fluwy.app.agent.ToolExecutionManager.Status.CANCELLED -> "cancelado" to c.ink3
                 }
@@ -149,7 +154,12 @@ private fun ExecutionsPane(sessionId: String) {
                         Text((if (exit != null) "exit $exit · " else "") + "%.1fs · ".format(secs) +
                             java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ROOT).format(java.util.Date(e.startedAt)), fontSize = 11.sp, color = c.ink3)
                     }
-                    Text((if (e.tool == "shell") "$ " else e.tool + " ") + e.arguments.replace('\n', ' ').take(if (open == e.id) 1000 else 140),
+                    // Mostra o comando digitado, não o JSON dos argumentos.
+                    val shown = remember(e.arguments) {
+                        runCatching { kotlinx.serialization.json.Json.parseToJsonElement(e.arguments).let { (it as kotlinx.serialization.json.JsonObject)["command"]!!.let { v -> (v as kotlinx.serialization.json.JsonPrimitive).content } } }
+                            .getOrDefault(e.arguments)
+                    }
+                    Text((if (e.tool == "shell") "$ " else e.tool + " ") + shown.replace('\n', ' ').take(if (open == e.id) 1000 else 140),
                         fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = c.ink, maxLines = if (open == e.id) 20 else 2, overflow = TextOverflow.Ellipsis)
                     if (open == e.id) {
                         Spacer(Modifier.height(6.dp))

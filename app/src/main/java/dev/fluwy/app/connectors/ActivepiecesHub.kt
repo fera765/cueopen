@@ -159,7 +159,11 @@ object ActivepiecesHub {
             val stamp = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date())
             logLine("== Mini-hub de conectores · $stamp · ${android.os.Build.MODEL} · Android ${android.os.Build.VERSION.RELEASE} ==\n")
             logLine("Instalando o Node.js no Linux do app (~50 MB, uma vez só)…\n")
-            val r = sandbox.exec("apk add --no-cache nodejs npm 2>&1 | tail -n 4; node --version && npm --version",
+            val r = sandbox.exec(
+                // Outro apk em andamento (sandbox instalando pacotes, agente com apk add) trava o banco: espera e tenta de novo.
+                "for i in 1 2 3 4 5 6; do apk add --no-cache nodejs npm > /tmp/apk_hub.log 2>&1 && break; " +
+                    "if grep -q 'Unable to lock database' /tmp/apk_hub.log; then echo 'apk ocupado; tentando de novo em 10 s…'; sleep 10; else break; fi; done; " +
+                    "tail -n 4 /tmp/apk_hub.log; node --version && npm --version",
                 cwd = "/tmp", timeoutSec = 1200, onOutput = { logLine(it) }, idleTimeoutSec = 600)
             if (r.exitCode != 0 || !nodeInstalled()) error(if (r.timedOut) "tempo esgotado" else "apk add nodejs npm falhou (código ${r.exitCode})")
             removeOldHub()
