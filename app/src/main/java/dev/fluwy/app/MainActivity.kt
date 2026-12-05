@@ -280,6 +280,17 @@ fun FluwyNav(nav: NavHostController, startOnboarding: Boolean) {
         composable("uiconnector/edit/{id}") { e -> UiConnectorEditorScreen(nav, e.arguments!!.getString("id")!!) }
         composable("uiconnector/{id}") { e -> UiConnectorScreen(nav, e.arguments!!.getString("id")!!) }
         composable("settings") { SettingsScreen(nav) }
+        composable("settings/about") { SettingsAboutScreen(nav) }
+        composable("settings/ai") { SettingsAiScreen(nav) }
+        composable("settings/voice") { SettingsVoiceScreen(nav) }
+        composable("settings/device") { SettingsDeviceScreen(nav) }
+        composable("settings/network") { SettingsNetworkScreen(nav) }
+        composable("settings/diagnostics") { SettingsDiagnosticsScreen(nav) }
+        composable("settings/data") { SettingsDataScreen(nav) }
+        composable("settings/notifications") { dev.fluwy.app.ui.settings.NotificationsScreen(nav) }
+        composable("settings/avatar") { dev.fluwy.app.ui.settings.AvatarScreen(nav) }
+        composable("settings/approvals") { dev.fluwy.app.ui.settings.ApprovalsScreen(nav) }
+        composable("settings/appearance") { dev.fluwy.app.ui.settings.AppearanceScreen(nav) }
         composable("proxy") { ProxyScreen(nav) }
         composable("error_logs") { dev.fluwy.app.ui.settings.ErrorLogsScreen(nav) }
         composable("prompts") { dev.fluwy.app.ui.settings.PromptsScreen(nav) }

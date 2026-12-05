@@ -412,8 +412,14 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
         add(tool("webapi_call", "Chama uma Web API do hub e recebe JSON estruturado (com paginação: passe page/next_page). Roda num WebView separado, com a sessão e o proxy do browser. " +
             "args = objeto JSON com EXATAMENTE os nomes de parâmetro da API (veja webapi_list ou o bloco 'Web APIs do hub' do prompt); obrigatórios marcados. Ações externas (enviar, apagar) exigem confirmed=true só quando o usuário pediu. Binários (imagem/áudio) voltam como arquivo em webapi_files/.",
             buildJsonObject { put("api", str("slug da API (veja webapi_list)")); put("args", str("Argumentos em JSON, ex.: {\"query\":\"notebook\",\"page\":1}")) }, listOf("api")))
-        add(tool("web_fetch", "Lê uma página por HTTP e devolve só o texto principal (sem menus/rodapés), bem menor que um snapshot do browser. Se vier pouco texto (site com JS/login), use browser_navigate.",
-            buildJsonObject { put("url", str("URL http(s) completa")); put("max_chars", int("Limite de caracteres (padrão 12000, máx. 40000)")) }, listOf("url")))
+        add(tool("web_fetch", dev.fluwy.app.prompts.Prompts.render("lince.schema_fetch"),
+            buildJsonObject { put("url", str("URL http(s) completa")); put("max_chars", int("Limite de caracteres (padrão 12000, máx. 40000)"))
+                put("mode", str("auto (padrão), http ou render (força o navegador invisível)")); put("from_browser", bool("true = lê a página aberta agora no seu browser (sem url)")) }))
+        add(tool("web_map", dev.fluwy.app.prompts.Prompts.render("lince.schema_map"),
+            buildJsonObject { put("url", str("URL do site")); put("search", str("Filtro opcional por palavra")); put("limit", int("Máximo de URLs (padrão 120)")) }, listOf("url")))
+        add(tool("web_crawl", dev.fluwy.app.prompts.Prompts.render("lince.schema_crawl"),
+            buildJsonObject { put("url", str("Página inicial")); put("max_pages", int("Páginas (padrão 10, máx. 25)"))
+                put("include_paths", str("Opcional: caminhos separados por vírgula, ex.: /blog/*,/docs/*")); put("max_chars", int("Caracteres devolvidos no resumo (padrão 14000)")) }, listOf("url")))
     }
     if (web) {
         add(tool("browser_network", "Mostra as requisições da página: método, URL, status, tempo, headers e os payloads fetch/XHR capturados (com limite de tamanho). Útil para descobrir de qual API um dado vem.", buildJsonObject { put("filter", str("Filtro opcional: texto contido na URL")) }))

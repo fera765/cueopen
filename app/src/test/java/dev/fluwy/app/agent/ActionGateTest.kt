@@ -58,4 +58,12 @@ class ActionGateTest {
         val b = ActionGate.approvalKey("browser_click", "{\"index\":7}", "Comprar  agora", "loja.com")
         assertEquals(a.replace("  ", " "), b.replace("  ", " "))
     }
+
+    @Test fun policyBlockWinsEvenInAutoMode() {
+        val cat = ActionGate.Category.PURCHASE
+        org.junit.Assert.assertEquals(ActionGate.Policy.BLOCK, ActionGate.policy("auto", emptyList(), listOf("purchase"), cat))
+        org.junit.Assert.assertEquals(ActionGate.Policy.ASK, ActionGate.policy("ask", listOf("purchase"), emptyList(), cat))
+        org.junit.Assert.assertEquals(ActionGate.Policy.AUTO, ActionGate.policy("ask", listOf("send"), null, cat))
+        org.junit.Assert.assertEquals(ActionGate.Policy.AUTO, ActionGate.policy("auto", listOf("purchase"), null, cat))
+    }
 }

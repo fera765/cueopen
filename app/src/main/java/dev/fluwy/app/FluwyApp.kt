@@ -184,6 +184,7 @@ class FluwyApp : Application() {
             owner?.sectionId?.let { "section_$it" } ?: s?.squadParentId
         }
         // Tudo de uma Seção é compartilhado: workspace (acima) e cofre de dados seguros (e-mail, senha, API key).
+        dev.fluwy.app.vault.EnvVault(this).let { env -> dev.fluwy.app.agent.SecretVault.global = { env.secrets() } }
         dev.fluwy.app.agent.SecretVault.scopeOf = { sid -> store.session(sid)?.sectionId?.let { "section_$it" } }
         dev.fluwy.app.agent.BuildSquad.dir = java.io.File(filesDir, "squads")
         // Fluxos (estilo n8n): carrega e reagenda os gatilhos de horário ativos.

@@ -41,4 +41,20 @@ class EvolutionCoreFocusTest {
         Evolution.onTaskEnd("r1", true, 0)  // sem repo: só não deve lançar
         assertEquals("", Evolution.typeFor("r1"))
     }
+
+    @Test fun `healthy demoted tool gets its rule removed`() {
+        val existing = """{"params":{},"rules":[{"when":{"tool":"file_read","failRateAbove":0.3},"set":{"order:file_read":-1}}],"canary":{"tasks":5}}"""
+        val ms = (1..10).map { EvoMetric(it.toLong(), true, 1, 1) }
+        val p = AutoProposal.propose(ms, EvoState(enabled = true), AutoProposal.DAY_MS, existing)!!
+        assertTrue(p.goal.startsWith("Reabilitar file_read"))
+        assertFalse(p.change.content!!.contains("order:file_read"))
+    }
+
+    @Test fun `severe loops can propose before a day but mild ones wait`() {
+        val severe = (1..10).map { EvoMetric(it.toLong(), false, 1, 1, repeats = mapOf("file_read" to 1)) }
+        assertTrue(AutoProposal.propose(severe, EvoState(enabled = true), AutoProposal.DAY_MS / 2) != null)
+        val mild = (1..10).map { EvoMetric(it.toLong(), false, 1, 1, mapOf("file_read" to 1)) }
+        assertNull(AutoProposal.propose(mild, EvoState(enabled = true), AutoProposal.DAY_MS / 2))
+        assertNull(AutoProposal.propose(severe, EvoState(enabled = true), AutoProposal.DAY_MS / 8))
+    }
 }

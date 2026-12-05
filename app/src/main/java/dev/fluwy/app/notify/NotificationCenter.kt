@@ -77,6 +77,7 @@ object NotificationCenter {
 
     fun init(application: Application) {
         app = application
+        NotifyPrefs.init(application)
         val nm = app.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH_ATTENTION, "Precisa de você (aprovações e perguntas)", NotificationManager.IMPORTANCE_HIGH)
             .apply { description = "Aprovações de pagamento, compra, envio, perguntas do agente e pedidos de segurança." })
@@ -124,7 +125,10 @@ object NotificationCenter {
              focus: String? = null, flowId: String? = null, runId: String? = null, taskId: String? = null) {
         if (!::app.isInitialized) return
         val now = System.currentTimeMillis()
-        val (record, show) = decide(priority, foreground, lastByKey[dedupeKey], sessionId?.let { lastBySession[it] }, now)
+        val (record, show0) = decide(priority, foreground, lastByKey[dedupeKey], sessionId?.let { lastBySession[it] }, now)
+        // Preferências do usuário (Configurações › Notificações): o histórico registra, o sistema só se permitido.
+        val allowed = NotifyPrefs.allowSystem(category.name, priority == Priority.CRITICAL)
+        val show = show0 && allowed
         if (!record) return
         lastByKey[dedupeKey] = now
         if (lastByKey.size > 500) lastByKey.entries.removeIf { now - it.value > DEDUPE_MS }
@@ -138,8 +142,9 @@ object NotificationCenter {
         val rich = detail.isNotBlank() || view.isNotBlank() || route != null
         // Chat aberto e visível: o usuário já está vendo; nada de bandeja nem aviso.
         if (seen) return
-        if (rich) _live.tryEmit(entry)
+        if (rich && allowed && NotifyPrefs.state.value.inAppBanner) _live.tryEmit(entry)
         // Com quadro/rota: sempre vai para o sistema (o aviso dentro do app não fica no histórico do Android).
+        if (!allowed) return
         if (!show && !(rich && priority != Priority.SILENT)) return
         sessionId?.let { lastBySession[it] = now }
         val nm = app.getSystemService(NotificationManager::class.java)

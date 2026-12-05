@@ -35,6 +35,7 @@ import dev.fluwy.app.connectors.Connectors
 import dev.fluwy.app.connectors.ActivepiecesHub
 import dev.fluwy.app.data.Connector
 import dev.fluwy.app.ui.theme.Fluwy
+import dev.fluwy.app.ui.kit.kitBleed
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -102,20 +103,25 @@ fun ConnectorsScreen(nav: NavController) {
     Scaffold(containerColor = c.bg, topBar = { FluwyTopBar("Conectores", { nav.popBackStack() }) {
         IconButton({ custom = true }) { Icon(Icons.Rounded.Add, "Conector personalizado") }
     } }) { pad ->
-        LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item { ConnectorsHero(nav) }
             item {
                 UiConnectorsSection(nav)
             }
             item {
-                SectionLabel("Apps (Activepieces)")
-                Text("Gmail, Drive, Planilhas, Slack, Notion, GitHub e mais de 600 apps, com login do próprio serviço. Roda no próprio aparelho, leve: cada conector é baixado só quando usado.",
-                    fontSize = 13.sp, color = c.ink2)
+                dev.fluwy.app.ui.kit.KitHeader("Apps (Activepieces)")
+                dev.fluwy.app.ui.kit.KitNote("Mais de 600 apps com o login do próprio serviço. Cada conector é baixado só quando o agente usa.")
+                Spacer(Modifier.height(8.dp))
             }
             item {
                 val hubState by ActivepiecesHub.state.collectAsStateWithLifecycle()
                 val hubLog by ActivepiecesHub.log.collectAsStateWithLifecycle()
                 var hubLogOpen by remember { mutableStateOf(false) }
                 LaunchedEffect(Unit) { ActivepiecesHub.refresh(); dev.fluwy.app.connectors.HubConnectors.syncConnector(app.store) }
+                // Enquanto mostra "Iniciando…", confere a saúde de verdade a cada 2 s (o processo pode já estar no ar).
+                LaunchedEffect(hubState) {
+                    while (hubState == ActivepiecesHub.State.STARTING) { kotlinx.coroutines.delay(2000); ActivepiecesHub.refresh() }
+                }
                 val hubConn = st.connectors.firstOrNull { it.id == ActivepiecesHub.CONNECTOR_ID }
                 val busyState = hubState == ActivepiecesHub.State.INSTALLING || hubState == ActivepiecesHub.State.STARTING
                 FluwyCard {
@@ -194,7 +200,7 @@ fun ConnectorsScreen(nav: NavController) {
             }
             // O hub aparece como os conectores dele (seção acima), não como um conector único.
             val shown = st.connectors.filter { it.gatewayRef != ActivepiecesHub.REF }
-            if (shown.isNotEmpty()) item { SectionLabel("Seus conectores") }
+            if (shown.isNotEmpty()) item { dev.fluwy.app.ui.kit.KitHeader("Servidores MCP", shown.size) }
             items(shown, key = { it.id }) { conn ->
                 val connected = conn.connectedAt != null
                 val toolsCount = runCatching { org.json.JSONArray(conn.toolsJson ?: "[]").length() }.getOrDefault(0)
@@ -299,11 +305,9 @@ private fun HubConnectionsSection(nav: NavController, running: Boolean) {
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            SectionLabel("Seus apps conectados")
+            dev.fluwy.app.ui.kit.KitHeader("Seus apps conectados")
             Spacer(Modifier.weight(1f))
-            Box(Modifier.clip(CircleShape).background(c.ink).clickable { nav.navigate("hubcatalog") }.padding(horizontal = 14.dp, vertical = 7.dp)) {
-                Text("+ Adicionar conector", color = c.bg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            }
+            Text("Adicionar", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clip(CircleShape).clickable { nav.navigate("hubcatalog") }.padding(horizontal = 8.dp, vertical = 4.dp))
         }
         when {
             !running -> Text("Instale os conectores (acima) para conectar seus apps.", fontSize = 12.sp, color = c.ink3)
@@ -339,6 +343,42 @@ private fun HubConnectionsSection(nav: NavController, running: Boolean) {
                     }
                 }
             }
+        }
+    }
+}
+
+
+/** Topo da tela: destaques em carrossel + catálogo em colunas, no padrão do Kit. */
+@Composable
+private fun ConnectorsHero(nav: NavController) {
+    val hub = FluwyApp.instance.uiConnectors
+    val catalog = remember { runCatching { dev.fluwy.app.connectors.HubApi.catalog() }.getOrDefault(emptyList()) }
+    fun pick(vararg keys: String) = keys.mapNotNull { k -> catalog.firstOrNull { it.name.endsWith("piece-$k") } }
+    val featured = hub.connectors.take(4).map { uc ->
+        dev.fluwy.app.ui.kit.KitFeature(uc.spec.id, uc.spec.name, uc.spec.description, androidx.compose.ui.graphics.Color(uc.spec.accent), Icons.Rounded.Cable) {
+            nav.navigate("uiconnector/${uc.spec.id}")
+        }
+    } + pick("gmail", "notion").map { p ->
+        dev.fluwy.app.ui.kit.KitFeature(p.name, p.displayName, p.description, dev.fluwy.app.ui.kit.KitHue.of(p.name), Icons.Rounded.Hub, p.logoUrl.ifBlank { null }) { nav.navigate("hubcatalog") }
+    }
+    Column(Modifier.kitBleed()) {
+        dev.fluwy.app.ui.kit.KitHeroCarousel(featured)
+    }
+    Column {
+        Spacer(Modifier.height(18.dp))
+        Text("Dê ferramentas aos agentes", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 6.dp))
+        Text("Conecte um serviço e eles passam a ler e agir nele.", fontSize = 15.sp, color = Fluwy.c.ink2, modifier = Modifier.padding(start = 6.dp, top = 2.dp))
+    }
+    listOf(
+        "Desenvolvimento" to pick("github", "gitlab", "bitbucket", "vercel", "supabase", "cloudflare"),
+        "Produtividade" to pick("notion", "google-sheets", "google-drive", "google-calendar", "airtable", "todoist"),
+        "Comunicação" to pick("gmail", "slack", "discord", "telegram-bot", "whatsapp", "microsoft-teams"),
+    ).filter { it.second.isNotEmpty() }.forEach { (title, pieces) ->
+        dev.fluwy.app.ui.kit.KitHeader(title, action = "Ver todos") { nav.navigate("hubcatalog") }
+        Box(Modifier.kitBleed()) {
+            dev.fluwy.app.ui.kit.KitPagedList(pieces.map { p ->
+                dev.fluwy.app.ui.kit.KitCatalogItem(p.name, p.displayName, p.description, dev.fluwy.app.ui.kit.KitHue.of(p.name), logoUrl = p.logoUrl.ifBlank { null }) { nav.navigate("hubcatalog") }
+            })
         }
     }
 }

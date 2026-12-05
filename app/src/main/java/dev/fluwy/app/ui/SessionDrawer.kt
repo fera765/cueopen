@@ -212,9 +212,7 @@ internal fun ShortcutTile(sc: DrawerShortcut, modifier: Modifier) {
     Column(modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = sc.onClick).padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box {
             val tint = Color(sc.tint)
-            Box(Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(tint.copy(alpha = if (c.dark) 0.18f else 0.14f)), contentAlignment = Alignment.Center) {
-                Icon(sc.icon, null, Modifier.size(20.dp), tint = tint)
-            }
+            dev.fluwy.app.ui.kit.KitTile(sc.icon, tint, 42.dp)
             // Selo redondo de tamanho fixo: o número se ajusta ao círculo (até "99+"), o círculo nunca cresce.
             if (sc.badge != null) {
                 val n = sc.badge.toIntOrNull()

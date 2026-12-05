@@ -11,7 +11,7 @@ object SourceOrder {
         fun line() = "- $name: ${what.replace(Regex("\\s+"), " ").trim().take(160)} → $how"
     }
 
-    val WEB_TOOLS = setOf("web_search", "web_fetch", "browser_navigate")
+    val WEB_TOOLS = setOf("web_search", "web_fetch", "web_map", "web_crawl", "browser_navigate")
 
     /** Camada da ferramenta na ordem de fontes: 0 API Hub, 1 conectores, 2 demais, 3 web/browser. */
     fun tier(tool: String): Int = when {

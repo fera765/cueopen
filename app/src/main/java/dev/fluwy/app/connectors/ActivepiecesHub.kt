@@ -110,7 +110,10 @@ object ActivepiecesHub {
     }
 
     suspend fun refresh(): State = withContext(Dispatchers.IO) {
-        if (_state.value == State.INSTALLING || _state.value == State.STARTING) return@withContext _state.value
+        if (_state.value == State.INSTALLING) return@withContext _state.value
+        // STARTING só vale enquanto um start() segura o mutex; se o start foi cancelado (tela fechada no meio),
+        // o estado ficaria preso em "Iniciando…" mesmo com o processo no ar.
+        if (_state.value == State.STARTING && mutex.isLocked && !healthy()) return@withContext _state.value
         _state.value = when {
             !installed() -> State.NOT_INSTALLED
             healthy() -> State.RUNNING
@@ -239,7 +242,16 @@ object ActivepiecesHub {
         }
     } }
 
-    suspend fun start(): Boolean = mutex.withLock { withContext(Dispatchers.IO) { startLocked() } }
+    suspend fun start(): Boolean = mutex.withLock {
+        withContext(Dispatchers.IO) {
+            try { startLocked() } finally {
+                // Cancelado ou falhou sem atualizar: nunca deixa "Iniciando…" para trás.
+                if (_state.value == State.STARTING) withContext(kotlinx.coroutines.NonCancellable) {
+                    _state.value = if (healthy()) State.RUNNING else if (installed()) State.STOPPED else State.NOT_INSTALLED
+                }
+            }
+        }
+    }
 
     private suspend fun startLocked(): Boolean {
         copyScript()
@@ -282,7 +294,7 @@ object ActivepiecesHub {
     /** Garante o mini-hub no ar (instala o Node na primeira vez, se o Linux do app já existe). */
     suspend fun ensureRunning(): Boolean {
         touch()
-        if (healthy() && proc?.isAlive == true) return true
+        if (healthy() && proc?.isAlive == true) { if (_state.value != State.RUNNING) _state.value = State.RUNNING; return true }
         if (!installed() && !(sandboxReady() && install())) return false
         return start()
     }
@@ -332,6 +344,7 @@ object ActivepiecesHub {
             once()
         }
         touch()
+        if (_state.value != State.RUNNING) _state.value = State.RUNNING
         val o = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull()
         if (code !in 200..299) throw MiniHubError((o?.get("error") as? JsonPrimitive)?.contentOrNull ?: "HTTP $code", code)
         o ?: throw MiniHubError("Resposta inválida do mini-hub")

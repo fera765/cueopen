@@ -29,7 +29,7 @@ fun AgentIdentityPanel(a: AgentProfile, onChange: (AgentProfile) -> Unit) {
     val c = Fluwy.c
     // O avatar do agente geral não é configurado aqui: o usuário pede a troca no chat (ferramenta agent_set_avatar).
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) { AgentFace(Color(a.color), a.face, 72.dp) }
-    Text("Para trocar o avatar, peça no chat (ex.: \"mude seu avatar para a coruja azul\").", fontSize = 12.sp, color = c.ink3)
+    Text("Para trocar o avatar: Configurações › Avatar do agente (ou peça no chat).", fontSize = 12.sp, color = c.ink3)
     FluwyField(a.name, { onChange(a.copy(name = it.take(AgentConfigRules.MAX_NAME))) }, "Nome do agente")
     FluwyField(a.mission, { onChange(a.copy(mission = it)) }, "Missão em uma frase (aparece nas seções e na autonomia)")
 }

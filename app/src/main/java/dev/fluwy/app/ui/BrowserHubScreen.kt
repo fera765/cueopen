@@ -68,7 +68,7 @@ private fun AgentBrowsersTab(nav: NavController) {
     val app = FluwyApp.instance
     val st by app.store.state.collectAsStateWithLifecycle()
     val c = Fluwy.c
-    val open = remember(st.sessions.size) { app.openBrowsers().filterKeys { it != BrowserFeatures.LOGIN_BROWSER_KEY && !dev.fluwy.app.browser.WebApiPool.isPoolKey(it) && it != dev.fluwy.app.browser.WebApiRunner.WA_KEY } }
+    val open = remember(st.sessions.size) { app.openBrowsers().filterKeys { it != BrowserFeatures.LOGIN_BROWSER_KEY && !dev.fluwy.app.browser.WebApiPool.isPoolKey(it) && it != dev.fluwy.app.browser.WebApiRunner.WA_KEY && it != dev.fluwy.app.lince.LinceRender.KEY } }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Text("Cada chat/agente tem o PRÓPRIO browser (abas, histórico e estado independentes). Só as sessões de login e os User Scripts abaixo são globais, e cada um respeita os agentes autorizados.",

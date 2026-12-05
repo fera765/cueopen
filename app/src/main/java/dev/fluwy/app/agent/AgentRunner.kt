@@ -458,7 +458,7 @@ class AgentRunner(
         // Política por ferramenta do conector (como no Executor): "ask" sempre pede aprovação; "allow" nunca pede.
         val mcpPolicy = if (call.name.startsWith("mcp_")) dev.fluwy.app.connectors.Connectors.policyFor(store, call.name) else null
         if (mcpPolicy == dev.fluwy.app.connectors.Connectors.POLICY_ALLOW) return null
-        if (agent?.confirmMode == "auto" && mcpPolicy != dev.fluwy.app.connectors.Connectors.POLICY_ASK) return null
+        if (agent?.confirmMode == "auto" && agent.blockCategories.isEmpty() && mcpPolicy != dev.fluwy.app.connectors.Connectors.POLICY_ASK) return null
         val args = runCatching { json.parseToJsonElement(call.argsJson).jsonObject }.getOrNull()
         fun arg(k: String) = runCatching { args?.get(k)?.jsonPrimitive?.content }.getOrNull().orEmpty()
         var host: String? = null
@@ -478,7 +478,10 @@ class AgentRunner(
         }
         val category = ActionGate.classify(call.name, label)
             ?: (if (mcpPolicy == dev.fluwy.app.connectors.Connectors.POLICY_ASK) ActionGate.Category.SEND else null) ?: return null
-        if (mcpPolicy != dev.fluwy.app.connectors.Connectors.POLICY_ASK && !ActionGate.requiresConfirmation(agent?.confirmMode, agent?.confirmCategories, category)) return null
+        val policy = ActionGate.policy(agent?.confirmMode, agent?.confirmCategories, agent?.blockCategories, category)
+        if (policy == ActionGate.Policy.BLOCK)
+            return ToolResult(dev.fluwy.app.prompts.Prompts.render("gate.blocked", mapOf<String, Any?>("category" to category.label)))
+        if (mcpPolicy != dev.fluwy.app.connectors.Connectors.POLICY_ASK && policy == ActionGate.Policy.AUTO) return null
         val key = ActionGate.approvalKey(call.name, normArgs(call.argsJson), label, host)
         val now = System.currentTimeMillis()
         val recent = sess.items.filterIsInstance<ChatItem.Approval>()
@@ -1081,7 +1084,7 @@ class AgentRunner(
     /** Schemas de TODAS as ferramentas (como o modelo as recebe), para o arquivo "Dados" das Configurações. */
     fun toolSchemasForExport(): String = tools(null, allowMultiAgent = true).toString()
 
-    internal val SQUAD_WORKER_TOOLS = setOf("file_read", "file_write", "file_edit", "file_list", "file_search", "shell", "web_search", "web_fetch",
+    internal val SQUAD_WORKER_TOOLS = setOf("file_read", "file_write", "file_edit", "file_list", "file_search", "shell", "web_search", "web_fetch", "web_map", "web_crawl",
         "browser_navigate", "browser_read", "browser_snapshot", "browser_scroll", "browser_wait_for", "browser_console", "browser_js",
         "update_plan", "notes_write", "finish", "complete_step", "tools_load")
 

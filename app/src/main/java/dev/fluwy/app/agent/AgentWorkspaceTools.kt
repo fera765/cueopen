@@ -302,18 +302,6 @@ internal suspend fun AgentRunner.workspaceTools(inv: ToolInvocation): String? = 
             // Busca direta bloqueada/vazia: abre a busca no browser na hora, sem o agente precisar tentar de novo.
             if (r.startsWith("ERRO") || r.startsWith("Nenhum resultado na busca")) browserFallback(sessionId, s("query"), r, 9_000) else r
         }
-        "web_fetch" -> {
-            val url = SecretVault.resolve(sessionId, s("url")).trim()
-            val max = (i("max_chars") ?: 12_000).coerceIn(2_000, 40_000)
-            dev.fluwy.app.web.WebTools.fetch(url, max).let { r ->
-                // Erro ou página que depende de JS/login: segue automaticamente pelo browser.
-                val missing = Regex("^ERRO: HTTP (404|410)\\b").containsMatchIn(r)
-                val failed = (r.startsWith("ERRO") && !r.startsWith("ERRO: informe") && !missing) || r.contains("[Pouco texto extraído")
-                if (failed) browserFallback(sessionId, url, r, max.coerceAtMost(20_000))
-                else if (missing) r + "\n" + dev.fluwy.app.prompts.Prompts.render("web_fetch.not_found_hint")
-                else r
-            }
-        }
         "file_list" -> {
             val path = s("path").trim()
             val root = sandbox.workspaceFor(sessionId)
