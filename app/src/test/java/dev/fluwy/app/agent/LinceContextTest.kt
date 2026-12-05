@@ -60,4 +60,24 @@ class LinceContextTest {
         assertFalse(safe.text.contains("mateus@example.com"))
         assertFalse(safe.title.contains("antiga123"))
     }
+
+    @Test fun `notes for prompt keep goal at the top and latest state at the end`() {
+        val notes = "# Objetivo: migrar o app\n" + (1..400).joinToString("\n") { "passo $it concluído" } + "\nPRÓXIMO: publicar"
+        val out = LinceContext.notesForPrompt(notes, 1_000)
+        assertTrue(out.length <= 1_000)
+        assertTrue(out.startsWith("# Objetivo: migrar o app"))
+        assertTrue(out.endsWith("PRÓXIMO: publicar"))
+        assertTrue(out.contains("notes_read"))
+        assertEquals("curto", LinceContext.notesForPrompt("curto", 1_000))
+    }
+
+    @Test fun `knowledge passage follows the query instead of the document start`() {
+        val doc = (1..30).joinToString("\n\n") { "Parágrafo genérico número $it sobre outros assuntos." } +
+            "\n\nA senha do wifi do escritório fica na recepção com o porteiro."
+        val out = LinceContext.bestPassage(doc, "onde fica a senha do wifi", 300)
+        assertTrue(out.length <= 300)
+        assertTrue(out.contains("wifi do escritório"))
+        assertEquals(doc.take(120), LinceContext.bestPassage(doc, "", 120))
+    }
 }
+

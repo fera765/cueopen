@@ -83,6 +83,8 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
     }
     androidx.activity.compose.BackHandler(enabled = session.connectorBuilder) { goBack() }
     val agent = st.agents.firstOrNull { it.id == session.agentId }
+    // Rosto exibido: chat comum usa o avatar do agente geral (antes ficava sem avatar ou com o padrão).
+    val faceAgent = dev.fluwy.app.data.GeneralAgent.resolve(st, session.agentId)
     val activeUiConnectors = app.uiConnectors.connectors.filter { app.uiConnectors.usableBy(it, agent) }
     val activeMcpConnectors = st.connectors.filter { it.enabled && it.connectedAt != null && it.toolsJson != null }
     val activity by app.agent.activity.collectAsStateWithLifecycle()
@@ -182,7 +184,7 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
             navigationIcon = { IconButton({ onMenu() }) { SidebarIcon() } },
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (agent != null) { AnimatedAgentFace(Color(agent.color), agent.face, 24.dp, state = when { running -> dev.fluwy.app.ui.mascot.MascotState.THINKING; session.status == SessionStatus.SLEEPING -> dev.fluwy.app.ui.mascot.MascotState.SLEEPING; else -> dev.fluwy.app.ui.mascot.MascotState.IDLE }); Spacer(Modifier.width(8.dp)) }
+                    run { AnimatedAgentFace(Color(faceAgent.color), faceAgent.face, 24.dp, state = when { running -> dev.fluwy.app.ui.mascot.MascotState.THINKING; session.status == SessionStatus.SLEEPING -> dev.fluwy.app.ui.mascot.MascotState.SLEEPING; else -> dev.fluwy.app.ui.mascot.MascotState.IDLE }); Spacer(Modifier.width(8.dp)) }
                     Column { Text(session.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
                         specialist?.let { Text("Especialista · skill $it", style = MaterialTheme.typography.labelSmall, color = c.ink3, maxLines = 1) } }
                 }
@@ -233,7 +235,7 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
                 if (f.isFile) mediaOpen = f.absolutePath
                 else android.widget.Toast.makeText(ctx, "Arquivo não encontrado: ${p.substringAfterLast('/')}", android.widget.Toast.LENGTH_SHORT).show()
             }
-            androidx.compose.runtime.CompositionLocalProvider(LocalChatPersona provides ChatPersona.of(agent), LocalOpenFile provides openFile) {
+            androidx.compose.runtime.CompositionLocalProvider(LocalChatPersona provides ChatPersona.of(faceAgent), LocalOpenFile provides openFile) {
             val onOpenComputer: (String) -> Unit = remember(sessionId) { { tab -> nav.navigate("computer/$sessionId?tab=$tab") } }
             val onOpenMedia: (String) -> Unit = remember { { mediaOpen = it } }
             // Editar mensagem do usuário: revert até antes dela e reenvio (EditRevertDialog / AgentEditRevert).

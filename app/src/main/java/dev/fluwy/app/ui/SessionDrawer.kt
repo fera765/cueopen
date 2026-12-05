@@ -78,22 +78,32 @@ internal fun SessionDrawer(nav: NavController, sessions: List<Session>, agents: 
             .sortedByDescending { it.updatedAt }
     }
     val groups = remember(filtered) { filtered.groupBy { dayGroup(it.updatedAt) } }
+    // Seleção múltipla: apagar vários chats e seções de uma vez.
+    var selecting by remember { mutableStateOf(false) }
+    var selChats by remember { mutableStateOf(emptySet<String>()) }
+    var selSections by remember { mutableStateOf(emptySet<String>()) }
+    var confirmBulk by remember { mutableStateOf(false) }
+    fun exitSelection() { selecting = false; selChats = emptySet(); selSections = emptySet() }
+    androidx.compose.runtime.LaunchedEffect(drawerOpen) { if (!drawerOpen) exitSelection() }
+    androidx.activity.compose.BackHandler(enabled = selecting && drawerOpen) { exitSelection() }
     fun go(r: String) { onClose(); nav.navigate(r) }
     val skillList by FluwyApp.instance.skills.skills.collectAsState()
     val skillCount = skillList.size
     Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp)) {
         // Cabeçalho: identidade, saudação e números do workspace num cartão suave.
         val userName = remember { FluwyApp.instance.store.state.value.settings.userName }
+        // Avatar do agente geral (antes alternava mascotes aleatórios em vez do escolhido).
+        val general = agents.firstOrNull { it.id == dev.fluwy.app.data.GeneralAgent.ID } ?: dev.fluwy.app.data.GeneralAgent.default()
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
             .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(c.accentSoft.copy(alpha = if (c.dark) 0.22f else 0.85f), c.surface)))
             .border(1.dp, c.line, RoundedCornerShape(22.dp)).padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(46.dp).clip(CircleShape).background(c.bg.copy(alpha = 0.7f)), contentAlignment = Alignment.Center) {
-                    RotatingAgentFace(32.dp, intervalMillis = 5_200L, enabled = drawerOpen)
+                    AnimatedAgentFace(Color(general.color), general.face, 32.dp)
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Fluwy Bot", style = MaterialTheme.typography.titleLarge, maxLines = 1)
+                    Text(general.name.ifBlank { "Fluwy Bot" }, style = MaterialTheme.typography.titleLarge, maxLines = 1)
                     Text(userName.ifBlank { null }?.let { "Olá, $it" } ?: "Seu agente pessoal", fontSize = 12.sp, color = c.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Box(Modifier.size(36.dp).clip(CircleShape).background(c.bg.copy(alpha = 0.7f)).clickable { go("settings") }, contentAlignment = Alignment.Center) {
@@ -131,6 +141,8 @@ internal fun SessionDrawer(nav: NavController, sessions: List<Session>, agents: 
                     cursorBrush = androidx.compose.ui.graphics.SolidColor(c.accent), modifier = Modifier.fillMaxWidth())
             }
             if (query.isNotEmpty()) Icon(Icons.Rounded.Close, "Limpar", Modifier.size(18.dp).clickable { query = "" }, tint = c.ink3)
+            Spacer(Modifier.width(8.dp))
+            Icon(Icons.Rounded.CheckCircleOutline, "Selecionar vários", Modifier.size(20.dp).clickable { selecting = true }, tint = if (selecting) c.accent else c.ink3)
         }
         Spacer(Modifier.height(12.dp))
         // Atalhos sempre visíveis em grade (antes ficavam escondidos num menu recolhido).
@@ -159,12 +171,51 @@ internal fun SessionDrawer(nav: NavController, sessions: List<Session>, agents: 
         val sections = live.sections.filterNot { it.archived }
         val archivedSections = live.sections.filter { it.archived }
         var showArchived by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+        val liveIds = remember(live.sessions) { live.sessions.map { it.id }.toSet() }
+        val liveSections = remember(live.sections) { live.sections.map { it.id }.toSet() }
+        val chosenChats = selChats intersect liveIds
+        val chosenSections = selSections intersect liveSections
+        val chosen = chosenChats.size + chosenSections.size
+        if (selecting) {
+            val visibleChats = filtered.map { it.id }.toSet()
+            val visibleSections = (sections + if (showArchived) archivedSections else emptyList()).map { it.id }.toSet()
+            val allChosen = chosenChats.containsAll(visibleChats) && chosenSections.containsAll(visibleSections)
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton({ exitSelection() }) { Icon(Icons.Rounded.Close, "Sair da seleção", tint = c.ink2) }
+                Text(if (chosen == 0) "Toque para selecionar" else "$chosen selecionado(s)", fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                TextButton({
+                    if (allChosen) { selChats = emptySet(); selSections = emptySet() }
+                    else { selChats = visibleChats; selSections = visibleSections }
+                }) { Text(if (allChosen) "Nenhum" else "Todos", color = c.accent) }
+                IconButton({ confirmBulk = true }, enabled = chosen > 0) {
+                    Icon(Icons.Rounded.DeleteOutline, "Excluir selecionados", tint = if (chosen > 0) c.err else c.ink3)
+                }
+            }
+        }
+        if (confirmBulk) AlertDialog(
+            onDismissRequest = { confirmBulk = false },
+            title = { Text("Excluir $chosen item(ns)?") },
+            text = { Text(buildString {
+                if (chosenChats.isNotEmpty()) append("${chosenChats.size} chat(s)")
+                if (chosenChats.isNotEmpty() && chosenSections.isNotEmpty()) append(" e ")
+                if (chosenSections.isNotEmpty()) append("${chosenSections.size} seção(ões) com os chats delas")
+                append(" serão removidos deste aparelho. As skills continuam na sua biblioteca.")
+            }) },
+            confirmButton = { TextButton({
+                FluwyApp.instance.deleteMany(chosenChats, chosenSections)
+                confirmBulk = false; exitSelection()
+            }) { Text("Excluir", color = c.err) } },
+            dismissButton = { TextButton({ confirmBulk = false }) { Text("Cancelar") } },
+        )
         LazyColumn(Modifier.weight(1f)) {
             // Seções só aparecem quando existem (criadas pelo chat).
             if (sections.isNotEmpty()) {
                 item { SectionLabel("Seções") }
                 items(sections, key = { "sec-" + it.id }) { sec ->
-                    SectionRow(sec, live.sessions, live.agents, onOpen = { go("chat/$it") })
+                    SectionRow(sec, live.sessions, live.agents, onOpen = { go("chat/$it") },
+                        selected = if (selecting) sec.id in selSections else null,
+                        onToggleSelect = { selSections = if (sec.id in selSections) selSections - sec.id else selSections + sec.id },
+                        onStartSelect = { selecting = true; selSections = selSections + sec.id })
                 }
             }
             if (archivedSections.isNotEmpty()) {
@@ -178,12 +229,18 @@ internal fun SessionDrawer(nav: NavController, sessions: List<Session>, agents: 
                     }
                 }
                 if (showArchived) items(archivedSections, key = { "arch-" + it.id }) { sec ->
-                    SectionRow(sec, live.sessions, live.agents, onOpen = { go("chat/$it") })
+                    SectionRow(sec, live.sessions, live.agents, onOpen = { go("chat/$it") },
+                        selected = if (selecting) sec.id in selSections else null,
+                        onToggleSelect = { selSections = if (sec.id in selSections) selSections - sec.id else selSections + sec.id },
+                        onStartSelect = { selecting = true; selSections = selSections + sec.id })
                 }
             }
             groups.forEach { (g, list) ->
                 item { SectionLabel(g) }
-                items(list, key = { it.id }) { s -> SessionRow(s, agents.firstOrNull { it.id == s.agentId }) { go("chat/${s.id}") } }
+                items(list, key = { it.id }) { s -> SessionRow(s, agents.firstOrNull { it.id == s.agentId },
+                    selected = if (selecting) s.id in selChats else null,
+                    onToggleSelect = { selChats = if (s.id in selChats) selChats - s.id else selChats + s.id },
+                    onStartSelect = { selecting = true; selChats = selChats + s.id }) { go("chat/${s.id}") } }
             }
             if (filtered.isEmpty()) item {
                 Column(Modifier.fillMaxWidth().padding(vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -242,7 +299,11 @@ internal fun DrawerItem(icon: ImageVector, text: String, badge: String? = null, 
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun SessionRow(s: Session, agent: AgentProfile?, onClick: () -> Unit) {
+internal fun SessionRow(
+    s: Session, agent: AgentProfile?,
+    selected: Boolean? = null, onToggleSelect: () -> Unit = {}, onStartSelect: () -> Unit = {},
+    onClick: () -> Unit,
+) {
     val c = Fluwy.c
     val app = FluwyApp.instance
     val store = app.store
@@ -252,9 +313,13 @@ internal fun SessionRow(s: Session, agent: AgentProfile?, onClick: () -> Unit) {
     var title by remember(s.id, s.title) { mutableStateOf(s.title) }
     Box {
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).combinedClickable(
-            onClick = onClick, onLongClick = { menu = true }
+            onClick = { if (selected != null) onToggleSelect() else onClick() },
+            onLongClick = { if (selected != null) onToggleSelect() else menu = true },
         ).padding(horizontal = 8.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (agent != null) AgentFace(Color(agent.color), agent.face, 26.dp)
+            if (selected != null) { SelectMark(selected); Spacer(Modifier.width(8.dp)) }
+            // Chat comum mostra o avatar do agente geral; tarefa agendada mantém o ícone de relógio.
+            val face = agent ?: if (s.scheduledTaskId == null) dev.fluwy.app.data.GeneralAgent.resolve(app.store.state.value, s.agentId) else null
+            if (face != null) AgentFace(Color(face.color), face.face, 26.dp)
             else Box(Modifier.size(26.dp).clip(RoundedCornerShape(8.dp)).background(c.surface2), contentAlignment = Alignment.Center) {
                 Icon(if (s.scheduledTaskId != null) Icons.Rounded.Schedule else Icons.Rounded.ChatBubbleOutline, null, Modifier.size(14.dp), tint = c.ink2)
             }
@@ -268,6 +333,9 @@ internal fun SessionRow(s: Session, agent: AgentProfile?, onClick: () -> Unit) {
             StatusDot(s.status, online = agent?.autonomous == true && agent.homeSessionId == s.id)
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(text = { Text("Selecionar") }, leadingIcon = { Icon(Icons.Rounded.CheckCircleOutline, null) }, onClick = {
+                menu = false; onStartSelect()
+            })
             DropdownMenuItem(text = { Text("Mudar título") }, leadingIcon = { Icon(Icons.Rounded.Edit, null) }, onClick = {
                 title = s.title; menu = false; renameDialog = true
             })
@@ -290,6 +358,16 @@ internal fun SessionRow(s: Session, agent: AgentProfile?, onClick: () -> Unit) {
         confirmButton = { TextButton(onClick = { app.deleteChat(s.id); deleteDialog = false }) { Text("Excluir", color = c.err) } },
         dismissButton = { TextButton(onClick = { deleteDialog = false }) { Text("Cancelar") } }
     )
+}
+
+/** Marcador de seleção da sidebar (círculo vazio ou preenchido com check). */
+@Composable
+internal fun SelectMark(selected: Boolean) {
+    val c = Fluwy.c
+    Box(Modifier.size(22.dp).clip(CircleShape).background(if (selected) c.accent else Color.Transparent)
+        .border(1.5.dp, if (selected) c.accent else c.ink3, CircleShape), contentAlignment = Alignment.Center) {
+        if (selected) Icon(Icons.Rounded.Check, "Selecionado", Modifier.size(14.dp), tint = Color.White)
+    }
 }
 
 @Composable

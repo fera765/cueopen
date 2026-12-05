@@ -75,4 +75,46 @@ internal object LinceContext {
 
     private fun sha256(value: String): String = MessageDigest.getInstance("SHA-256")
         .digest(value.toByteArray(Charsets.UTF_8)).take(12).joinToString("") { "%02x".format(it) }
+
+    /**
+     * Notes no prompt: preserva o começo (objetivo/estrutura) e o fim (estado mais recente). Cortar só o fim
+     * fazia o agente perder o objetivo da tarefa quando o NOTES.md crescia.
+     */
+    fun notesForPrompt(notes: String, maxChars: Int): String {
+        if (maxChars <= 0) return ""
+        if (notes.length <= maxChars) return notes
+        val marker = "\n…(trecho intermediário omitido; use notes_read para o texto completo)…\n"
+        val room = (maxChars - marker.length).coerceAtLeast(0)
+        val headLimit = room / 3
+        val head = notes.take(headLimit).let { h -> h.lastIndexOf('\n').takeIf { it > headLimit / 2 }?.let { h.take(it) } ?: h }
+        val tailLimit = room - head.length
+        val tail = notes.takeLast(tailLimit).let { t -> t.indexOf('\n').takeIf { it in 0 until tailLimit / 2 }?.let { t.drop(it + 1) } ?: t }
+        return head.trimEnd() + marker + tail.trimStart()
+    }
+
+    /**
+     * Trecho de um documento do Knowledge mais ligado ao pedido. Antes entrava sempre o começo do documento,
+     * mesmo quando a resposta estava no meio. Sem termos em comum, mantém o começo (introdução).
+     */
+    fun bestPassage(content: String, query: String, limit: Int): String {
+        if (limit <= 0) return ""
+        if (content.length <= limit) return content
+        val terms = MemoryCurator.terms(query)
+        if (terms.isEmpty()) return content.take(limit)
+        val paragraphs = content.split(Regex("\n\\s*\n")).filter { it.isNotBlank() }
+        if (paragraphs.size < 2) return content.take(limit)
+        val scores = paragraphs.map { p -> MemoryCurator.terms(p).count { it in terms } }
+        var best = -1; var bestScore = 0; var bestEnd = 0
+        for (start in paragraphs.indices) {
+            var len = 0; var score = 0; var end = start
+            while (end < paragraphs.size && len + paragraphs[end].length + 2 <= limit) {
+                len += paragraphs[end].length + 2; score += scores[end]; end++
+            }
+            if (end == start) { end = start + 1; score = scores[start] }
+            if (score > bestScore) { best = start; bestScore = score; bestEnd = end }
+        }
+        if (best < 0) return content.take(limit)
+        val body = paragraphs.subList(best, bestEnd).joinToString("\n\n").take(limit)
+        return if (best == 0) body else "…\n$body".take(limit)
+    }
 }
