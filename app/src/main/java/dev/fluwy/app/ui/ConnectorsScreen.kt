@@ -354,12 +354,23 @@ private fun ConnectorsHero(nav: NavController) {
     val hub = FluwyApp.instance.uiConnectors
     val catalog = remember { runCatching { dev.fluwy.app.connectors.HubApi.catalog() }.getOrDefault(emptyList()) }
     fun pick(vararg keys: String) = keys.mapNotNull { k -> catalog.firstOrNull { it.name.endsWith("piece-$k") } }
+    // Toque num conector abre direto a instalação dele (antes abria a lista inteira do hub).
+    var installing by remember { mutableStateOf<dev.fluwy.app.connectors.HubApi.PieceSummary?>(null) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    installing?.let { p ->
+        ConnectPieceDialog(p, onDone = { msg ->
+            installing = null
+            android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_LONG).show()
+            scope.launch { runCatching { dev.fluwy.app.connectors.HubConnectors.syncConnector(FluwyApp.instance.store) } }
+        }, onDismiss = { installing = null })
+    }
     val featured = hub.connectors.take(4).map { uc ->
         dev.fluwy.app.ui.kit.KitFeature(uc.spec.id, uc.spec.name, uc.spec.description, androidx.compose.ui.graphics.Color(uc.spec.accent), Icons.Rounded.Cable) {
             nav.navigate("uiconnector/${uc.spec.id}")
         }
     } + pick("gmail", "notion").map { p ->
-        dev.fluwy.app.ui.kit.KitFeature(p.name, p.displayName, p.description, dev.fluwy.app.ui.kit.KitHue.of(p.name), Icons.Rounded.Hub, p.logoUrl.ifBlank { null }) { nav.navigate("hubcatalog") }
+        dev.fluwy.app.ui.kit.KitFeature(p.name, p.displayName, p.description, dev.fluwy.app.ui.kit.KitHue.of(p.name), Icons.Rounded.Hub, p.logoUrl.ifBlank { null }) { installing = p.summary() }
     }
     Column(Modifier.kitBleed()) {
         dev.fluwy.app.ui.kit.KitHeroCarousel(featured)
@@ -377,7 +388,7 @@ private fun ConnectorsHero(nav: NavController) {
         dev.fluwy.app.ui.kit.KitHeader(title, action = "Ver todos") { nav.navigate("hubcatalog") }
         Box(Modifier.kitBleed()) {
             dev.fluwy.app.ui.kit.KitPagedList(pieces.map { p ->
-                dev.fluwy.app.ui.kit.KitCatalogItem(p.name, p.displayName, p.description, dev.fluwy.app.ui.kit.KitHue.of(p.name), logoUrl = p.logoUrl.ifBlank { null }) { nav.navigate("hubcatalog") }
+                dev.fluwy.app.ui.kit.KitCatalogItem(p.name, p.displayName, p.description, dev.fluwy.app.ui.kit.KitHue.of(p.name), logoUrl = p.logoUrl.ifBlank { null }) { installing = p.summary() }
             })
         }
     }
