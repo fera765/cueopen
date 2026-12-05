@@ -51,9 +51,9 @@ class EvolutionCoreFocusTest {
     }
 
     @Test fun `severe loops can propose before a day but mild ones wait`() {
-        val severe = (1..10).map { EvoMetric(it.toLong(), false, 1, 1, repeats = mapOf("shell" to 1)) }
+        val severe = (1..10).map { EvoMetric(it.toLong(), false, 1, 1, repeats = mapOf("file_read" to 1)) }
         assertTrue(AutoProposal.propose(severe, EvoState(enabled = true), AutoProposal.DAY_MS / 2) != null)
-        val mild = (1..10).map { EvoMetric(it.toLong(), false, 1, 1, mapOf("shell" to 1)) }
+        val mild = (1..10).map { EvoMetric(it.toLong(), false, 1, 1, mapOf("file_read" to 1)) }
         assertNull(AutoProposal.propose(mild, EvoState(enabled = true), AutoProposal.DAY_MS / 2))
         assertNull(AutoProposal.propose(severe, EvoState(enabled = true), AutoProposal.DAY_MS / 8))
     }
