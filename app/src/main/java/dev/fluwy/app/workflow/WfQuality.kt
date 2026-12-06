@@ -16,6 +16,10 @@ object WfQuality {
     private val EMAIL = Regex("^[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")
     private val PLACEHOLDER = Regex("(@(exemplo|example|teste|test|dominio|domain)\\.(com|org|net)(\\.br)?$)|(^(x|seu|your|email|fulano|nome|cliente|destino|user|usuario)@(y|email|dominio|domain)\\.)", RegexOption.IGNORE_CASE)
 
+    /** Dica só para o agente no chat; a tela do editor corta este trecho e oferece o campo para preencher. */
+    const val CHAT_ASK = " — no chat: pergunte ao usuário (ask_question, ou ask_secure se for privado)."
+    fun forScreen(problem: String) = problem.substringBefore(CHAT_ASK).let { if (it != problem) "$it." else it }
+
     fun isEmail(s: String) = EMAIL.matches(s.trim())
     fun isPlaceholderEmail(s: String) = PLACEHOLDER.containsMatchIn(s.trim())
 
@@ -43,9 +47,9 @@ object WfQuality {
             if (isEmailSend(n)) {
                 val rec = recipients(n.config["campos"].orEmpty())
                 when {
-                    rec.isEmpty() -> out += "$lb: falta o e-mail de destino (campos.receiver)."
+                    rec.isEmpty() -> out += "$lb: falta o e-mail de destino (campos.receiver)$CHAT_ASK"
                     rec.any { !it.contains("{{") && (isPlaceholderEmail(it) || !isEmail(it)) } ->
-                        out += "$lb: o destinatário \"${rec.first { !it.contains("{{") && (isPlaceholderEmail(it) || !isEmail(it)) }}\" não é um e-mail real (campos.receiver)."
+                        out += "$lb: o destinatário \"${rec.first { !it.contains("{{") && (isPlaceholderEmail(it) || !isEmail(it)) }}\" não é um e-mail real (campos.receiver)$CHAT_ASK"
                 }
                 val o = runCatching { Json.parseToJsonElement(n.config["campos"].orEmpty()) as JsonObject }.getOrNull()
                 if (o != null && listOf("subject", "assunto").none { k -> o[k]?.let { (it as? JsonPrimitive)?.content?.isNotBlank() } == true })

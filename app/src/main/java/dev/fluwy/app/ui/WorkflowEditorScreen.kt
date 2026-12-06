@@ -384,7 +384,7 @@ fun WorkflowEditorScreen(nav: NavController, id: String, runId: String? = null) 
             title = { Text(if (problems.isEmpty()) "Tudo certo" else "Ajustes pendentes") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(if (problems.isEmpty()) "O fluxo está pronto para rodar." else problems.joinToString("\n") { "• $it" }, fontSize = 14.sp)
+                    Text(if (problems.isEmpty()) "O fluxo está pronto para rodar." else problems.joinToString("\n") { "• ${WfQuality.forScreen(it)}" }, fontSize = 14.sp)
                     if (noRecipient.isNotEmpty()) OutlinedTextField(email, { email = it }, label = { Text("E-mail de destino") },
                         placeholder = { Text(emailAsk.hint) }, singleLine = true, colors = dev.fluwy.app.ui.theme.FieldStyle.colors(),
                         supportingText = { Text(if (email.isNotBlank() && emailErr != null) emailErr else "Vários: separe por vírgula.") },
