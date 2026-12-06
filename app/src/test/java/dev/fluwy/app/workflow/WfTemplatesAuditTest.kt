@@ -57,7 +57,7 @@ class WfTemplatesAuditTest {
                         }
                     }
                     // JSON de campos/args continua JSON válido depois da conversão de expressões.
-                    if (v.trimStart().startsWith("{")) assertTrue("$ctx: ${n.label} JSON inválido: $v", runCatching { Json.parseToJsonElement(v) }.isSuccess)
+                    if (v.trimStart().let { it.startsWith("{") && !it.startsWith("{{") }) assertTrue("$ctx: ${n.label} JSON inválido: $v", runCatching { Json.parseToJsonElement(v) }.isSuccess)
                 }
             }
         }
