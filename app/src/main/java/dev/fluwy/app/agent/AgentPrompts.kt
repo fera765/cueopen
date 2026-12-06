@@ -139,10 +139,6 @@ internal fun AgentRunner.systemPrompt(
                 walletPolicyForPrompt.canAgentRequestTransfer(dev.fluwy.app.data.GeneralAgent.ID) ||
                 walletPolicyForPrompt.canAgentDayTrade(dev.fluwy.app.data.GeneralAgent.ID)
             )
-        val polymarketConnectorUsable = runCatching {
-            val hub = dev.fluwy.app.FluwyApp.instance.uiConnectors
-            hub.get(dev.fluwy.app.uiconnector.polymarket.PolymarketPublicConnector.ID)?.let { hub.usableBy(it, agent) } == true
-        }.getOrDefault(false)
         val memoryFacts = PromptContextPolicy.boundedFacts(
             agentFacts = agent?.memory.orEmpty().takeLast(10).map { dev.fluwy.app.agent.memfiles.SensitiveText.scrub(it) },
             recalledFacts = ctxMgr.describeMemories(memories, agent?.id, linceContext.sharedGroupId),
@@ -392,7 +388,6 @@ internal fun AgentRunner.systemPrompt(
                 "se_wallet_has_grants" to (walletHasGrants),
                 "se_can_agent_autonomous_transfer" to (if ((walletHasGrants)) (agent != null && walletPolicyForPrompt.canAgentAutonomousTransfer(dev.fluwy.app.data.GeneralAgent.ID)) else false),
                 "se_can_agent_day_trade" to (if ((walletHasGrants)) (agent != null && walletPolicyForPrompt.canAgentDayTrade(dev.fluwy.app.data.GeneralAgent.ID)) else false),
-                "se_polymarket_connector_usable" to (polymarketConnectorUsable),
                 "se_web_api_builder" to (!session.webApiBuilder),
                 "se_web_api_builder_2" to (session.webApiBuilder),
                 "se_script_builder" to (session.scriptBuilder),

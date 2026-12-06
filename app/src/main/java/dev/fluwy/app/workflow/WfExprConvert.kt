@@ -19,7 +19,7 @@ object WfExprConvert {
         }) })
     }
 
-    private val NODE_DQ = Regex("""\$node\["([^"'\\]*)"\]""")
+    private val NODE_DQ = Regex("""${'$'}node\["([^"'\\]*)"\]""")
     fun jsonSafe(v: String): String = TOKEN.replace(v) { m -> NODE_DQ.replace(m.value) { "\$node['${it.groupValues[1]}']" } }
 
     fun text(v: String, labels: Map<String, String>, unique: Map<String, Int> = labels.values.groupingBy { it.lowercase() }.eachCount()): String =
