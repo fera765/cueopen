@@ -12,7 +12,7 @@ import org.junit.Test
 class WfTemplatesAuditTest {
     private val values = mapOf("⟪email⟫" to "ana@gmail.com", "⟪url⟫" to "g1.globo.com", "⟪grupo⟫" to "Família")
     private val TOKEN = Regex("\\{\\{\\s*([^\\{\\}]+?)\\s*\\}\\}")
-    private val NODE_REF = Regex("\\$node\\[[\"']([^\"']+)[\"']\\]|\\$\\([\"']([^\"']+)[\"']\\)")
+    private val NODE_REF = Regex("\\\$node\\[[\"']([^\"']+)[\"']\\]|\\\$\\([\"']([^\"']+)[\"']\\)")
 
     private fun ready(t: WfTemplate): Workflow {
         val w = WfTemplateSetup.fill(t.make(), values)
