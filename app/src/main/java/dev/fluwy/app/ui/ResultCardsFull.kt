@@ -47,12 +47,16 @@ fun ResultCardsFull(item: ChatItem.Cards, selectable: Boolean, onDismiss: () -> 
                 }
             }
             if (shown.isEmpty()) Text("Nada encontrado.", color = c.ink3, fontSize = 13.sp)
+            var detail by remember { mutableStateOf<Int?>(null) }
             LazyVerticalGrid(GridCells.Adaptive(160.dp), Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(shown, key = { it.index }) { (n, e) ->
                     ResultCardTile(item, n, e, Modifier.fillMaxWidth(), selectable,
-                        onClick = { if (selectable && item.selected < 0) onSelect(n) else onOpen(e.url) }, onOpen = { onOpen(e.url) })
+                        onClick = { detail = n }, onOpen = { onOpen(e.url) }, onSelect = { onSelect(n) })
                 }
             }
+            detail?.let { n -> item.items.getOrNull(n)?.let { e ->
+                CardDetailDialog(item, n, e, selectable, onDismiss = { detail = null }, onOpen = { onOpen(e.url) }, onSelect = { detail = null; onSelect(n) })
+            } }
         }
     }
 }

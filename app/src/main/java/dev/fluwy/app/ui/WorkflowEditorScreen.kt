@@ -374,10 +374,36 @@ fun WorkflowEditorScreen(nav: NavController, id: String, runId: String? = null) 
             confirmButton = { TextButton({ if (name.isNotBlank()) save(w.copy(name = name.trim())); rename = false }) { Text("Salvar") } },
             dismissButton = { TextButton({ rename = false }) { Text("Cancelar") } })
     }
-    if (problemsOpen) AlertDialog(onDismissRequest = { problemsOpen = false }, containerColor = c.surface,
-        title = { Text(if (problems.isEmpty()) "Tudo certo" else "Ajustes pendentes") },
-        text = { Text(if (problems.isEmpty()) "O fluxo está pronto para rodar." else problems.joinToString("\n") { "• $it" }, fontSize = 14.sp) },
-        confirmButton = { TextButton({ problemsOpen = false }) { Text("Ok") } })
+    if (problemsOpen) {
+        // Destinatário faltando: corrige aqui mesmo (antes só dava para resolver pelo chat).
+        val noRecipient = remember(w) { dev.fluwy.app.workflow.WfTemplateSetup.nodesMissingRecipient(w) }
+        var email by remember(w) { mutableStateOf("") }
+        val emailAsk = dev.fluwy.app.workflow.WfTemplateSetup.ASKS.first { it.kind == dev.fluwy.app.workflow.WfTemplateSetup.Kind.EMAIL }
+        val emailErr = dev.fluwy.app.workflow.WfTemplateSetup.problem(emailAsk, email)
+        AlertDialog(onDismissRequest = { problemsOpen = false }, containerColor = c.surface,
+            title = { Text(if (problems.isEmpty()) "Tudo certo" else "Ajustes pendentes") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(if (problems.isEmpty()) "O fluxo está pronto para rodar." else problems.joinToString("\n") { "• $it" }, fontSize = 14.sp)
+                    if (noRecipient.isNotEmpty()) OutlinedTextField(email, { email = it }, label = { Text("E-mail de destino") },
+                        placeholder = { Text(emailAsk.hint) }, singleLine = true, colors = dev.fluwy.app.ui.theme.FieldStyle.colors(),
+                        supportingText = { Text(if (email.isNotBlank() && emailErr != null) emailErr else "Vários: separe por vírgula.") },
+                        isError = email.isNotBlank() && emailErr != null, modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Email))
+                }
+            },
+            confirmButton = {
+                if (noRecipient.isNotEmpty()) TextButton({
+                    if (emailErr == null) {
+                        val ids = noRecipient.map { it.id }.toSet()
+                        save(w.copy(nodes = w.nodes.map { n -> if (n.id in ids) dev.fluwy.app.workflow.WfTemplateSetup.setRecipient(n, email) else n }))
+                        problemsOpen = false
+                    }
+                }, enabled = emailErr == null) { Text("Salvar") }
+                else TextButton({ problemsOpen = false }) { Text("Ok") }
+            },
+            dismissButton = { if (noRecipient.isNotEmpty()) TextButton({ problemsOpen = false }) { Text("Depois") } })
+    }
     if (errorFlowPick) AlertDialog(onDismissRequest = { errorFlowPick = false }, containerColor = c.surface,
         title = { Text("Fluxo de erro") },
         text = {

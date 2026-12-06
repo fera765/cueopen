@@ -43,9 +43,9 @@ object WfQuality {
             if (isEmailSend(n)) {
                 val rec = recipients(n.config["campos"].orEmpty())
                 when {
-                    rec.isEmpty() -> out += "$lb: falta o e-mail de destino. Pergunte ao usuário (ask_question, ou ask_secure se for privado) e coloque em campos.receiver."
+                    rec.isEmpty() -> out += "$lb: falta o e-mail de destino (campos.receiver)."
                     rec.any { !it.contains("{{") && (isPlaceholderEmail(it) || !isEmail(it)) } ->
-                        out += "$lb: o destinatário \"${rec.first { !it.contains("{{") && (isPlaceholderEmail(it) || !isEmail(it)) }}\" não é um e-mail real. Pergunte ao usuário (ask_question/ask_secure)."
+                        out += "$lb: o destinatário \"${rec.first { !it.contains("{{") && (isPlaceholderEmail(it) || !isEmail(it)) }}\" não é um e-mail real (campos.receiver)."
                 }
                 val o = runCatching { Json.parseToJsonElement(n.config["campos"].orEmpty()) as JsonObject }.getOrNull()
                 if (o != null && listOf("subject", "assunto").none { k -> o[k]?.let { (it as? JsonPrimitive)?.content?.isNotBlank() } == true })

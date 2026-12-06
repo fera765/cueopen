@@ -94,16 +94,16 @@ internal fun templates(): List<WfTemplate> = listOf(
     WfTemplate("Resumo de site por e-mail", "A cada 30 min lê uma página, resume com IA e envia por e-mail (Gmail).", "apps") {
         val id = WfIds.new().take(4)
         val t = WfNode(id = "t$id", type = "trigger_schedule", label = "A cada 30 min", config = mapOf("mode" to "interval", "minutes" to "30"))
-        val h = WfNode(id = "h$id", type = "http", label = "Ler site", config = mapOf("method" to "GET", "url" to "https://example.com", "timeout" to "30"))
+        val h = WfNode(id = "h$id", type = "http", label = "Ler site", config = mapOf("method" to "GET", "url" to "⟪url⟫", "timeout" to "30"))
         val a = WfNode(id = "a$id", type = "ai", label = "Resumir", config = mapOf("maxTokens" to "800", "prompt" to "Resuma o conteúdo desta página em até 8 tópicos curtos, em português:\n\n{{${h.id}.text}}"))
         val g = WfNode(id = "g$id", type = "connector", label = "Enviar e-mail", config = mapOf("source" to "hub", "conector" to "gmail", "acao" to "send_email",
-            "campos" to "{\n  \"receiver\": [\"seu@email.com\"],\n  \"subject\": \"Resumo do site · {{trigger.time}}\",\n  \"body_text\": \"{{${a.id}}}\"\n}"))
+            "campos" to "{\n  \"receiver\": [\"⟪email⟫\"],\n  \"subject\": \"Resumo do site · {{trigger.time}}\",\n  \"body_text\": \"{{${a.id}}}\"\n}"))
         flow("Resumo de site por e-mail", listOf(t, h, a, g), WfEdge(from = t.id, to = h.id), WfEdge(from = h.id, to = a.id), WfEdge(from = a.id, to = g.id))
     },
     WfTemplate("Monitorar site", "A cada 30 min confere se o site responde; avisa nos dois casos.", "http") {
         val id = WfIds.new().take(4)
         val t = WfNode(id = "t$id", type = "trigger_schedule", label = "A cada 30 min", config = mapOf("mode" to "interval", "minutes" to "30"))
-        val h = WfNode(id = "h$id", type = "http", label = "Baixar página", config = mapOf("method" to "GET", "url" to "https://example.com", "timeout" to "20", "onError" to "continue"))
+        val h = WfNode(id = "h$id", type = "http", label = "Baixar página", config = mapOf("method" to "GET", "url" to "⟪url⟫", "timeout" to "20", "onError" to "continue"))
         val i = WfNode(id = "i$id", type = "if", label = "Está no ar?", config = mapOf("left" to "{{${h.id}.status}}", "op" to "equals", "right" to "200"))
         val ok = WfNode(id = "o$id", type = "notify", label = "Site no ar", config = mapOf("title" to "✅ Site no ar", "text" to "Status {{${h.id}.status}} em {{trigger.time}}", "open" to "flow"))
         val bad = WfNode(id = "b$id", type = "notify", label = "Site com problema", config = mapOf("title" to "⚠ Site com problema", "text" to "Status {{${h.id}.status}} em {{trigger.time}}",
@@ -143,7 +143,7 @@ internal fun templates(): List<WfTemplate> = listOf(
         val a = WfNode(id = "a$id", type = "ai", label = "Escrever e-mail", config = mapOf("maxTokens" to "600", "prompt" to "Escreva um e-mail curto e cordial de follow-up para um cliente que pediu orçamento ontem. Responda só com o corpo do e-mail."))
         val ap = WfNode(id = "p$id", type = "approval", label = "Aprovar envio", config = mapOf("question" to "Enviar este e-mail?\n\n{{${a.id}}}"))
         val g = WfNode(id = "g$id", type = "connector", label = "Enviar (Gmail)", config = mapOf("source" to "hub", "conector" to "gmail", "acao" to "send_email",
-            "campos" to "{\n  \"receiver\": [\"cliente@email.com\"],\n  \"subject\": \"Seu orçamento\",\n  \"body_text\": \"{{${a.id}}}\"\n}"))
+            "campos" to "{\n  \"receiver\": [\"⟪email⟫\"],\n  \"subject\": \"Seu orçamento\",\n  \"body_text\": \"{{${a.id}}}\"\n}"))
         val n = WfNode(id = "n$id", type = "notify", label = "Enviado", config = mapOf("title" to "✉ E-mail enviado", "text" to "O follow-up foi enviado.", "open" to "flow"))
         flow("E-mail com aprovação", listOf(t, a, ap, g, n), WfEdge(from = t.id, to = a.id), WfEdge(from = a.id, to = ap.id), WfEdge(from = ap.id, to = g.id, port = "true"), WfEdge(from = g.id, to = n.id))
     },
@@ -219,7 +219,7 @@ internal fun templates(): List<WfTemplate> = listOf(
     WfTemplate("WhatsApp · Resumo diário de um grupo", "Todo dia às 18h lê as últimas mensagens de um grupo, a IA resume decisões, pendências e quem pediu o quê, e manda num quadro para você.", "notify") {
         val id = WfIds.new().take(4)
         val t = WfNode(id = "t$id", type = "trigger_schedule", label = "Todo dia às 18h", config = mapOf("mode" to "daily", "time" to "18:00"))
-        val m = WfNode(id = "m$id", type = "webapi", label = "Ler o grupo", config = mapOf("api" to "whatsapp_messages", "args" to "{\"to\": \"Nome do grupo\", \"count\": 80}"))
+        val m = WfNode(id = "m$id", type = "webapi", label = "Ler o grupo", config = mapOf("api" to "whatsapp_messages", "args" to "{\"to\": \"⟪grupo⟫\", \"count\": 80}"))
         val a = WfNode(id = "a$id", type = "ai", label = "Resumir", config = mapOf("maxTokens" to "900", "prompt" to
             "Resuma estas mensagens de um grupo de WhatsApp em português, para ler no celular: 1) decisões, 2) pendências (quem / o quê / prazo), 3) assuntos principais. Seja curto.\n\n{{${m.id}.results}}"))
         val n = WfNode(id = "n$id", type = "notify", label = "Avisar", config = mapOf("title" to "🗂 Resumo do grupo", "text" to "O que rolou hoje no grupo", "detail" to "{{${a.id}}}", "open" to "page", "layout" to "markdown"))

@@ -30,5 +30,5 @@ object CardsView {
     }
 
     /** Altura fixa do card por tipo (todos da linha alinhados). */
-    fun cardHeightDp(kind: String): Int = if (kind == "product") 300 else 290
+    fun cardHeightDp(kind: String): Int = if (kind == "product") 330 else 330  // folga para 2 linhas de meta e fonte maior
 }
