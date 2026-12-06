@@ -186,11 +186,21 @@ Use {{$id.data.<campo>}} · {{$id.text}} · {{$id}} (tudo)"""
         }
     }
 
+    /**
+     * Origem efetiva do nó: um id de piece do Activepieces é sempre do hub, mesmo se o modelo marcou outra origem.
+     * Antes, "@activepieces/piece-gmail" com source=app era validado contra o Gmail do app (send, read…) e o agente
+     * ficava trocando o nome da ação sem nunca acertar.
+     */
+    fun kindOf(config: Map<String, String>): String {
+        val id = config["conector"].orEmpty()
+        return if (id.startsWith("@activepieces/")) HUB else config["source"].orEmpty().ifBlank { HUB }
+    }
+
     /** Checagem do nó antes de testar/publicar: conector ativo, ação existente, obrigatórios preenchidos. */
     suspend fun validate(store: Store, n: WfNode): List<String> {
         if (n.type == "agent") return emptyList()  // agente geral único: sempre existe
         if (n.type != "connector") return emptyList()
-        val kind = n.config["source"].orEmpty().ifBlank { HUB }
+        val kind = kindOf(n.config)
         val id = n.config["conector"].orEmpty(); val action = n.config["acao"].orEmpty()
         val name = WfLogic.label(n)
         if (id.isBlank() || action.isBlank()) return listOf("$name: escolha o conector e a ação.")
@@ -199,7 +209,7 @@ Use {{$id.data.<campo>}} · {{$id.text}} · {{$id}} (tudo)"""
             return listOf("$name: o conector \"$id\" (${kindLabel(kind)}) não está conectado/ativo. Disponíveis: " +
                 src.joinToString { it.id }.ifBlank { "nenhum" } + ".")
         val acts = runCatching { actions(store, kind, id) }.getOrDefault(emptyList())
-        if (acts.isNotEmpty() && acts.none { it.name == action }) return listOf("$name: a ação \"$action\" não existe. Exemplos: ${acts.take(12).joinToString { it.name }}.")
+        if (acts.isNotEmpty() && acts.none { it.name == action }) return listOf("$name: a ação \"$action\" não existe em ${kindLabel(kind)}. Ações válidas: ${acts.take(12).joinToString { it.name }}.")
         val schema = runCatching { fields(store, kind, id, action, n.config["conexao"].orEmpty()) }.getOrDefault(emptyList())
         val campos = runCatching { Json.parseToJsonElement(n.config["campos"].orEmpty().ifBlank { "{}" }).jsonObject }.getOrNull()
             ?: return listOf("$name: campos não são um objeto JSON.")

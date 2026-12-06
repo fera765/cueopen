@@ -72,7 +72,7 @@ internal suspend fun nodeAiDecide(c: WfCall): NodeResult {
                 if (item.isBlank()) return NodeResult(error = dev.fluwy.app.prompts.Prompts.render("workflow.3", mapOf<String, Any?>("lb" to "{{")))
                 val ask = dev.fluwy.app.prompts.Prompts.render("workflow.2", mapOf<String, Any?>("criteria" to (criteria), "item" to (item), "lb" to "{{")) +
                     dev.fluwy.app.prompts.Prompts.render("workflow.1", mapOf<String, Any?>("lb" to "{{"))
-                val raw = app.llm.quick(ask, maxTokens = 300, conversationId = "workflow-${w.id}-${node.id}").trim()
+                val raw = app.llm.quick(ask, maxTokens = 2_300, conversationId = "workflow-${w.id}-${node.id}").trim()
                 val obj = Regex("\\{[\\s\\S]*\\}").find(raw)?.value?.let { runCatching { Json.parseToJsonElement(it) as JsonObject }.getOrNull() }
                     ?: return NodeResult(error = dev.fluwy.app.prompts.Prompts.render("workflow.4", mapOf<String, Any?>("raw" to (raw.take(200)), "lb" to "{{")))
                 val d = obj["decisao"] ?: obj["decision"]
@@ -99,15 +99,21 @@ internal suspend fun nodeAi(c: WfCall): NodeResult {
                 val input = if (Regex("(?i)<rss[\\s>]|<feed[\\s>]").containsMatchIn(prompt))
                     Regex("(?is)(<\\?xml[^>]*>\\s*)?<(rss|feed)[\\s>].*?(</(rss|feed)>|$)").replace(prompt) { m -> WfFeed.toText(WfFeed.parse(m.value, 25)).ifBlank { m.value.take(8_000) } }
                 else prompt
+                // HTML de página inteira (ex.: corpo do nó http) vira texto legível; o modelo não respondia a 20 mil
+                // caracteres de <script>/<style>.
+                val readable = WfHtmlText.replaceHtml(input)
                 var out = ""
                 for (attempt in 0..1) {
-                    out = runCatching { app.llm.quick(input, maxTokens = max, conversationId = "workflow-${w.id}-${node.id}") }.getOrDefault("").trim()
+                    // Folga para o raciocínio de modelos que pensam (com só 800 tokens a resposta vinha vazia) e id novo
+                    // na 2ª tentativa (provedor com sessão remota repetia a falha).
+                    out = runCatching { app.llm.quick(readable, maxTokens = max + 3_000,
+                        conversationId = "workflow-${w.id}-${node.id}" + if (attempt > 0) "-r$attempt" else "") }.getOrDefault("").trim()
                     if (out.isNotBlank()) break
                     kotlinx.coroutines.delay(2_000)
                 }
                 // Resposta em bloco de código (```json … ```) vira o conteúdo puro (ex.: uma view do UI kit).
                 val clean = Regex("^```[a-zA-Z]*\\s*([\\s\\S]*?)\\s*```$").find(out)?.groupValues?.get(1)?.trim() ?: out
-                if (clean.isBlank()) NodeResult(error = "O modelo não respondeu (2 tentativas, entrada de ${input.length / 1000} mil caracteres). Reduza os dados: use {{id.text}} ou {{id.items}} em vez do corpo inteiro.")
+                if (clean.isBlank()) NodeResult(error = "O modelo não respondeu (2 tentativas, entrada de ${readable.length / 1000} mil caracteres). Reduza os dados: use {{id.text}} ou {{id.items}} em vez do corpo inteiro.")
                 else WfQuality.aiOutputProblem("A resposta da IA", clean)?.let { NodeResult(clean, error = it) } ?: NodeResult(clean)
             }
 }

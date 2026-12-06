@@ -238,6 +238,7 @@ class Sandbox(private val ctx: Context) {
             _state.value = State.READY
             // Os conectores vêm junto com o Linux: o Node (~50 MB) instala sozinho em Wi-Fi; no 4G, no primeiro uso.
             FluwyApp.instance.applicationScope.launch(Dispatchers.IO) {
+                runCatching { ensureBasePackages(FluwyApp.instance.store.state.value.settings.sandboxPackages, force = true) }
                 runCatching { if (dev.fluwy.app.connectors.ActivepiecesHub.onUnmeteredNetwork()) dev.fluwy.app.connectors.ActivepiecesHub.install() }
                 runCatching { dev.fluwy.app.connectors.HubConnectors.syncConnector(FluwyApp.instance.store) }
             }
@@ -264,6 +265,31 @@ class Sandbox(private val ctx: Context) {
      * Executa um comando dentro do Alpine (não interativo). Usado pela ferramenta `shell` do agente.
      * O stdout/stderr é transmitido em [onOutput] para a aba Terminal do "computador".
      */
+    @Volatile private var baseCheckedAt = 0L
+
+    /**
+     * Linux sem os pacotes básicos (bash, python3…): o `apk add` da instalação é tudo-ou-nada e um erro de rede
+     * deixava o sistema só com o busybox. Instala o que faltar, um por um. Devolve os pacotes instalados agora.
+     */
+    suspend fun ensureBasePackages(packages: String, force: Boolean = false): List<String> = withContext(Dispatchers.IO) {
+        if (!isInstalled()) return@withContext emptyList()
+        val now = System.currentTimeMillis()
+        if (!force && now - baseCheckedAt < 30 * 60_000L) return@withContext emptyList()
+        baseCheckedAt = now
+        val list = SandboxBasePackages.parse(packages)
+        if (list.isEmpty()) return@withContext emptyList()
+        val missing = exec("for p in ${list.joinToString(" ")}; do apk info -e \"\$p\" >/dev/null 2>&1 || echo \"\$p\"; done",
+            cwd = "/tmp", timeoutSec = 60).output.lines().map { it.trim() }.filter { it in list }
+        if (missing.isEmpty()) return@withContext emptyList()
+        dev.fluwy.app.diag.ActivityLog.write("sandbox", "pacotes básicos ausentes: ${missing.joinToString(" ")}; instalando")
+        val r = exec("apk update >/dev/null 2>&1; for p in ${missing.joinToString(" ")}; do apk add --no-cache \"\$p\" >/dev/null 2>&1 && echo \"OK \$p\"; done",
+            cwd = "/tmp", timeoutSec = 900, idleTimeoutSec = 600)
+        val ok = r.output.lines().filter { it.startsWith("OK ") }.map { it.removePrefix("OK ").trim() }
+        dev.fluwy.app.diag.ErrorLog.log("sandbox", "Pacotes básicos reinstalados: ${ok.joinToString(" ").ifBlank { "nenhum" }}" +
+            (missing - ok.toSet()).let { f -> if (f.isEmpty()) "" else " · falharam: ${f.joinToString(" ")}" })
+        ok
+    }
+
     suspend fun exec(
         command: String,
         cwd: String = "/root/workspace",

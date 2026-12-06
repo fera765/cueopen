@@ -278,6 +278,8 @@ class TerminalManager(private val ctx: Context, private val sandbox: Sandbox) {
         private var startResult = kotlinx.coroutines.CompletableDeferred<Boolean>().also { it.complete(false) }
         /** true = o shell não tem o hook de PROMPT_COMMAND (ex.: ash); o fim vem de um printf no próprio comando. */
         @Volatile private var selfSignal = false
+        /** Até quando os comandos vão direto ao Linux do chat (terminal visível falhou). */
+        @Volatile private var directUntil = 0L
         internal fun onPromptReturned(exit: Int) {
             promptReady.complete(Unit)
             pending?.complete(exit)
@@ -321,7 +323,21 @@ class TerminalManager(private val ctx: Context, private val sandbox: Sandbox) {
         suspend fun runAgentCommand(command: String, timeoutSec: Long, background: Boolean): Sandbox.ExecResult =
             agentLock.withLock {
                 if (environmentReplaced()) withContext(Dispatchers.Main) { kill() }
-                if (!ensureShellReady()) {
+                // Confere (no máx. a cada 30 min, em segundo plano) se bash/python3/curl… estão instalados.
+                dev.fluwy.app.FluwyApp.instance.applicationScope.launch(Dispatchers.IO) {
+                    runCatching { sandbox.ensureBasePackages(dev.fluwy.app.FluwyApp.instance.store.state.value.settings.sandboxPackages) }
+                }
+                // Terminal já falhou há pouco: roda direto, sem os ~70 s de espera a cada comando.
+                val skipVisible = System.currentTimeMillis() < directUntil
+                if (skipVisible || !ensureShellReady()) {
+                    if (!skipVisible) {
+                        directUntil = System.currentTimeMillis() + DIRECT_MS
+                        // Causa comum: Linux sem bash (instalação parcial). Repara em segundo plano e volta ao terminal visível.
+                        dev.fluwy.app.FluwyApp.instance.applicationScope.launch(Dispatchers.IO) {
+                            val got = runCatching { sandbox.ensureBasePackages(dev.fluwy.app.FluwyApp.instance.store.state.value.settings.sandboxPackages, force = true) }.getOrDefault(emptyList())
+                            if ("bash" in got) { directUntil = 0L; withContext(Dispatchers.Main) { kill() } }
+                        }
+                    }
                     // Último recurso: o comando RODA mesmo assim, num processo próprio do Linux do chat (sem o PTY visível).
                     dev.fluwy.app.diag.ActivityLog.write("terminal", "terminal não respondeu; executando direto no Linux do chat", key)
                     val r = if (background) null else runCatching {
@@ -500,6 +516,7 @@ class TerminalManager(private val ctx: Context, private val sandbox: Sandbox) {
          * Reparo digitado quando o shell está vivo mas não sinaliza o prompt: recarrega o hook; se for o ash e houver
          * bash, troca para o bash (cujo PROMPT_COMMAND sinaliza sozinho); senão informa o modo ("hook" ou vazio).
          */
+        const val DIRECT_MS = 10 * 60_000L
         const val REPAIR = ". /root/.fluwy/hook.sh 2>/dev/null; " +
             "if [ -z \"\$BASH_VERSION\" ] && command -v bash >/dev/null 2>&1; then exec bash --rcfile /root/.bashrc -i; fi; " +
             "__m=self; [ -n \"\$BASH_VERSION\" ] && case \"\$PROMPT_COMMAND\" in *__fluwy_pc*) __m=hook ;; esac; printf '\\033]777;fluwy;mode;%s\\007' \"\$__m\""

@@ -49,7 +49,7 @@ internal suspend fun nodeConnector(c: WfCall): NodeResult {
                     runCatching { Json.parseToJsonElement(camposText) as JsonObject }.getOrElse { return NodeResult(error = "Campos não são um objeto JSON válido depois de preencher os valores: ${camposText.take(300)}") }
                 }
                 if (WfQuality.isEmailSend(node)) WfQuality.emailProblem(campos)?.let { return NodeResult(error = "$it Nada foi enviado.") }
-                val kind = node.config["source"].orEmpty().ifBlank { WfConnectors.HUB }
+                val kind = WfConnectors.kindOf(node.config)
                 // E-mail sai sempre em HTML formatado (Markdown → HTML com estilos inline) + versão em texto.
                 val sendCampos = if (WfQuality.isEmailSend(node)) {
                     val keys = runCatching { WfConnectors.fields(app.store, kind, r("conector").trim(), r("acao").trim(), r("conexao").trim()).map { it.key }.toSet() }.getOrDefault(emptySet())

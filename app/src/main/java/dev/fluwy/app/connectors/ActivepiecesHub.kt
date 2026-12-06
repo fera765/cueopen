@@ -207,8 +207,9 @@ object ActivepiecesHub {
     private suspend fun repairNpmLocked(): Boolean {
         logLine("Reparando o npm do Linux do app…\n")
         val r = runCatching { sandbox.exec(
-            "apk fix --no-cache --reinstall nodejs npm > /tmp/apk_fix.log 2>&1 || " +
-                "{ apk del npm > /dev/null 2>&1; rm -rf /usr/lib/node_modules/npm; apk add --no-cache nodejs npm > /tmp/apk_fix.log 2>&1; }; " +
+            // "apk fix" saía com 0 sem repor os arquivos apagados; remove e instala de novo sempre.
+            "apk del npm > /dev/null 2>&1; rm -rf /usr/lib/node_modules/npm; apk update > /dev/null 2>&1; " +
+                "apk add --no-cache nodejs npm > /tmp/apk_fix.log 2>&1; " +
                 "tail -n 3 /tmp/apk_fix.log; npm --version",
             cwd = "/tmp", timeoutSec = 900, onOutput = { logLine(it) }, idleTimeoutSec = 600) }.getOrNull()
         val ok = r?.exitCode == 0 && npmWorks()
