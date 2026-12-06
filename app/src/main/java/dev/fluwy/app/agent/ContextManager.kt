@@ -418,7 +418,7 @@ class ContextManager(private val store: Store, private val sandbox: Sandbox, pri
             val overhead = title.length + 24
             val bodyLimit = minOf(1500, (remaining - overhead).coerceAtLeast(0))
             if (bodyLimit < 80) break
-            val body = item.content.take(bodyLimit)
+            val body = LinceContext.bestPassage(item.content, query, bodyLimit)
             result += item.copy(title = title, content = body)
             remaining -= title.length + body.length + 24
         }

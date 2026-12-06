@@ -79,6 +79,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Recriação automática pelo sistema (estado salvo) depois de "Sair" não conta como o usuário abrir o app.
+        if (savedInstanceState != null && AppExit.exited(this)) { finishAndRemoveTask(); return }
         AppExit.reopen(application as FluwyApp)
         enableEdgeToEdge()
         handleIntent(intent)

@@ -382,8 +382,10 @@ internal suspend fun AgentRunner.teamReview(sessionId: String, taskId: String, v
         } }
     val started = planDispatch(sec.id)
     val plan = store.section(sec.id)?.plan.orEmpty()
+    val hint = if (verdict == SectionPlanEngine.Verdict.REDO)
+        SectionPlanEngine.reconsiderHint(plan.firstOrNull { it.id.equals(taskId.trim(), true) }) else null
     return "Etapa $taskId: ${verdict.name.lowercase()}. " + (if (started.isNotEmpty()) "Iniciadas automaticamente: ${started.joinToString()}. " else "") +
-        "\n" + SectionPlanEngine.describe(plan)
+        (hint?.let { "\n$it" } ?: "") + "\n" + SectionPlanEngine.describe(plan)
 }
 
 internal fun AgentRunner.memberReport(member: AgentProfile, childId: String, before: Int): String {

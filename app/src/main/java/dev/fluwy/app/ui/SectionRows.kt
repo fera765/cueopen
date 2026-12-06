@@ -72,6 +72,10 @@ import java.util.Locale
 internal fun SectionRow(
     sec: dev.fluwy.app.data.Section, sessions: List<Session>, agents: List<AgentProfile>,
     onOpen: (String) -> Unit,
+    /** null = fora do modo de seleção; true/false = marcada ou não. */
+    selected: Boolean? = null,
+    onToggleSelect: () -> Unit = {},
+    onStartSelect: () -> Unit = {},
 ) {
     val c = Fluwy.c
     val app = FluwyApp.instance
@@ -88,8 +92,10 @@ internal fun SectionRow(
     Column {
     Box {
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).combinedClickable(
-            onClick = { expanded = true; onOpen(sec.sessionId) }, onLongClick = { menu = true },
+            onClick = { if (selected != null) onToggleSelect() else { expanded = true; onOpen(sec.sessionId) } },
+            onLongClick = { if (selected != null) onToggleSelect() else menu = true },
         ).padding(horizontal = 8.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (selected != null) { SelectMark(selected); Spacer(Modifier.width(8.dp)) }
             Box(Modifier.size(26.dp).clip(RoundedCornerShape(8.dp)).background(c.accentSoft), contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.Folder, null, Modifier.size(15.dp), tint = c.accent)
             }
@@ -100,12 +106,13 @@ internal fun SectionRow(
                     fontSize = 12.sp, color = c.ink3, maxLines = 1)
             }
             if (busy) PulsingDot(c.ok) else StatusDot(if (waiting) SessionStatus.WAITING_USER else SessionStatus.IDLE)
-            IconButton({ expanded = !expanded }, Modifier.size(32.dp)) {
+            if (selected == null) IconButton({ expanded = !expanded }, Modifier.size(32.dp)) {
                 Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, if (expanded) "Recolher" else "Expandir", tint = c.ink3)
             }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(text = { Text("Abrir") }, leadingIcon = { Icon(Icons.Rounded.ChatBubbleOutline, null) }, onClick = { menu = false; onOpen(sec.sessionId) })
+            DropdownMenuItem(text = { Text("Selecionar") }, leadingIcon = { Icon(Icons.Rounded.CheckCircleOutline, null) }, onClick = { menu = false; onStartSelect() })
             DropdownMenuItem(text = { Text("Limpar contexto") }, leadingIcon = { Icon(Icons.Rounded.CleaningServices, null) }, onClick = { menu = false; confirm = "clear" })
             DropdownMenuItem(text = { Text("Reiniciar") }, leadingIcon = { Icon(Icons.Rounded.RestartAlt, null) }, onClick = { menu = false; confirm = "restart" })
             DropdownMenuItem(text = { Text("Adicionar skill") }, leadingIcon = { Icon(Icons.Rounded.AutoAwesome, null) }, onClick = { menu = false; addAgent = true })
@@ -115,7 +122,7 @@ internal fun SectionRow(
             DropdownMenuItem(text = { Text("Excluir seção", color = c.err) }, leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = c.err) }, onClick = { menu = false; confirm = "delete" })
         }
     }
-    androidx.compose.animation.AnimatedVisibility(expanded) {
+    androidx.compose.animation.AnimatedVisibility(expanded && selected == null) {
         Column(Modifier.padding(start = 22.dp)) {
             app.store.generalAgent().let { coord ->
                 val main = chats.firstOrNull { it.id == sec.sessionId }
@@ -165,8 +172,7 @@ internal fun SectionRow(
                     "clear" -> app.agent.clearSectionContext(sec.id)
                     "restart" -> app.agent.restartSection(sec.id)
                     else -> {
-                        app.store.deleteSection(sec.id).forEach { app.deleteChat(it) }
-                        runCatching { app.sandbox.deleteEnvironment("section_${sec.id}") }  // workspace compartilhado do time
+                        app.deleteSection(sec.id)
                     }
                 }
                 confirm = null

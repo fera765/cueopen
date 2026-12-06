@@ -114,7 +114,7 @@ private fun authLabel(types: List<String>) = when {
 
 /** Formulário de conexão gerado a partir do "auth" do próprio conector (nada predefinido no app). */
 @Composable
-private fun ConnectPieceDialog(p: HubApi.PieceSummary, onDone: (String) -> Unit, onDismiss: () -> Unit) {
+internal fun ConnectPieceDialog(p: HubApi.PieceSummary, onDone: (String) -> Unit, onDismiss: () -> Unit) {
     val c = Fluwy.c
     val scope = rememberCoroutineScope()
     var meta by remember { mutableStateOf<JsonObject?>(null) }

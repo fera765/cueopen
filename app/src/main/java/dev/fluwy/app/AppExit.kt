@@ -19,15 +19,24 @@ object AppExit {
         app.startBackground()
     }
 
-    fun exit(activity: Activity) {
-        val app = activity.applicationContext as FluwyApp
+    fun exit(activity: Activity) = exitAll(activity.applicationContext, activity)
+
+    /**
+     * Também usado pelo "Encerrar" da notificação (sem Activity). Antes o botão só parava o serviço e,
+     * com START_STICKY, o Android recriava o processo e a notificação voltava sozinha.
+     */
+    fun exitAll(ctx: Context, activity: Activity? = null) {
+        val app = ctx.applicationContext as FluwyApp
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("exited", true).commit()
         runCatching { app.agent.stopEverything() }
         runCatching { app.store.state.value.agents.forEach { dev.fluwy.app.scheduler.Heartbeat.cancel(app, it.id) } }
         runCatching { androidx.work.WorkManager.getInstance(app).cancelUniqueWork("autonomy") }
+        runCatching { app.getSystemService(android.app.NotificationManager::class.java).cancelAll() }
         runCatching { dev.fluwy.app.sandbox.SandboxService.stop(app) }
         runCatching { app.store.flush() }
-        activity.finishAndRemoveTask()
+        // Fecha todas as telas do app (inclusive a que estiver nos recentes) para nada reabrir a tarefa.
+        runCatching { activity?.finishAndRemoveTask() }
+        runCatching { app.getSystemService(android.app.ActivityManager::class.java).appTasks.forEach { it.finishAndRemoveTask() } }
         android.os.Process.killProcess(android.os.Process.myPid())
         kotlin.system.exitProcess(0)
     }

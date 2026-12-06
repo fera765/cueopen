@@ -112,6 +112,19 @@ class FluwyApp : Application() {
             }
         }
     }
+    /** Exclui uma seção com os chats dela e o workspace compartilhado do time. */
+    fun deleteSection(sectionId: String) {
+        store.deleteSection(sectionId).forEach { deleteChat(it) }
+        runCatching { sandbox.deleteEnvironment("section_$sectionId") }
+    }
+
+    /** Exclusão em lote da sidebar: seções primeiro (levam os chats delas), depois os chats avulsos. */
+    fun deleteMany(chatIds: Collection<String>, sectionIds: Collection<String>) {
+        sectionIds.distinct().forEach { deleteSection(it) }
+        val alive = store.state.value.sessions.map { it.id }.toSet()
+        chatIds.distinct().filter { it in alive }.forEach { deleteChat(it) }
+    }
+
     val browser: BrowserHost get() = browserFor("__legacy__")
     lateinit var llm: OpenRouter; private set
     lateinit var agent: AgentRunner; private set

@@ -165,12 +165,14 @@ private fun CreateMascotDialog(color: Color, onDismiss: () -> Unit, onCreated: (
                         Prompts.render("avatar.svg_generator_retry", mapOf("request" to request, "motion" to effectiveMotion.label))
                     val reply = app.llm.chat(
                         messages = listOf(LlmMessage("system", systemPrompt), LlmMessage("user", userPrompt)),
-                        maxTokens = if (attempt == 0) 3_500 else 1_800,
+                        maxTokens = AvatarSvgGeneration.MAX_TOKENS[attempt],
                         // Uma reconstrução independente não herda a resposta interrompida (p.ex. sessão OpenCode Go).
                         conversationId = AvatarSvgGeneration.conversationId(sessionId, retrySessionId, attempt),
                     )
                     wasTruncated = AvatarSvgGeneration.wasTruncated(wasTruncated, reply.truncated)
-                    val candidate = AvatarSvgGeneration.extractSvg(reply.content.orEmpty())
+                    val text = reply.content.orEmpty()
+                    // Resposta cortada: aproveita o desenho que já veio, fechando as tags abertas.
+                    val candidate = AvatarSvgGeneration.extractSvg(text) ?: AvatarSvgGeneration.repairTruncated(text)
                     val validation = candidate?.let(MascotLibrary::validateGeneratedSvg)
                     if (candidate != null && validation?.isSuccess == true) {
                         generatedSvg = candidate

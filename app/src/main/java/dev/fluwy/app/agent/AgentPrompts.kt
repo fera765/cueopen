@@ -376,7 +376,7 @@ internal fun AgentRunner.systemPrompt(
                     appendLine(PromptContextPolicy.untrustedBlock("project_instructions", projectRules, 6_000))
                 }
     }.removeSuffix("\n")),
-                "task_notes" to (if ((notes.isNotBlank())) ((PromptContextPolicy.untrustedBlock("task_notes", notes.takeLast(4_000), 4_000)).toString()) else ""),
+                "task_notes" to (if ((notes.isNotBlank())) ((PromptContextPolicy.untrustedBlock("task_notes", LinceContext.notesForPrompt(notes, 4_000), 4_000)).toString()) else ""),
                 "done_title" to (buildString {
     (session.items.lastOrNull { it is ChatItem.Plan } as? ChatItem.Plan)?.let { p ->
                 appendLine(); appendLine(dev.fluwy.app.prompts.Prompts.render("agent_system.70", mapOf<String, Any?>("lb" to "{{")))
