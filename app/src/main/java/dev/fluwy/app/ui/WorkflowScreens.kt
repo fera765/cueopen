@@ -101,8 +101,4 @@ internal fun statusColor(status: String?, c: dev.fluwy.app.ui.theme.FluwyColors)
 
 internal val timeFmt = SimpleDateFormat("dd/MM HH:mm", Locale("pt", "BR"))
 
-/** Modelo pronto: título, descrição e montagem (ids curtos e legíveis; layout automático). */
-internal data class WfTemplate(val title: String, val description: String, val icon: String, val make: () -> Workflow)
 
-internal fun flow(name: String, nodes: List<WfNode>, vararg edges: WfEdge) =
-    WfExprConvert.workflow(WfLogic.layout(Workflow(name = name, nodes = nodes, edges = edges.toList(), version = WfMigration.CURRENT), NODE_W, NODE_H))

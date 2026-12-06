@@ -69,7 +69,7 @@ internal fun NodePalette(onPick: (String, WfPreset?) -> Unit) {
         Spacer(Modifier.height(8.dp))
         LazyColumn(Modifier.heightIn(max = 560.dp)) {
             WfCatalog.categories().forEach { cat ->
-                val basics = WfCatalog.TYPES.filter { it.category == cat && !it.hidden }.map { Triple(it.type, null as WfPreset?, it.title to it.description) }
+                val basics = WfCatalog.TYPES.filter { it.category == cat && !it.hidden }.map { Triple(it.type, null as WfPreset?, wfDisplayTitle(it.type, it.title) to it.description) }
                 val presets = WfCatalog.PRESETS.filter { it.category == cat }.map { Triple(it.type, it, it.title to it.description) }
                 val all = (basics + presets).filter { q.isBlank() || norm(it.third.first + " " + it.third.second).contains(norm(q.trim())) }
                 if (all.isNotEmpty()) {
@@ -213,7 +213,7 @@ internal fun NodeEditor(w: Workflow, node: WfNode, lastStep: WfStep?, nav: NavCo
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(t.title, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                Text(wfDisplayTitle(node.type, t.title), fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
                 Text(t.description, fontSize = 12.sp, color = c.ink3)
             }
         }
@@ -270,6 +270,8 @@ internal fun NodeEditor(w: Workflow, node: WfNode, lastStep: WfStep?, nav: NavCo
         // Ajudas por tipo de nó.
         when (node.type) {
             "trigger_hub_webhook" -> HubWebhookNodeHelp(cfg) { commit(it) }
+            "http" -> HttpModePanel(cfg) { commit(it) }
+            "webapi" -> ApiHubPanel(cfg) { commit(it) }
             "agent" -> Text("Roda com o agente geral (Configurações > Agente).", fontSize = 12.sp, color = c.ink2)
             "mcp" -> {
                 val tools = app.store.state.value.connectors.filter { it.enabled }.flatMap { con ->

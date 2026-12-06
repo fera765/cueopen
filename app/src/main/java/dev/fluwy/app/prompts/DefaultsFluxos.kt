@@ -134,5 +134,14 @@ Responda só com o texto da mensagem a enviar.""",
             default = """PRÉVIA (nada salvo). {{summary}}
 Próximo passo exato: se ainda falta algo (gatilho/origem — se for webhook, ofereça os webhooks de webhook_list como opções —, condição, ação ou destino), pergunte com ask_question; depois mostre este resumo ao usuário com ask_question (opções Confirmar / Ajustar / Cancelar). Só quando ele responder Confirmar, chame workflow_manage action=create com o mesmo workflow_json e confirmed=true.""",
         ),
+        PromptDef(
+            id = "workflow.flow_knowledge",
+            group = "Fluxos",
+            title = "Fluxos · base de conhecimento do fluxo",
+            description = "Anexada aos nós de IA, agente e atendente quando o fluxo tem base de conhecimento.",
+            default = """### Base de conhecimento deste fluxo
+Use estas informações como fonte principal e mantenha-se no assunto delas; não invente o que não estiver aqui.
+{{kb}}""",
+        ),
     )
 }

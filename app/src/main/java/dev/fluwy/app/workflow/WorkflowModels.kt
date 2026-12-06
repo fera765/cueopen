@@ -20,6 +20,8 @@ data class Workflow(
     val version: Int = 1,
     /** Fluxo de erro (como no n8n): roda quando uma execução real deste fluxo falha. Vazio = nenhum. */
     val errorWorkflowId: String = "",
+    /** Base de conhecimento do fluxo: usada pelos nós de IA, agente e atendente. Vazio = nenhuma. */
+    val knowledge: String = "",
 )
 
 @Serializable

@@ -12,8 +12,15 @@ object WfExprConvert {
     fun workflow(w: Workflow): Workflow {
         val labels = w.nodes.associate { it.id to WfLogic.label(it) }
         val unique = labels.values.groupingBy { it.lowercase() }.eachCount()
-        return w.copy(nodes = w.nodes.map { n -> n.copy(config = n.config.mapValues { (_, v) -> text(v, labels, unique) }) })
+        return w.copy(nodes = w.nodes.map { n -> n.copy(config = n.config.mapValues { (_, v) ->
+            // Dentro de JSON (campos/args) aspas duplas quebrariam o texto: usa $node['Nome'].
+            val out = text(v, labels, unique)
+            if (v.trimStart().startsWith("{") || v.trimStart().startsWith("[")) jsonSafe(out) else out
+        }) })
     }
+
+    private val NODE_DQ = Regex("""\$node\["([^"'\\]*)"\]""")
+    fun jsonSafe(v: String): String = TOKEN.replace(v) { m -> NODE_DQ.replace(m.value) { "\$node['${it.groupValues[1]}']" } }
 
     fun text(v: String, labels: Map<String, String>, unique: Map<String, Int> = labels.values.groupingBy { it.lowercase() }.eachCount()): String =
         TOKEN.replace(v) { m -> token(m.groupValues[1].trim(), labels, unique)?.let { "{{ $it }}" } ?: m.value }

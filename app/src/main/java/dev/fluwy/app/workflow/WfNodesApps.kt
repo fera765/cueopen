@@ -49,10 +49,13 @@ internal suspend fun nodeConnector(c: WfCall): NodeResult {
                     runCatching { Json.parseToJsonElement(camposText) as JsonObject }.getOrElse { return NodeResult(error = "Campos não são um objeto JSON válido depois de preencher os valores: ${camposText.take(300)}") }
                 }
                 if (WfQuality.isEmailSend(node)) WfQuality.emailProblem(campos)?.let { return NodeResult(error = "$it Nada foi enviado.") }
-                val kind = WfConnectors.kindOf(node.config)
+                val kind = WfConnectors.resolveKind(app.store, node.config)
+                val conector = r("conector").trim()
+                val acao = WfConnectors.normalizeAction(r("acao").trim(),
+                    runCatching { WfConnectors.actions(app.store, kind, conector).map { it.name } }.getOrDefault(emptyList()), conector)
                 // E-mail sai sempre em HTML formatado (Markdown → HTML com estilos inline) + versão em texto.
                 val sendCampos = if (WfQuality.isEmailSend(node)) {
-                    val keys = runCatching { WfConnectors.fields(app.store, kind, r("conector").trim(), r("acao").trim(), r("conexao").trim()).map { it.key }.toSet() }.getOrDefault(emptySet())
+                    val keys = runCatching { WfConnectors.fields(app.store, kind, conector, acao, r("conexao").trim()).map { it.key }.toSet() }.getOrDefault(emptySet())
                     // Itens com link (notícias/produtos) ganham a foto da página antes de virar HTML.
                     val bodyKey = listOf("body_text", "body", "corpo", "text").firstOrNull { (campos[it] as? kotlinx.serialization.json.JsonPrimitive)?.content?.isNotBlank() == true }
                     val withImgs = bodyKey?.let { k ->
@@ -64,10 +67,10 @@ internal suspend fun nodeConnector(c: WfCall): NodeResult {
                         }
                     } ?: campos
                     WfEmail.prepare(withImgs, keys)
-                } else campos
+                } else WfOutputFormat.forConnector(node.config, campos)
                 if (run.trigger == "test" && WfQuality.isExternalSend("connector", node.config))
-                    return simulated(node, "${r("conector").trim()} · ${r("acao").trim()}", sendCampos.toString())
-                val o = WfConnectors.run(app.store, kind, r("conector").trim(), r("acao").trim(), sendCampos, r("conexao").trim())
+                    return simulated(node, "$conector · $acao", sendCampos.toString())
+                val o = WfConnectors.run(app.store, kind, conector, acao, sendCampos, r("conexao").trim())
                 NodeResult(o.output, error = o.error)
             }
 }

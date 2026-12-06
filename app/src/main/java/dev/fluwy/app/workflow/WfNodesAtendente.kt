@@ -91,6 +91,8 @@ internal suspend fun nodeAtendente(c: WfCall): NodeResult {
             appendLine(dev.fluwy.app.prompts.Prompts.render("workflow.7", mapOf<String, Any?>("lb" to "{{")))
             val kb = r("knowledge").trim()
             if (kb.isNotBlank()) { appendLine("\n### Base de conhecimento\n" + kb.take(30_000)) }
+            // Base do fluxo soma à do nó: o atendente continua especialista só nesse conteúdo.
+            flowKnowledgeBlock(w).takeIf { it.isNotBlank() }?.let { appendLine(it) }
             if (history.isNotBlank()) appendLine("\n### Conversa até agora\n$history")
             appendLine("\n### Nova mensagem de ${who.ifBlank { "cliente" }}\n$text")
             appendLine(dev.fluwy.app.prompts.Prompts.render("workflow.6", mapOf<String, Any?>("lb" to "{{")))
@@ -103,7 +105,7 @@ internal suspend fun nodeAtendente(c: WfCall): NodeResult {
         }
         if (reply.isBlank()) return NodeResult(error = "A IA não gerou resposta.")
     }
-    reply = reply.removePrefix("Atendente:").trim().take(3500)
+    reply = WfOutputFormat.whatsapp(reply.removePrefix("Atendente:").trim()).take(3500)
     var sent = false
     if (r("reply") != "draft") {
         val api = hub.find(app, "whatsapp_send_text") ?: return NodeResult(error = dev.fluwy.app.prompts.Prompts.render("workflow.5", mapOf<String, Any?>("lb" to "{{")))

@@ -196,19 +196,61 @@ Use {{$id.data.<campo>}} · {{$id.text}} · {{$id}} (tudo)"""
         return if (id.startsWith("@activepieces/")) HUB else config["source"].orEmpty().ifBlank { HUB }
     }
 
+    /**
+     * Regra pura de [resolveKind]: origem declarada não-hub, mas o app correspondente está no hub e conectado, e a
+     * fonte do app com esse id não está logada → hub. (Gmail só conectado no Activepieces não cai mais no Gmail do app.)
+     */
+    fun pickKind(declared: String, id: String, hubPieces: Collection<String>, appReady: Boolean): String {
+        if (declared == HUB || id.isBlank()) return declared
+        if (appReady) return declared
+        val t = id.trim().lowercase()
+        val piece = when { t.startsWith("@") -> t; t.startsWith("piece-") -> "@activepieces/$t"
+            else -> "@activepieces/piece-" + t.replace(Regex("[^a-z0-9]+"), "-").trim('-') }  // = HubApi.pieceName (puro p/ teste)
+        return if (hubPieces.any { it.equals(piece, true) || it.equals(id, true) }) HUB else declared
+    }
+
+    private fun appReady(id: String): Boolean {
+        val hub = uic() ?: return false
+        val c = hub.connectors.firstOrNull { it.spec.id.equals(id, true) } ?: return false
+        return hub.enabled(c.spec.id) && (c.isLoggedIn || hub.hasSavedCredentials(c.spec.id))
+    }
+
+    /** Origem efetiva com o estado real: [kindOf] + troca para o hub quando só o hub tem o app conectado. */
+    suspend fun resolveKind(store: Store, config: Map<String, String>): String {
+        val declared = kindOf(config)
+        if (declared == HUB) return declared
+        val id = config["conector"].orEmpty().trim()
+        if (id.isBlank()) return declared
+        val hubPieces = if (HubConnectors.available(store)) runCatching { HubConnectors.connections(store) }.getOrDefault(emptyList())
+            .filter { it.status == "ACTIVE" }.map { it.pieceName } else emptyList()
+        return pickKind(declared, id, hubPieces, appReady(id))
+    }
+
+    /** Nome real da ação: aceita a variante com/sem o prefixo do app ("send_email" ↔ "gmail_send_email"). */
+    fun normalizeAction(action: String, available: List<String>, connector: String): String {
+        if (available.isEmpty() || action in available) return action
+        val app = connector.trim().lowercase().substringAfterLast('/').removePrefix("piece-").replace(Regex("[^a-z0-9]+"), "_").trim('_')
+        val candidates = buildList {
+            if (app.isNotEmpty()) { add("${app}_$action"); add(action.removePrefix("${app}_")) }
+            Regex("^[a-z0-9]+_(.+)$").find(action)?.let { add(it.groupValues[1]) }
+        }
+        return candidates.firstOrNull { it in available } ?: action
+    }
+
     /** Checagem do nó antes de testar/publicar: conector ativo, ação existente, obrigatórios preenchidos. */
     suspend fun validate(store: Store, n: WfNode): List<String> {
         if (n.type == "agent") return emptyList()  // agente geral único: sempre existe
         if (n.type != "connector") return emptyList()
-        val kind = kindOf(n.config)
-        val id = n.config["conector"].orEmpty(); val action = n.config["acao"].orEmpty()
+        val kind = resolveKind(store, n.config)
+        val id = n.config["conector"].orEmpty(); val action0 = n.config["acao"].orEmpty()
         val name = WfLogic.label(n)
-        if (id.isBlank() || action.isBlank()) return listOf("$name: escolha o conector e a ação.")
+        if (id.isBlank() || action0.isBlank()) return listOf("$name: escolha o conector e a ação.")
         val src = sources(store).filter { it.kind == kind }
         if (src.none { it.id.equals(id, true) || it.id == HubApi.pieceName(id) && kind == HUB || it.name.equals(id, true) })
             return listOf("$name: o conector \"$id\" (${kindLabel(kind)}) não está conectado/ativo. Disponíveis: " +
                 src.joinToString { it.id }.ifBlank { "nenhum" } + ".")
         val acts = runCatching { actions(store, kind, id) }.getOrDefault(emptyList())
+        val action = normalizeAction(action0, acts.map { it.name }, id)
         if (acts.isNotEmpty() && acts.none { it.name == action }) return listOf("$name: a ação \"$action\" não existe em ${kindLabel(kind)}. Ações válidas: ${acts.take(12).joinToString { it.name }}.")
         val schema = runCatching { fields(store, kind, id, action, n.config["conexao"].orEmpty()) }.getOrDefault(emptyList())
         val campos = runCatching { Json.parseToJsonElement(n.config["campos"].orEmpty().ifBlank { "{}" }).jsonObject }.getOrNull()

@@ -44,7 +44,7 @@ internal suspend fun nodeAgent(c: WfCall): NodeResult {
                     "Seja econômico: prefira web_search e web_fetch (no máximo ~6 consultas); só use o navegador se for indispensável. " +
                     "Links: use o endereço direto da fonte (nunca links de redirecionamento como news.google.com/read); não tente abrir ou decodificar links de redirecionamento. " +
                     "Sua ÚLTIMA mensagem é a entrega que segue para os próximos nós: escreva nela o resultado completo (ex.: o briefing pronto), nunca um relato do que fez nem o próximo passo. Não use ask_question nem peça confirmação." +
-                    (if (run.trigger == "test") " MODO TESTE: pesquise e leia de verdade, mas NÃO envie nada para fora (e-mail, mensagem, POST, publicação, compra); descreva o que enviaria." else "") + "]\n\n$prompt"
+                    (if (run.trigger == "test") " MODO TESTE: pesquise e leia de verdade, mas NÃO envie nada para fora (e-mail, mensagem, POST, publicação, compra); descreva o que enviaria." else "") + "]\n\n$prompt" + flowKnowledgeBlock(w)
                 val maxSteps = (r("maxSteps").toIntOrNull() ?: 30).coerceAtLeast(30).coerceAtMost(60)
                 val budget = (r("budget").toLongOrNull() ?: 200_000L).coerceIn(30_000L, 1_500_000L)
                 val finished = withTimeoutOrNull(timeoutMin * 60_000L) { app.agent.runBudgeted(session.id, msg, maxSteps, budget); true }
@@ -101,7 +101,7 @@ internal suspend fun nodeAi(c: WfCall): NodeResult {
                 else prompt
                 // HTML de página inteira (ex.: corpo do nó http) vira texto legível; o modelo não respondia a 20 mil
                 // caracteres de <script>/<style>.
-                val readable = WfHtmlText.replaceHtml(input)
+                val readable = WfHtmlText.replaceHtml(input) + flowKnowledgeBlock(w)
                 var out = ""
                 for (attempt in 0..1) {
                     // Folga para o raciocínio de modelos que pensam (com só 800 tokens a resposta vinha vazia) e id novo
@@ -116,4 +116,10 @@ internal suspend fun nodeAi(c: WfCall): NodeResult {
                 if (clean.isBlank()) NodeResult(error = "O modelo não respondeu (2 tentativas, entrada de ${readable.length / 1000} mil caracteres). Reduza os dados: use {{id.text}} ou {{id.items}} em vez do corpo inteiro.")
                 else WfQuality.aiOutputProblem("A resposta da IA", clean)?.let { NodeResult(clean, error = it) } ?: NodeResult(clean)
             }
+}
+
+/** Base de conhecimento do fluxo (Workflow.knowledge) como bloco do prompt; vazio quando não há. */
+internal fun flowKnowledgeBlock(w: Workflow): String {
+    val kb = w.knowledge.trim()
+    return if (kb.isEmpty()) "" else "\n\n" + dev.fluwy.app.prompts.Prompts.render("workflow.flow_knowledge", mapOf<String, Any?>("kb" to kb.take(30_000), "lb" to "{{"))
 }

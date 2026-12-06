@@ -64,4 +64,26 @@ object WfTemplateSetup {
         val m = o.toMutableMap().apply { listOf("to", "para").forEach { remove(it) }; put("receiver", JsonArray(list.map { JsonPrimitive(it) })) }
         return n.copy(config = n.config + ("campos" to Json { prettyPrint = true }.encodeToString(JsonObject.serializer(), JsonObject(m))))
     }
+
+    private fun campos(n: WfNode) = runCatching { Json.parseToJsonElement(n.config["campos"].orEmpty().ifBlank { "{}" }) as JsonObject }.getOrNull()
+    private fun filled(o: JsonObject, keys: List<String>) = keys.any { k -> (o[k] as? JsonPrimitive)?.content?.isNotBlank() == true }
+    private val SUBJ = listOf("subject", "assunto")
+    private val BODY = listOf("body_text", "body", "body_html", "corpo", "text")
+
+    /** Nós de envio de e-mail sem assunto ou sem corpo. */
+    fun nodesMissingContent(w: Workflow): List<WfNode> = w.nodes.filter { n ->
+        WfQuality.isEmailSend(n) && campos(n).let { o -> o == null || !filled(o, SUBJ) || !filled(o, BODY) }
+    }
+
+    /** Preenche assunto ("<fluxo> · {{trigger.time}}") e corpo ("{{<nó anterior>}}") que faltam nos envios de e-mail. */
+    fun autofillEmail(w: Workflow): Workflow = w.copy(nodes = w.nodes.map { n ->
+        if (n !in nodesMissingContent(w)) return@map n
+        val m = (campos(n) ?: JsonObject(emptyMap())).toMutableMap()
+        if (!filled(JsonObject(m), SUBJ)) { m.remove("assunto"); m["subject"] = JsonPrimitive(w.name.trim().ifBlank { "Fluxo" } + " · {{trigger.time}}") }
+        if (!filled(JsonObject(m), BODY)) {
+            val prev = w.edges.firstOrNull { it.to == n.id && w.nodes.any { p -> p.id == it.from } }?.from
+            if (prev != null) { BODY.forEach { m.remove(it) }; m["body_text"] = JsonPrimitive("{{$prev}}") }
+        }
+        n.copy(config = n.config + ("campos" to Json { prettyPrint = true }.encodeToString(JsonObject.serializer(), JsonObject(m))))
+    })
 }

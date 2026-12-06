@@ -858,6 +858,44 @@
   ],
   "builtin": true,
   "source": "nativa",
+  "slug": "whatsapp_contacts",
+  "name": "WhatsApp · contatos",
+  "description": "Lista os contatos salvos (nome, pushname, número internacional, id, empresa, meu contato); busca sem acento e paginação.",
+  "code": "await api.waReady(40000, args);\nconst norm = v => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();\nconst ser = v => v && (v._serialized || String(v)) || '';\nlet list = await WPP.contact.list();\nlet all = list.filter(c => c && c.id && !c.isGroup && (c.isMyContact || c.name) && String(ser(c.id)).endsWith('@c.us')).map(c => { const id = ser(c.id), num = id.split('@')[0]; return { id, jid: id, name: c.name || c.formattedName || c.pushname || '', push_name: c.pushname || '', number: '+' + num, is_business: !!c.isBusiness, is_my_contact: !!c.isMyContact }; });\nif (args.query) { const q = norm(args.query), qd = String(args.query).replace(/\\D/g, ''); all = all.filter(c => norm(c.name).includes(q) || norm(c.push_name).includes(q) || (qd && c.number.includes(qd))); }\nall.sort((a, b) => a.name.localeCompare(b.name));\nconst limit = Math.min(Math.max(Number(args.limit || 200), 1), 2000), offset = Math.max(Number(args.offset || 0), 0);\nconst results = all.slice(offset, offset + limit);\nreturn { count: results.length, total: all.length, offset, has_more: all.length > offset + limit, results };",
+  "params": [
+   {
+    "name": "query",
+    "type": "string",
+    "description": "Filtra por nome ou número (sem acento, ignora maiúsculas)",
+    "required": false,
+    "default": ""
+   },
+   {
+    "name": "limit",
+    "type": "integer",
+    "description": "Máximo de itens (padrão 200, máx. 2000)",
+    "required": false,
+    "default": "200"
+   },
+   {
+    "name": "offset",
+    "type": "integer",
+    "description": "Pular N itens (paginação)",
+    "required": false,
+    "default": "0"
+   }
+  ],
+  "sensitive": false
+ },
+ {
+  "urlTemplate": "https://web.whatsapp.com/",
+  "waitFor": "",
+  "desktop": true,
+  "inject": [
+   "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
+  ],
+  "builtin": true,
+  "source": "nativa",
   "slug": "whatsapp_chat_action",
   "name": "WhatsApp · organizar conversa",
   "description": "Arquivar, desarquivar, fixar, desafixar, silenciar, reativar som ou marcar como não lida.",
