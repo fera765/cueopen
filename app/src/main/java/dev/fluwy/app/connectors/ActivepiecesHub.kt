@@ -150,7 +150,11 @@ object ActivepiecesHub {
     /** Instala o Node no Alpine (~50 MB) e apaga o hub antigo de ~1 GB, se existir. */
     suspend fun install(): Boolean = installMutex.withLock { withContext(Dispatchers.IO) {
         if (!sandboxReady()) { logLine("Instale o Linux (Alpine) do app primeiro.\n"); _state.value = State.NOT_INSTALLED; return@withContext false }
-        if (nodeInstalled()) { removeOldHub(); copyScript(); if (_state.value == State.NOT_INSTALLED) _state.value = State.STOPPED; return@withContext true }
+        if (nodeInstalled()) {
+            // Arquivos existem não significa npm funcionando: pacote corrompido quebrava toda instalação de conector.
+            if (!npmWorks()) repairNpmLocked()
+            removeOldHub(); copyScript(); if (_state.value == State.NOT_INSTALLED) _state.value = State.STOPPED; return@withContext true
+        }
         _state.value = State.INSTALLING
         _log.value = ""
         runCatching { installLogFile().writeText("") }
@@ -188,6 +192,25 @@ object ActivepiecesHub {
         if (old.exists()) runCatching { old.deleteRecursively() }
         runCatching { dev.fluwy.app.uiconnector.CredentialVault(FluwyApp.instance).clear("activepieces_hub_login") }
     }
+
+    private suspend fun npmWorks(): Boolean = runCatching {
+        sandbox.exec("npm --version", cwd = "/tmp", timeoutSec = 60).exitCode == 0
+    }.getOrDefault(false)
+
+    /** Reinstala nodejs+npm quando o npm do Alpine está corrompido (ex.: MODULE_NOT_FOUND dentro do próprio npm). */
+    private suspend fun repairNpmLocked(): Boolean {
+        logLine("Reparando o npm do Linux do app…\n")
+        val r = runCatching { sandbox.exec(
+            "apk fix --no-cache --reinstall nodejs npm > /tmp/apk_fix.log 2>&1 || " +
+                "{ apk del npm > /dev/null 2>&1; rm -rf /usr/lib/node_modules/npm; apk add --no-cache nodejs npm > /tmp/apk_fix.log 2>&1; }; " +
+                "tail -n 3 /tmp/apk_fix.log; npm --version",
+            cwd = "/tmp", timeoutSec = 900, onOutput = { logLine(it) }, idleTimeoutSec = 600) }.getOrNull()
+        val ok = r?.exitCode == 0 && npmWorks()
+        dev.fluwy.app.diag.ErrorLog.log("hub", if (ok) "npm reparado (reinstalado nodejs/npm)." else "Reparo do npm falhou: ${_log.value.takeLast(600)}")
+        return ok
+    }
+
+    suspend fun repairNpm(): Boolean = installMutex.withLock { withContext(Dispatchers.IO) { repairNpmLocked() } }
 
     fun installInBackground(): kotlinx.coroutines.Job = FluwyApp.instance.applicationScope.launch(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
         if (install()) start()
@@ -350,9 +373,18 @@ object ActivepiecesHub {
         touch()
         if (_state.value != State.RUNNING) _state.value = State.RUNNING
         val o = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull()
-        if (code !in 200..299) throw MiniHubError((o?.get("error") as? JsonPrimitive)?.contentOrNull ?: "HTTP $code", code)
+        val err = if (code !in 200..299) (o?.get("error") as? JsonPrimitive)?.contentOrNull ?: "HTTP $code" else null
+        // npm do Alpine quebrado: repara uma vez e repete a mesma chamada (antes falhava para sempre).
+        if (err != null && NpmHealth.isBroken(err) && !npmRepairTried) {
+            npmRepairTried = true
+            if (repairNpm()) return@withContext call(path, body, timeoutSec)
+        }
+        if (err != null) throw MiniHubError(NpmHealth.explain(err), code)
+        npmRepairTried = false
         o ?: throw MiniHubError("Resposta inválida do mini-hub")
     }
+
+    @Volatile private var npmRepairTried = false
 
     fun connector() = dev.fluwy.app.data.Connector(
         CONNECTOR_ID, "Conectores (Activepieces)", MCP_URL,

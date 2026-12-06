@@ -120,10 +120,8 @@ object SectionPlanEngine {
     fun reconsiderHint(task: SectionTask?): String? {
         if (task == null || task.attempts < RECONSIDER_AFTER) return null
         val failed = task.status == TaskStatus.FAILED
-        return "ATENÇÃO: a etapa ${task.id} já voltou ${task.attempts}× sem passar na revisão" +
-            (if (failed) " e foi encerrada como falha" else "") + ". Antes de outro redo, reconsidere a abordagem: " +
-            "se ela está correta e boa, mantenha-a e mude só a execução (instrução mais concreta, etapa menor, outra skill via team_reassign); " +
-            "se não está, troque de abordagem e replaneje com team_plan. Confira também se o critério da revisão é realmente necessário."
+        return dev.fluwy.app.prompts.Prompts.render("team.reconsider", mapOf("task" to task.id, "attempts" to task.attempts,
+            "failed" to if (failed) " e foi encerrada como falha" else ""))
     }
 
     /** Resultados aprovados das dependências: vão junto com a tarefa seguinte (handoff entre agentes). */

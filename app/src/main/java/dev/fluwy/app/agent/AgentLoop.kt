@@ -1074,10 +1074,11 @@ internal suspend fun AgentRunner.runRoundTools(
         // isError estruturado, calculado do resultado BRUTO (antes de prefixos/notas/envelopes); vale para guard, advisor e registro.
         val rawIsError = rawResult.failed(call.name)
         ledgerRecord(sessionId, call, rawResult.output, rawIsError, ledgerBlocked)
-        if (!ledgerBlocked && gate == null && callWasExposed) learnToolResult(sessionId, call, rawResult.output, rawIsError)
+        val experienceHint = if (!ledgerBlocked && gate == null && callWasExposed) learnToolResult(sessionId, call, rawResult.output, rawIsError) else null
         if (!ledgerBlocked && rawResult.output.isNotBlank()) repeatLastOutput[sessionId + "\u0000" + call.name + "\u0000" + normArgs(call.argsJson)] = rawResult.output.take(600)
         val consumedWait = if (tradeResultTool) IqTradeWaitDirective.consume(rawResult.output) else null
-        val outputText = consumedWait?.output ?: rawResult.output
+        // Erro já vivido: a correção aprendida vai junto do resultado (aprender com a experiência, sem inflar o prompt).
+        val outputText = (consumedWait?.output ?: rawResult.output) + (experienceHint?.let { "\n\n$it" } ?: "")
         val result = rawResult.copy(output = if (cachedTradeResult != null)
             "Chamada idêntica já executada nesta resposta; resultado reutilizado para evitar uma segunda ordem/consulta.\n$outputText"
         else outputText)

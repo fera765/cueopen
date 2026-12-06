@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -92,6 +94,7 @@ fun EvolutionScreen(nav: NavController) {
                     Switch(Evolution.enabled, { on -> scope.launch(Dispatchers.IO) { Evolution.setEnabled(on) } })
                 }
             }
+            item { GrowthCard(remember(metrics, version) { dev.fluwy.app.evolution.Maturity.report(metrics, Evolution.experience.all()) }) }
             item { SectionLabel("Métricas (${metrics.size} tarefas)") }
             item {
                 Row(Modifier.horizontalScroll(rememberScrollState())) {
@@ -159,3 +162,44 @@ private fun DiffView(diff: String) {
         }
     }
 }
+
+/** Crescimento do agente: fase (de recém-nascido a adulto), nota de maturidade, curva de erros e autoavaliação. */
+@Composable
+private fun GrowthCard(r: dev.fluwy.app.evolution.Maturity.Report) {
+    val c = Fluwy.c
+    FluwyCard(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Text(r.stage.emoji, fontSize = 34.sp)
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text(r.stage.label, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+                Text(r.stage.hint, fontSize = 12.sp, color = c.ink2)
+            }
+            Text("${r.score}", fontWeight = FontWeight.Bold, fontSize = 22.sp, color = c.accent)
+        }
+        // Linha do tempo das fases: mostra onde ele está e quanto falta.
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            dev.fluwy.app.evolution.Maturity.Stage.entries.forEach { st ->
+                val reached = st.ordinal <= r.stage.ordinal
+                Text(st.emoji, fontSize = 18.sp, color = if (reached) c.ink else c.ink3,
+                    modifier = Modifier.then(if (reached) Modifier else Modifier.alpha(0.3f)))
+            }
+        }
+        androidx.compose.material3.LinearProgressIndicator(progress = { r.score / 100f }, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
+        Text("${r.tasks} tarefas vividas · ${r.learned} correções aprendidas" + (if (r.recallWins > 0) " · ${r.recallWins} erros evitados" else ""),
+            fontSize = 12.sp, color = c.ink2)
+        if (r.errorCurve.size >= 2) {
+            Text("Erros por tarefa ao longo do tempo", fontSize = 12.sp, color = c.ink3, modifier = Modifier.padding(top = 8.dp))
+            val maxV = (r.errorCurve.maxOrNull() ?: 1.0).coerceAtLeast(0.5)
+            val line = c.accent
+            androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(56.dp).padding(vertical = 4.dp)) {
+                val step = size.width / (r.errorCurve.size - 1)
+                val pts = r.errorCurve.mapIndexed { i, v -> androidx.compose.ui.geometry.Offset(i * step, size.height - (v / maxV).toFloat() * size.height) }
+                pts.zipWithNext { a, b -> drawLine(line, a, b, strokeWidth = 4f) }
+                pts.forEach { drawCircle(line, 5f, it) }
+            }
+        }
+        Text("O que ele pensa de si", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+        r.selfModel.forEach { Text("• $it", fontSize = 12.sp, color = c.ink2) }
+    }
+}
+

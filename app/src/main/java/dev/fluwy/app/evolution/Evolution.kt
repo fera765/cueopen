@@ -29,7 +29,14 @@ object Evolution {
     @Volatile var log: (String) -> Unit = {}
 
     fun init(filesDir: File) { if (repo == null) attach(EvolutionRepo(File(filesDir, "evolution"))) }
-    fun attach(r: EvolutionRepo?) { repo = r; reload() }
+    fun attach(r: EvolutionRepo?) { repo = r; experience = ExperienceMemory(r?.root?.let { File(it, "experience.json") }); reload() }
+
+    /** Erro → correção aprendida (funciona mesmo com as políticas desligadas: é memória, não mudança de comportamento). */
+    @Volatile var experience: ExperienceMemory = ExperienceMemory(null); private set
+
+    /** Resultado de ferramenta para a memória de experiência; devolve a dica quando o erro já tem correção conhecida. */
+    fun experienceFor(sessionId: String, tool: String, ok: Boolean, args: String, output: String): String? =
+        if (ok) { experience.onSuccess(sessionId, tool, args); null } else experience.onFailure(sessionId, tool, output)
 
     @Volatile private var on = false
     val enabled: Boolean get() = on
@@ -91,6 +98,7 @@ object Evolution {
     }
 
     fun onTaskEnd(sessionId: String, success: Boolean, tokens: Long, now: Long = System.currentTimeMillis()) {
+        experience.endTask(sessionId)
         val o = open.remove(sessionId) ?: return
         val r = repo ?: return
         if (!enabled) return
@@ -131,5 +139,5 @@ object Evolution {
 
     fun revert(id: String): EvolutionRepo.Result = (repo?.revert(id, "revertida pelo usuário", System.currentTimeMillis()) ?: EvolutionRepo.Result(false, "")).also { reload() }
 
-    fun reset() { val r = repo ?: return; val wasOn = enabled; r.reset(); open.clear(); if (wasOn) r.setState(EvoState(enabled = true)); reload() }
+    fun reset() { val r = repo ?: return; val wasOn = enabled; r.reset(); open.clear(); experience = ExperienceMemory(File(r.root, "experience.json")); if (wasOn) r.setState(EvoState(enabled = true)); reload() }
 }

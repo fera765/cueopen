@@ -318,7 +318,9 @@ class ContextManager(private val store: Store, private val sandbox: Sandbox, pri
         val original = CompactionSummary.priorOriginal(prior) ?: CompactionSummary.originalRequest(head)
         var llmText: String? = null
         for (attempt in 0..1) {
-            llmText = runCatching { llm.quick(prompt, maxTokens = 3_000, conversationId = current.id) }.getOrNull()
+            // ID próprio: provedores que guardam sessão remota pelo ID respondiam como se fosse o chat (resumo de ~250 chars);
+            // e 3k tokens não cabiam raciocínio + resumo.
+            llmText = runCatching { llm.quick(prompt, maxTokens = 8_000, conversationId = "${current.id}:compact:${current.compactions}:$attempt") }.getOrNull()
                 ?.let { CompactionSummary.withOriginal(it, head, prior) }
             if (CompactionSummary.isValid(llmText, original)) break
         }

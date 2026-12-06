@@ -116,6 +116,8 @@ internal suspend fun AgentRunner.browserTools(inv: ToolInvocation): String? = wi
             browserMode(sessionId, s("mode"))
             val raw = SecretVault.resolve(sessionId, s("url")).trim()
             val guest = raw.removePrefix("file://").let { if (raw.startsWith("file://")) it.substringBefore('?').substringBefore('#') else it }
+                // Caminho do aparelho copiado de um resultado antigo (ambiente de outra sessão/recriado): volta ao /root/workspace atual.
+                .let { g -> StaleHostPath.toGuest(g)?.takeIf { !java.io.File(g).exists() } ?: g }
             val isSandboxPath = guest.startsWith("/root") || guest.startsWith("/public") || guest.startsWith("/home") || (raw.startsWith("file://") && !guest.startsWith("/data/") && !guest.startsWith("/storage/") && !guest.startsWith("/sdcard"))
             val hostF = if (isSandboxPath) sandbox.hostFile(guest, sessionId) else null
             val hubGuard = if (hostF != null) null else hubBrowserGuard(sessionId, raw)
