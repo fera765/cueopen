@@ -33,4 +33,16 @@ class ExperienceMemoryTest {
         assertTrue(m.all().isEmpty())
         assertEquals("""{"token":"***"}""", ExperienceMemory.summarizeArgs("""{"token": "abc123"}"""))
     }
+
+    @Test fun `diary records learning and consolidation forgets rare old errors`() {
+        val dir = kotlin.io.path.createTempDirectory().toFile()
+        val m = ExperienceMemory(java.io.File(dir, "exp.json"))
+        m.onFailure("s", "shell", "erro raro", now = 0)
+        m.onFailure("s2", "web_fetch", "timeout", now = 0)
+        m.onSuccess("s2", "web_fetch", "{}", now = 1)
+        assertTrue(m.diary().single().text.contains("Aprendi"))
+        assertEquals(1, m.consolidate(now = ExperienceMemory.FORGET_MS + 10))
+        assertEquals(listOf("web_fetch"), m.all().map { it.tool })
+    }
 }
+

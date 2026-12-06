@@ -1273,7 +1273,7 @@ function createServer() {
     return http.createServer(async (req, res) => {
         try {
             const url = new URL(req.url, PUBLIC_URL)
-            if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, { ok: true, node: process.version, pid: process.pid, script: SCRIPT_SHA })
+            if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, { ok: true, node: process.version, pid: process.pid, script: SCRIPT_SHA, tokenId: TOKEN ? crypto.createHash('sha256').update(TOKEN).digest('hex').slice(0, 16) : '' })
             if (req.method === 'GET' && url.pathname.startsWith('/files/')) {
                 // Sem token: a URL é aleatória e só existe no 127.0.0.1 (pieces leem os próprios arquivos).
                 const f = localFile(url.pathname.slice('/files/'.length))

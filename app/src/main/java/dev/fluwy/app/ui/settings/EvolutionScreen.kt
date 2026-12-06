@@ -200,6 +200,12 @@ private fun GrowthCard(r: dev.fluwy.app.evolution.Maturity.Report) {
         }
         Text("O que ele pensa de si", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
         r.selfModel.forEach { Text("• $it", fontSize = 12.sp, color = c.ink2) }
+        val diary = remember(r) { Evolution.experience.diary().takeLast(8).reversed() }
+        if (diary.isNotEmpty()) {
+            val df = remember { SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()) }
+            Text("Diário de aprendizado", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+            diary.forEach { Text("${df.format(Date(it.ts))} · ${it.text}", fontSize = 12.sp, color = c.ink2) }
+        }
     }
 }
 

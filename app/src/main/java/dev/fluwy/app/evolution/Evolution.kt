@@ -32,6 +32,7 @@ object Evolution {
     fun attach(r: EvolutionRepo?) { repo = r; experience = ExperienceMemory(r?.root?.let { File(it, "experience.json") }); reload() }
 
     /** Erro → correção aprendida (funciona mesmo com as políticas desligadas: é memória, não mudança de comportamento). */
+    @Volatile private var lastConsolidation = 0L
     @Volatile var experience: ExperienceMemory = ExperienceMemory(null); private set
 
     /** Resultado de ferramenta para a memória de experiência; devolve a dica quando o erro já tem correção conhecida. */
@@ -99,6 +100,8 @@ object Evolution {
 
     fun onTaskEnd(sessionId: String, success: Boolean, tokens: Long, now: Long = System.currentTimeMillis()) {
         experience.endTask(sessionId)
+        // Consolidação de memória de tempos em tempos (barata: só filtra a lista).
+        if (System.currentTimeMillis() - lastConsolidation > 6 * 3600_000L) { lastConsolidation = System.currentTimeMillis(); runCatching { experience.consolidate() } }
         val o = open.remove(sessionId) ?: return
         val r = repo ?: return
         if (!enabled) return

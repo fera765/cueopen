@@ -29,6 +29,10 @@ data class Experience(
     val lastTs: Long = 0,
 )
 
+/** Momento de aprendizado para o diário da página Evolução. */
+@Serializable
+data class LearningEvent(val ts: Long, val text: String)
+
 class ExperienceMemory(private val file: File?) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val ser = ListSerializer(Experience.serializer())
@@ -36,6 +40,18 @@ class ExperienceMemory(private val file: File?) {
     /** sessão + ferramenta → assinatura da última falha ainda sem correção nesta tarefa (e se a dica foi dada). */
     private data class Pending(val sig: String, val hinted: Boolean)
     private val pending = ConcurrentHashMap<String, Pending>()
+    private val diaryFile = file?.let { File(it.parentFile, "diary.json") }
+    private val diarySer = ListSerializer(LearningEvent.serializer())
+    private var diary: MutableList<LearningEvent> = runCatching {
+        diaryFile?.takeIf { it.isFile }?.readText()?.let { json.decodeFromString(diarySer, it) }.orEmpty().toMutableList()
+    }.getOrDefault(mutableListOf())
+
+    fun diary(): List<LearningEvent> = synchronized(this) { diary.toList() }
+
+    private fun note(now: Long, text: String) {
+        diary.add(LearningEvent(now, text)); while (diary.size > MAX_DIARY) diary.removeAt(0)
+        runCatching { diaryFile?.writeText(json.encodeToString(diarySer, diary)) }
+    }
 
     private fun load(): MutableMap<String, Experience> = runCatching {
         file?.takeIf { it.isFile }?.readText()?.let { json.decodeFromString(ser, it) }.orEmpty().associateBy { it.sig }.toMutableMap()
@@ -70,7 +86,23 @@ class ExperienceMemory(private val file: File?) {
         val e = book[p.sig] ?: return@synchronized
         book[p.sig] = e.copy(resolved = e.resolved + 1, fix = summarizeArgs(args).ifBlank { e.fix }, lastTs = now,
             recallWins = e.recallWins + if (p.hinted) 1 else 0)
+        when {
+            p.hinted -> note(now, "Lembrei como resolver um erro de $tool e acertei.")
+            e.fix.isBlank() -> note(now, "Aprendi a resolver um erro novo em $tool: \"${e.example.take(70)}\".")
+        }
         save()
+    }
+
+    /**
+     * Consolidação (como o sono): esquece erros raros sem correção e antigos, e guarda o que se repete ou foi resolvido.
+     * Devolve quantas memórias foram esquecidas.
+     */
+    fun consolidate(now: Long = System.currentTimeMillis()): Int = synchronized(this) {
+        val before = book.size
+        book.values.removeIf { it.fix.isBlank() && it.seen < 3 && now - it.lastTs > FORGET_MS }
+        val dropped = before - book.size
+        if (dropped > 0) { note(now, "Consolidei a memória: esqueci $dropped erro(s) raro(s) que não voltaram."); save() }
+        dropped
     }
 
     fun endTask(sessionId: String) { pending.keys.removeIf { it.startsWith("$sessionId\u0000") } }
@@ -79,6 +111,8 @@ class ExperienceMemory(private val file: File?) {
 
     companion object {
         const val MAX = 300
+        const val MAX_DIARY = 60
+        const val FORGET_MS = 30L * 24 * 3600 * 1000
 
         /**
          * Assinatura estável do erro: ferramenta + primeira linha útil, sem números, caminhos, URLs, ids e aspas

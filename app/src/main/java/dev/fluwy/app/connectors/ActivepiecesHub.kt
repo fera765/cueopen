@@ -130,6 +130,9 @@ object ActivepiecesHub {
 
     fun healthy(): Boolean = (health()?.get("ok") as? JsonPrimitive)?.contentOrNull == "true"
 
+    internal fun tokenIdOf(t: String): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest(t.toByteArray()).joinToString("") { "%02x".format(it) }.take(16)
+
     private fun assetSha(): String = runCatching {
         val bytes = FluwyApp.instance.assets.open("minihub/minihub.js").use { it.readBytes() }
         java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }.take(16)
@@ -140,8 +143,11 @@ object ActivepiecesHub {
         val h = health() ?: return false
         if ((h["ok"] as? JsonPrimitive)?.contentOrNull != "true") return false
         val running = (h["script"] as? JsonPrimitive)?.contentOrNull
-        if (running == null || running == assetSha()) return true
-        logLine("Reiniciando o mini-hub (versão nova do app).\n")
+        // Processo que sobrou com outro token (ex.: Linux/Node reinstalado, token recriado): respondia "token inválido".
+        val tokenId = (h["tokenId"] as? JsonPrimitive)?.contentOrNull
+        val tokenOk = tokenId == null || tokenId == tokenIdOf(token())
+        if (tokenOk && (running == null || running == assetSha())) return true
+        logLine(if (!tokenOk) "Reiniciando o mini-hub (token desatualizado).\n" else "Reiniciando o mini-hub (versão nova do app).\n")
         proc?.let { p -> runCatching { p.destroy() } }; proc = null
         runCatching { sandbox.exec("pkill -f '$DIR/minihub.js' 2>/dev/null; sleep 1", cwd = "/tmp", timeoutSec = 20) }
         return false
@@ -373,6 +379,17 @@ object ActivepiecesHub {
         touch()
         if (_state.value != State.RUNNING) _state.value = State.RUNNING
         val o = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull()
+        // 401: processo antigo com outro token. Encerra, sobe de novo com o token atual e repete uma vez.
+        if (code == 401 && !tokenRestartTried) {
+            tokenRestartTried = true
+            logLine("Mini-hub recusou o token; reiniciando com o token atual.\n")
+            proc?.let { p -> runCatching { p.destroy() } }; proc = null
+            runCatching { sandbox.exec("pkill -f '$DIR/minihub.js' 2>/dev/null; sleep 1", cwd = "/tmp", timeoutSec = 20) }
+            _state.value = State.STOPPED
+            val up = if (mutex.isLocked) startLocked() else start()
+            if (up) return@withContext call(path, body, timeoutSec).also { tokenRestartTried = false }
+        }
+        tokenRestartTried = false
         val err = if (code !in 200..299) (o?.get("error") as? JsonPrimitive)?.contentOrNull ?: "HTTP $code" else null
         // npm do Alpine quebrado: repara uma vez e repete a mesma chamada (antes falhava para sempre).
         if (err != null && NpmHealth.isBroken(err) && !npmRepairTried) {
@@ -385,6 +402,7 @@ object ActivepiecesHub {
     }
 
     @Volatile private var npmRepairTried = false
+    @Volatile private var tokenRestartTried = false
 
     fun connector() = dev.fluwy.app.data.Connector(
         CONNECTOR_ID, "Conectores (Activepieces)", MCP_URL,
