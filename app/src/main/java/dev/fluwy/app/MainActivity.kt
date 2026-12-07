@@ -298,6 +298,7 @@ fun FluwyNav(nav: NavHostController, startOnboarding: Boolean) {
         composable("proxy") { ProxyScreen(nav) }
         composable("error_logs") { dev.fluwy.app.ui.settings.ErrorLogsScreen(nav) }
         composable("prompts") { dev.fluwy.app.ui.settings.PromptsScreen(nav) }
+        composable("settings/update") { dev.fluwy.app.ui.settings.UpdateScreen(nav) }
         composable("prompt/{id}") { e -> dev.fluwy.app.ui.settings.PromptEditorScreen(nav, e.arguments?.getString("id").orEmpty()) }
         composable("providers") { ProvidersScreen(nav) }
         composable("channels") { ChannelsScreen(nav) }

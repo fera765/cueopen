@@ -126,6 +126,8 @@ fun SettingsScreen(nav: NavController) {
             }
             item {
                 Spacer(Modifier.height(18.dp))
+                KitGroup { KitRow("Atualização", Icons.Rounded.SystemUpdate, KitHue.Green, "Enviar pacote .zip de melhorias (sem reinstalar o APK)") { nav.navigate("settings/update") } }
+                Spacer(Modifier.height(18.dp))
                 KitGroup { KitRow("Sair do app", Icons.AutoMirrored.Rounded.Logout, danger = true, sub = "Para agentes, agendas e terminal até abrir de novo") {
                     (ctx as? android.app.Activity)?.let { dev.fluwy.app.AppExit.exit(it) }
                 } }

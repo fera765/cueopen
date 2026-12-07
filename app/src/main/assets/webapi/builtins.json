@@ -1,1073 +1,1037 @@
 [
- {
-  "slug": "whatsapp_status",
-  "name": "WhatsApp · status",
-  "description": "Confere se o WhatsApp Web está conectado e logado; devolve número, nome e total de não lidas.",
-  "urlTemplate": "https://web.whatsapp.com/",
-  "code": "await api.waReady(40000, args);\nconst me = WPP.conn.getMyUserId ? WPP.conn.getMyUserId() : null;\nconst chats = await WPP.chat.list();\nreturn { connected: true, me: me && (me._serialized || me.user || String(me)), chats: chats.length, unread_chats: chats.filter(c => c.unreadCount > 0).length, unread_messages: chats.reduce((a, c) => a + (c.unreadCount || 0), 0), results: [{ ok: true }] };",
-  "params": [],
-  "waitFor": "",
-  "desktop": true,
-  "inject": [
-   "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
-  ],
-  "sensitive": false,
-  "builtin": true,
-  "source": "nativa"
- },
- {
-  "slug": "whatsapp_chats",
-  "name": "WhatsApp · conversas",
-  "description": "Lista conversas (mais recentes primeiro) com nome, id, não lidas e última mensagem; filtros e paginação.",
-  "urlTemplate": "https://web.whatsapp.com/",
-  "code": "await api.waReady(40000, args);\nlet chats = await WPP.chat.list();\nconst f = String(args.filter || 'all');\nif (f === 'unread') chats = chats.filter(c => c.unreadCount > 0);\nif (f === 'groups') chats = chats.filter(c => c.isGroup);\nif (f === 'users') chats = chats.filter(c => !c.isGroup);\nlet all = chats.map(api.waChat);\nif (args.query) { const q = String(args.query).toLowerCase(); all = all.filter(c => c.name.toLowerCase().includes(q)); }\nall.sort((a, b) => (b.last_time || '').localeCompare(a.last_time || ''));\nconst page = Number(args.page || 1), per = 20;\nconst results = all.slice((page - 1) * per, page * per);\nreturn { page, count: results.length, total: all.length, has_more: all.length > page * per, next_page: page + 1, results };",
-  "params": [
-   {
-    "name": "page",
-    "type": "integer",
-    "description": "Página (20 por página)",
-    "required": false,
-    "default": "1"
-   },
-   {
-    "name": "filter",
-    "type": "string",
-    "description": "all, unread, groups, users",
-    "required": false,
-    "default": "all"
-   },
-   {
-    "name": "query",
-    "type": "string",
-    "description": "Filtra pelo nome (opcional)",
-    "required": false,
-    "default": ""
-   }
-  ],
-  "waitFor": "",
-  "desktop": true,
-  "inject": [
-   "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
-  ],
-  "sensitive": false,
-  "builtin": true,
-  "source": "nativa"
- },
- {
-  "slug": "whatsapp_messages",
-  "name": "WhatsApp · mensagens",
-  "description": "Lê as últimas mensagens de uma conversa (por número, id ou nome do contato).",
-  "urlTemplate": "https://web.whatsapp.com/",
-  "code": "await api.waReady(40000, args);\nconst chatId = await api.waChatId(args.to);\nconst n = Math.min(Number(args.count || 30), 100);\nconst msgs = await WPP.chat.getMessages(chatId, { count: n });\nconst results = (msgs || []).map(api.waMsg);\nreturn { chat: chatId, count: results.length, results };",
-  "params": [
-   {
-    "name": "to",
-    "type": "string",
-    "description": "Número com DDI (5511999999999), id do chat ou nome",
-    "required": true,
-    "default": ""
-   },
-   {
-    "name": "count",
-    "type": "integer",
-    "description": "Quantas mensagens (máx. 100)",
-    "required": false,
-    "default": "30"
-   }
-  ],
-  "waitFor": "",
-  "desktop": true,
-  "inject": [
-   "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
-  ],
-  "sensitive": false,
-  "builtin": true,
-  "source": "nativa"
- },
- {
-  "urlTemplate": "https://web.whatsapp.com/",
-  "waitFor": "",
-  "desktop": true,
-  "inject": [
-   "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
-  ],
-  "builtin": true,
-  "source": "nativa",
-  "slug": "whatsapp_history",
-  "name": "WhatsApp · histórico",
-  "description": "Histórico de conversa/grupo com paginação (cursor), carregando mensagens antigas; filtros de data, tipo, autor e texto.",
-  "code": "await api.waReady(40000, args);\nreturn await api.waHistory(args);",
-  "params": [
-   {
-    "name": "chat",
-    "type": "string",
-    "description": "Número, nome, jid ou id do grupo",
-    "required": true,
-    "default": ""
-   },
-   {
-    "name": "limit",
-    "type": "integer",
-    "description": "Máx. mensagens (até 100)",
-    "required": false,
-    "default": "30"
-   },
-   {
-    "name": "before",
-    "type": "string",
-    "description": "Cursor, id de mensagem ou data: mais antigas que isso",
-    "required": false,
-    "default": ""
-   },
-   {
-    "name": "after",
-    "type": "string",
-    "description": "Data ou epoch: só depois disso",
-    "required": false,
-    "default": ""
-   },
-   {
-    "name": "from_me",
-    "type": "string",
-    "description": "true/false (opcional)",
-    "required": false,
-    "default": ""
-   },
-   {
-    "name": "types",
-    "type": "string",
-    "description": "ex.: chat,image,media,document",
-    "required": false,
-    "default": ""
-   },
-   {
-    "name": "search",
-    "type": "string",
-    "description": "Texto contido",
-    "required": false,
-    "default": ""
-   },
-   {
-    "name": "max_seconds",
-    "type": "integer",
-    "description": "Tempo máx. carregando (padrão 20)",
-    "required": false,
-    "default": "20"
-   }
-  ],
-  "sensitive": false
- },
- {
-  "slug": "whatsapp_unread",
-  "name": "WhatsApp · não lidas",
-  "description": "Mensagens não lidas de todas as conversas (sem marcar como lidas).",
-  "urlTemplate": "https://web.whatsapp.com/",
-  "code": "await api.waReady(40000, args);\nconst chats = (await WPP.chat.list()).filter(c => c.unreadCount > 0).slice(0, Number(args.max_chats || 15));\nconst results = [];\nfor (const c of chats) {\n  const msgs = await WPP.chat.getMessages(c.id._serialized, { count: Math.min(c.unreadCount, 20) });\n  results.push(Object.assign(api.waChat(c), { messages: (msgs || []).map(api.waMsg) }));\n}\nreturn { count: results.length, results };",
-  "params": [
-   {
-    "name": "max_chats",
-    "type": "integer",
-    "description": "Máximo de conversas",
-    "required": false,
-    "default": "15"
-   }
-  ],
-  "waitFor": "",
-  "desktop": true,
-  "inject": [
-   "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
-  ],
-  "sensitive": false,
-  "builtin": true,
-  "source": "nativa"
- },
- {
-  "slug": "whatsapp_search",
-  "name": "WhatsApp · buscar contato",
-  "description": "Procura contatos e conversas pelo nome ou número.",
-  "urlTemplate": "https://web.whatsapp.com/",
-  "code": "await api.waReady(40000, args);\nconst q = String(args.query || '').toLowerCase();\nconst chats = (await WPP.chat.list()).map(api.waChat).filter(c => c.name.toLowerCase().includes(q) || String(c.id).includes(q.replace(/\\D/g, '') || '§'));\nlet contacts = [];\ntry { contacts = (await WPP.contact.list()).filter(c => ((c.name || c.pushname || '') + ' ' + (c.id && c.id.user)).toLowerCase().includes(q)).slice(0, 30)\n  .map(c => ({ id: c.id && c.id._serialized, name: c.name || c.pushname || '', number: c.id && c.id.user, is_my_contact: !!c.isMyContact })); } catch (e) {}\nreturn { count: chats.length + contacts.length, results: chats.slice(0, 30).map(c => Object.assign({ kind: 'chat' }, c)).concat(contacts.map(c => Object.assign({ kind: 'contact' }, c))) };",
-  "params": [
-   {
-    "name": "query",
-    "type": "string",
-    "description": "Nome ou parte do número",
-    "required": true,
-    "default": ""
-   }
-  ],
-  "waitFor": "",
-  "desktop": true,
-  "inject": [
-   "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
-  ],
-  "sensitive": false,
-  "builtin": true,
-  "source": "nativa"
- },
- {
-  "urlTemplate": "https://web.whatsapp.com/",
-  "waitFor": "",
-  "desktop": true,
-  "inject": [
-   "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
-  ],
-  "builtin": true,
-  "source": "nativa",
-  "slug": "whatsapp_groups",
-  "name": "WhatsApp · grupos",
-  "description": "Lista os grupos: nome, id, participantes e se você é admin.",
-  "code": "await api.waReady(40000, args);\nconst me = (() => { try { const u = WPP.conn.getMyUserId(); return u && (u._serialized || String(u)); } catch (e) { return ''; } })();\nlet gs = [];\ntry { gs = await WPP.group.getAllGroups(); } catch (e) {}\ngs = (gs || []).filter(Boolean);\nif (!gs.length) { try { gs = (await WPP.chat.list({ onlyGroups: true })).filter(Boolean); } catch (e) {} }\nconst max = Math.min(Number(args.max || 200), 500);\nconst results = [];\nfor (const g of gs.slice(0, max)) {\n  const id = g.id && (g.id._serialized || String(g.id)); if (!id) continue;\n  const meta = g.groupMetadata || {};\n  let parts = [];\n  try { parts = meta.participants && meta.participants.getModelsArray ? meta.participants.getModelsArray() : (meta.participants || []); } catch (e) {}\n  results.push({ id, name: g.name || g.formattedTitle || meta.subject || '', participants: parts.length,\n    i_am_admin: parts.some(x => x && x.id && (x.id._serialized || String(x.id)) === me && (x.isAdmin || x.isSuperAdmin)),\n    unread: g.unreadCount || 0 });\n}\nreturn { count: results.length, results };",
-  "params": [
-   {
-    "name": "max",
-    "type": "number",
-    "description": "Máximo de grupos (padrão 200)",
-    "required": false,
-    "default": "200"
-   }
-  ],
-  "sensitive": false
- },
- {
-  "slug": "whatsapp_mark_read",
-  "name": "WhatsApp · marcar como lida",
-  "description": "Marca uma conversa como lida.",
-  "urlTemplate": "https://web.whatsapp.com/",
-  "code": "await api.waReady(40000, args);\nconst chatId = await api.waChatId(args.to);\nawait WPP.chat.markIsRead(chatId);\nreturn { chat: chatId, results: [{ ok: true, chat: chatId }] };",
-  "params": [
-   {
-    "name": "to",
-    "type": "string",
-    "description": "Número, id ou nome da conversa",
-    "required": true,
-    "default": ""
-   }
-  ],
-  "waitFor": "",
-  "desktop": true,
-  "inject": [
-   "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
-  ],
-  "sensitive": false,
-  "builtin": true,
-  "source": "nativa"
- },
- {
-  "urlTemplate": "https://web.whatsapp.com/",
-  "waitFor": "",
-  "desktop": true,
-  "inject": [
-   "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
-  ],
-  "builtin": true,
-  "source": "nativa",
-  "slug": "whatsapp_send_text",
-  "name": "WhatsApp · enviar texto",
-  "description": "Envia UMA mensagem de texto para UMA conversa, com ritmo humano e limites anti-bloqueio. Só quando o usuário pedir.",
-  "code": "await api.waReady(40000, args);\nconst chatId = await api.waChatId(args.to);\nconst text = String(args.text || '').trim();\nif (!text) throw new Error('texto vazio');\nif (text.length > 4000) throw new Error('texto longo demais (máx. 4000)');\nconst commit = await api.waGuard(args, chatId, text);\nawait api.waTyping(chatId, text.length);\nconst r = await api.waSend(WPP.chat.sendTextMessage, chatId, text, Object.assign({ createChat: String(args.allow_new) === 'true' }, api.waQuote(args)));\ncommit();\nreturn api.waSent(r, chatId);",
-  "params": [
-   {
-    "name": "to",
-    "type": "string",
-    "description": "Número com DDI, id do chat ou nome do contato",
-    "required": true,
-    "default": ""
-   },
-   {
-    "name": "text",
-    "type": "string",
-    "description": "Texto da mensagem (até 4000 caracteres)",
-    "required": true,
-    "default": ""
-   },
-   {
-    "name": "reply_to",
-    "type": "string",
-    "description": "Opcional: id da mensagem a responder (citar)",
-    "required": false,
-    "default": ""
-   },
-   {
-    "name": "allow_new",
-    "type": "boolean",
-    "description": "true = permite iniciar conversa nova (cuidado: é o que mais gera bloqueio)",
-    "required": false,
-    "default": "false"
-   },
-   {
-    "name": "confirmed",
-    "type": "boolean",
-    "description": "true = o usuário pediu explicitamente este envio",
-    "required": true,
-    "default": "false"
-   }
-  ],
-  "sensitive": true
- },
- {
-  "urlTemplate": "https://web.whatsapp.com/",
-  "waitFor": "",
-  "desktop": true,
-  "inject": [
-   "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
-  ],
-  "builtin": true,
-  "source": "nativa",
-  "slug": "whatsapp_group_participants",
-  "name": "WhatsApp · participantes do grupo",
-  "description": "Lista participantes de um grupo (id, admin).",
-  "code": "await api.waReady(40000, args);\nconst gid = await api.waChatId(args.group);\nif (!gid.endsWith('@g.us')) throw new Error('não é um grupo: ' + gid);\nconst ps = (await WPP.group.getParticipants(gid) || []).filter(Boolean);\nconst results = ps.map(x => ({ id: x.id && (x.id._serialized || String(x.id)), admin: !!(x.isAdmin || x.isSuperAdmin), super_admin: !!x.isSuperAdmin }));\nreturn { group: gid, count: results.length, results };",
-  "params": [
-   {
-    "name": "group",
-    "type": "string",
-    "description": "Id ou nome do grupo",
-    "required": true,
-    "default": ""
-   }
-  ],
-  "sensitive": false
- },
- {
-  "urlTemplate": "https://web.whatsapp.com/",
-  "waitFor": "",
-  "desktop": true,
-  "inject": [
-   "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
-  ],
-  "builtin": true,
-  "source": "nativa",
-  "slug": "whatsapp_send_file",
-  "name": "WhatsApp · enviar arquivo/foto/vídeo/áudio",
-  "description": "Envia UM arquivo para um ou vários destinatários: imagem, vídeo, áudio (mp3 ou voz), documento ou figurinha. Use attach (pix:…, caminho do workspace ou URL), file_path ou file (data URL/URL).",
-  "code": "await api.waReady(40000, args);\nconst chatId = await api.waChatId(args.to);\nlet file = String(args.file || '');\nif (!file) throw new Error('informe file_path (arquivo da área de trabalho) ou file (data URL ou URL https)');\nif (/^https?:/i.test(file)) { const res = await fetch(file); if (!res.ok) throw new Error('não consegui baixar o arquivo: HTTP ' + res.status); file = await api.blobToDataUrl(await res.blob()); }\nif (!/^data:/.test(file)) throw new Error('file precisa ser data URL ou URL https');\nconst mime = (file.match(/^data:([^;,]+)/) || [])[1] || 'application/octet-stream';\nlet type = String(args.type || 'auto');\nif (type === 'auto') type = mime.startsWith('image/') ? 'image' : mime.startsWith('video/') ? 'video' : mime.startsWith('audio/') ? 'audio' : 'document';\nif (!['image','video','audio','document','sticker'].includes(type)) throw new Error('type inválido');\nconst caption = String(args.caption || '').slice(0, 1024);\nconst commit = await api.waGuard(args, chatId, 'file:' + type + ':' + file.length + ':' + caption);\nawait api.waTyping(chatId, caption.length + 20, type === 'audio');\nconst opts = Object.assign({ type, createChat: String(args.allow_new) === 'true' }, api.waQuote(args));\nif (caption && type !== 'audio' && type !== 'sticker') opts.caption = caption;\nif (args.filename) opts.filename = String(args.filename);\nif (type === 'audio' && String(args.voice) === 'true') opts.isPtt = true;\nconst r = await api.waSend(WPP.chat.sendFileMessage, chatId, file, opts);\ncommit();\nreturn api.waSent(r, chatId, { type, mime });",
-  "params": [
-   {
-    "name": "to",
-    "type": "string",
-    "description": "Número com DDI, id do chat ou nome; lista (até 20) envia a cada um com uma confirmação",
-    "required": true,
-    "default": ""
-   },
-   {
-    "name": "attach",
-    "type": "string",
-    "description": "Anexo: pix:… (de pix_qr), caminho do workspace ou URL https",
-    "required": false,
-    "default": ""
-   },
-   {
-    "name": "as",
-    "type": "string",
-    "description": "Só com attach=pix:…: image|code|both",
-    "required": false,
-    "default": ""
-   },
-   {
-    "name": "file_path",
-    "type": "string",
-    "description": "Arquivo da área de trabalho (até 16 MB)",
-    "required": false,
-    "default": ""
-   },
-   {
-    "name": "file",
-    "type": "string",
-    "description": "Alternativa: data URL ou URL https",
-    "required": false,
-    "default": ""
-   },
-   {
-    "name": "type",
-    "type": "string",
-    "description": "auto|image|video|audio|document|sticker",
-    "required": false,
-    "default": "auto"
-   },
-   {
-    "name": "caption",
-    "type": "string",
-    "description": "Legenda",
-    "required": false,
-    "default": ""
-   },
-   {
-    "name": "filename",
-    "type": "string",
-    "description": "Nome do arquivo (documentos)",
-    "required": false,
-    "default": ""
-   },
-   {
-    "name": "voice",
-    "type": "boolean",
-    "description": "true = mensagem de voz gravada (mp3/m4a viram ogg/opus)",
-    "required": false,
-    "default": "false"
-   },
-   {
-    "name": "reply_to",
-    "type": "string",
-    "description": "Opcional: id da mensagem a responder (citar)",
-    "required": false,
-    "default": ""
-   },
-   {
-    "name": "allow_new",
-    "type": "boolean",
-    "description": "true = permite iniciar conversa nova (cuidado: é o que mais gera bloqueio)",
-    "required": false,
-    "default": "false"
-   },
-   {
-    "name": "confirmed",
-    "type": "boolean",
-    "description": "true = o usuário pediu explicitamente este envio",
-    "required": true,
-    "default": "false"
-   }
-  ],
-  "sensitive": true
- },
- {
-  "urlTemplate": "https://web.whatsapp.com/",
-  "waitFor": "",
-  "desktop": true,
-  "inject": [
-   "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
-  ],
-  "builtin": true,
-  "source": "nativa",
-  "slug": "whatsapp_send_location",
-  "name": "WhatsApp · enviar localização",
-  "description": "Envia UMA localização (lat/lng) para UMA conversa.",
-  "code": "await api.waReady(40000, args);\nconst chatId = await api.waChatId(args.to);\nconst lat = Number(args.lat), lng = Number(args.lng);\nif (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) throw new Error('lat/lng inválidos');\nconst commit = await api.waGuard(args, chatId, 'loc:' + lat.toFixed(4) + ',' + lng.toFixed(4));\nawait api.waTyping(chatId, 10);\nconst o = Object.assign({ lat, lng, createChat: String(args.allow_new) === 'true' }, api.waQuote(args));\nif (args.name) o.name = String(args.name); if (args.address) o.address = String(args.address); if (args.url) o.url = String(args.url);\nconst r = await api.waSend(WPP.chat.sendLocationMessage, chatId, o);\ncommit();\nreturn api.waSent(r, chatId, { lat, lng });",
-  "params": [
-   {
-    "name": "to",
-    "type": "string",
-    "description": "Número com DDI, id do chat ou nome do contato",
-    "required": true,
-    "default": ""
-   },
-   {
-    "name": "lat",
-    "type": "number",
-    "description": "Latitude",
-    "required": true,
-    "default": ""
-   },
-   {
-    "name": "lng",
-    "type": "number",
-    "description": "Longitude",
-    "required": true,
-    "default": ""
-   },
-   {
-    "name": "name",
-    "type": "string",
-    "description": "Nome do local",
-    "required": false,
-    "default": ""
-   },
-   {
-    "name": "address",
-    "type": "string",
-    "description": "Endereço",
-    "required": false,
-    "default": ""
-   },
-   {
-    "name": "url",
-    "type": "string",
-    "description": "Link opcional",
-    "required": false,
-    "default": ""
-   },
-   {
-    "name": "reply_to",
-    "type": "string",
-    "description": "Opcional: id da mensagem a responder (citar)",
-    "required": false,
-    "default": ""
-   },
-   {
-    "name": "allow_new",
-    "type": "boolean",
-    "description": "true = permite iniciar conversa nova (cuidado: é o que mais gera bloqueio)",
-    "required": false,
-    "default": "false"
-   },
-   {
-    "name": "confirmed",
-    "type": "boolean",
-    "description": "true = o usuário pediu explicitamente este envio",
-    "required": true,
-    "default": "false"
-   }
-  ],
-  "sensitive": true
- },
- {
-  "urlTemplate": "https://web.whatsapp.com/",
-  "waitFor": "",
-  "desktop": true,
-  "inject": [
-   "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
-  ],
-  "builtin": true,
-  "source": "nativa",
-  "slug": "whatsapp_send_contact",
-  "name": "WhatsApp · enviar contato",
-  "description": "Envia UM cartão de contato (vCard) para UMA conversa.",
-  "code": "await api.waReady(40000, args);\nconst chatId = await api.waChatId(args.to);\nconst num = String(args.contact || '').replace(/\\D/g, '');\nif (num.length < 8) throw new Error('contact precisa ser um número com DDI');\nconst commit = await api.waGuard(args, chatId, 'vcard:' + num);\nawait api.waTyping(chatId, 10);\nconst r = await api.waSend(WPP.chat.sendVCardContactMessage, chatId, { id: num + '@c.us', name: String(args.contact_name || num) });\ncommit();\nreturn api.waSent(r, chatId);",
-  "params": [
-   {
-    "name": "to",
-    "type": "string",
-    "description": "Número com DDI, id do chat ou nome do contato",
-    "required": true,
-    "default": ""
-   },
-   {
-    "name": "contact",
-    "type": "string",
-    "description": "Número do contato a compartilhar (com DDI)",
-    "required": true,
-    "default": ""
-   },
-   {
-    "name": "contact_name",
-    "type": "string",
-    "description": "Nome exibido",
-    "required": false,
-    "default": ""
-   },
-   {
-    "name": "allow_new",
-    "type": "boolean",
-    "description": "true = permite iniciar conversa nova (cuidado: é o que mais gera bloqueio)",
-    "required": false,
-    "default": "false"
-   },
-   {
-    "name": "confirmed",
-    "type": "boolean",
-    "description": "true = o usuário pediu explicitamente este envio",
-    "required": true,
-    "default": "false"
-   }
-  ],
-  "sensitive": true
- },
- {
-  "urlTemplate": "https://web.whatsapp.com/",
-  "waitFor": "",
-  "desktop": true,
-  "inject": [
-   "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
-  ],
-  "builtin": true,
-  "source": "nativa",
-  "slug": "whatsapp_send_poll",
-  "name": "WhatsApp · enviar enquete",
-  "description": "Envia UMA enquete para UMA conversa.",
-  "code": "await api.waReady(40000, args);\nconst chatId = await api.waChatId(args.to);\nconst name = String(args.question || '').trim();\nconst choices = String(args.options || '').split('|').map(s => s.trim()).filter(Boolean);\nif (!name) throw new Error('question vazia');\nif (choices.length < 2 || choices.length > 12) throw new Error('options: de 2 a 12 opções separadas por |');\nconst commit = await api.waGuard(args, chatId, 'poll:' + name);\nawait api.waTyping(chatId, name.length);\nconst r = await api.waSend(WPP.chat.sendCreatePollMessage, chatId, name, choices, { selectableCount: String(args.multiple) === 'true' ? 0 : 1 });\ncommit();\nreturn api.waSent(r, chatId);",
-  "params": [
-   {
-    "name": "to",
-    "type": "string",
-    "description": "Número com DDI, id do chat ou nome do contato",
-    "required": true,
-    "default": ""
-   },
-   {
-    "name": "question",
-    "type": "string",
-    "description": "Pergunta",
-    "required": true,
-    "default": ""
-   },
-   {
-    "name": "options",
-    "type": "string",
-    "description": "Opções separadas por |",
-    "required": true,
-    "default": ""
-   },
-   {
-    "name": "multiple",
-    "type": "boolean",
-    "description": "true = várias escolhas",
-    "required": false,
-    "default": "false"
-   },
-   {
-    "name": "allow_new",
-    "type": "boolean",
-    "description": "true = permite iniciar conversa nova (cuidado: é o que mais gera bloqueio)",
-    "required": false,
-    "default": "false"
-   },
-   {
-    "name": "confirmed",
-    "type": "boolean",
-    "description": "true = o usuário pediu explicitamente este envio",
-    "required": true,
-    "default": "false"
-   }
-  ],
-  "sensitive": true
- },
- {
-  "urlTemplate": "https://web.whatsapp.com/",
-  "waitFor": "",
-  "desktop": true,
-  "inject": [
-   "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
-  ],
-  "builtin": true,
-  "source": "nativa",
-  "slug": "whatsapp_react",
-  "name": "WhatsApp · reagir",
-  "description": "Reage a uma mensagem com um emoji (vazio remove a reação).",
-  "code": "await api.waReady(40000, args);\nif (String(args.confirmed) !== 'true' && String(args.__dry_run) !== 'true') throw new Error('reação recusada: só quando o usuário pedir (confirmed=true)');\nif (String(args.__dry_run) === 'true') { if (args.to) await api.waChatId(args.to); throw new Error('__DRYRUN_OK__ validado sem executar'); }\nconst id = String(args.message_id || ''); if (!id) throw new Error('message_id obrigatório');\nawait WPP.chat.sendReactionToMessage(id, String(args.emoji || '') || false);\nreturn { results: [{ ok: true, message_id: id, emoji: String(args.emoji || '') }] };",
-  "params": [
-   {
-    "name": "message_id",
-    "type": "string",
-    "description": "Id da mensagem",
-    "required": true,
-    "default": ""
-   },
-   {
-    "name": "emoji",
-    "type": "string",
-    "description": "Emoji (vazio = remover)",
-    "required": false,
-    "default": ""
-   },
-   {
-    "name": "confirmed",
-    "type": "boolean",
-    "description": "true = o usuário pediu explicitamente este envio",
-    "required": true,
-    "default": "false"
-   }
-  ],
-  "sensitive": true
- },
- {
-  "urlTemplate": "https://web.whatsapp.com/",
-  "waitFor": "",
-  "desktop": true,
-  "inject": [
-   "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
-  ],
-  "builtin": true,
-  "source": "nativa",
-  "slug": "whatsapp_forward",
-  "name": "WhatsApp · encaminhar",
-  "description": "Encaminha UMA mensagem para UMA conversa.",
-  "code": "await api.waReady(40000, args);\nconst chatId = await api.waChatId(args.to);\nconst id = String(args.message_id || ''); if (!id) throw new Error('message_id obrigatório');\nconst commit = await api.waGuard(args, chatId, 'fwd:' + id);\nawait WPP.chat.forwardMessage(chatId, id);\ncommit();\nreturn api.waSent(null, chatId, { message_id: id });",
-  "params": [
-   {
-    "name": "to",
-    "type": "string",
-    "description": "Número com DDI, id do chat ou nome do contato",
-    "required": true,
-    "default": ""
-   },
-   {
-    "name": "message_id",
-    "type": "string",
-    "description": "Id da mensagem a encaminhar",
-    "required": true,
-    "default": ""
-   },
-   {
-    "name": "confirmed",
-    "type": "boolean",
-    "description": "true = o usuário pediu explicitamente este envio",
-    "required": true,
-    "default": "false"
-   }
-  ],
-  "sensitive": true
- },
- {
-  "urlTemplate": "https://web.whatsapp.com/",
-  "waitFor": "",
-  "desktop": true,
-  "inject": [
-   "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
-  ],
-  "builtin": true,
-  "source": "nativa",
-  "slug": "whatsapp_edit_message",
-  "name": "WhatsApp · editar mensagem",
-  "description": "Edita o texto de uma mensagem SUA (até 15 min após o envio).",
-  "code": "await api.waReady(40000, args);\nif (String(args.confirmed) !== 'true' && String(args.__dry_run) !== 'true') throw new Error('edição recusada: só quando o usuário pedir (confirmed=true)');\nif (String(args.__dry_run) === 'true') { if (args.to) await api.waChatId(args.to); throw new Error('__DRYRUN_OK__ validado sem executar'); }\nconst id = String(args.message_id || ''), text = String(args.text || '').trim();\nif (!id || !text) throw new Error('message_id e text obrigatórios');\nawait WPP.chat.editMessage(id, text);\nreturn { results: [{ ok: true, message_id: id }] };",
-  "params": [
-   {
-    "name": "message_id",
-    "type": "string",
-    "description": "Id da mensagem",
-    "required": true,
-    "default": ""
-   },
-   {
-    "name": "text",
-    "type": "string",
-    "description": "Novo texto",
-    "required": true,
-    "default": ""
-   },
-   {
-    "name": "confirmed",
-    "type": "boolean",
-    "description": "true = o usuário pediu explicitamente este envio",
-    "required": true,
-    "default": "false"
-   }
-  ],
-  "sensitive": true
- },
- {
-  "urlTemplate": "https://web.whatsapp.com/",
-  "waitFor": "",
-  "desktop": true,
-  "inject": [
-   "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
-  ],
-  "builtin": true,
-  "source": "nativa",
-  "slug": "whatsapp_delete_message",
-  "name": "WhatsApp · apagar mensagem",
-  "description": "Apaga uma mensagem (para todos se for sua e everyone=true). Irreversível.",
-  "code": "await api.waReady(40000, args);\nif (String(args.confirmed) !== 'true' && String(args.__dry_run) !== 'true') throw new Error('exclusão recusada: ação irreversível, só quando o usuário pedir (confirmed=true)');\nif (String(args.__dry_run) === 'true') { if (args.to) await api.waChatId(args.to); throw new Error('__DRYRUN_OK__ validado sem executar'); }\nconst chatId = await api.waChatId(args.to), id = String(args.message_id || '');\nif (!id) throw new Error('message_id obrigatório');\nawait WPP.chat.deleteMessage(chatId, id, true, String(args.everyone) === 'true');\nreturn { results: [{ ok: true, chat: chatId, message_id: id }] };",
-  "params": [
-   {
-    "name": "to",
-    "type": "string",
-    "description": "Número com DDI, id do chat ou nome do contato",
-    "required": true,
-    "default": ""
-   },
-   {
-    "name": "message_id",
-    "type": "string",
-    "description": "Id da mensagem",
-    "required": true,
-    "default": ""
-   },
-   {
-    "name": "everyone",
-    "type": "boolean",
-    "description": "true = apagar para todos",
-    "required": false,
-    "default": "false"
-   },
-   {
-    "name": "confirmed",
-    "type": "boolean",
-    "description": "true = o usuário pediu explicitamente este envio",
-    "required": true,
-    "default": "false"
-   }
-  ],
-  "sensitive": true
- },
- {
-  "urlTemplate": "https://web.whatsapp.com/",
-  "waitFor": "",
-  "desktop": true,
-  "inject": [
-   "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
-  ],
-  "builtin": true,
-  "source": "nativa",
-  "slug": "whatsapp_download_media",
-  "name": "WhatsApp · baixar mídia",
-  "description": "Baixa a mídia de uma mensagem (msg_id) para a área de trabalho; limite max_mb.",
-  "code": "await api.waReady(40000, args);\nreturn await api.waDownload(args);",
-  "params": [
-   {
-    "name": "msg_id",
-    "type": "string",
-    "description": "Id da mensagem (whatsapp_history)",
-    "required": false,
-    "default": ""
-   },
-   {
-    "name": "message_id",
-    "type": "string",
-    "description": "Alias de msg_id",
-    "required": false,
-    "default": ""
-   },
-   {
-    "name": "max_mb",
-    "type": "integer",
-    "description": "Limite em MB (padrão 16, máx. 64)",
-    "required": false,
-    "default": "16"
-   },
-   {
-    "name": "save_as",
-    "type": "string",
-    "description": "Opcional: nome do arquivo",
-    "required": false,
-    "default": ""
-   }
-  ],
-  "sensitive": false
- },
- {
-  "urlTemplate": "https://web.whatsapp.com/",
-  "waitFor": "",
-  "desktop": true,
-  "inject": [
-   "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
-  ],
-  "builtin": true,
-  "source": "nativa",
-  "slug": "whatsapp_contact_info",
-  "name": "WhatsApp · info do contato",
-  "description": "Nome, recado, foto de perfil e se o número tem WhatsApp.",
-  "code": "await api.waReady(40000, args);\nconst id = await api.waChatId(args.to);\nlet c = null; try { c = await WPP.contact.get(id); } catch (e) {}\nlet pic = null, status = null, exists = null, blocked = null;\ntry { pic = await WPP.contact.getProfilePictureUrl(id); } catch (e) {}\ntry { const s = await WPP.contact.getStatus(id); status = s && (s.status || s); } catch (e) {}\ntry { exists = !!(await WPP.contact.queryExists(id)); } catch (e) {}\ntry { blocked = !!WPP.blocklist.isBlocked(id); } catch (e) {}\nreturn { results: [{ id, name: c && (c.name || c.pushname || c.formattedName) || '', push_name: c && c.pushname || '', is_business: !!(c && c.isBusiness), status: typeof status === 'string' ? status : null, picture_url: pic || null, has_whatsapp: exists, blocked }] };",
-  "params": [
-   {
-    "name": "to",
-    "type": "string",
-    "description": "Número com DDI, id do chat ou nome do contato",
-    "required": true,
-    "default": ""
-   }
-  ],
-  "sensitive": false
- },
- {
-  "urlTemplate": "https://web.whatsapp.com/",
-  "waitFor": "",
-  "desktop": true,
-  "inject": [
-   "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
-  ],
-  "builtin": true,
-  "source": "nativa",
-  "slug": "whatsapp_contacts",
-  "name": "WhatsApp · contatos",
-  "description": "Lista os contatos salvos (nome, pushname, número internacional, id, empresa, meu contato); busca sem acento e paginação.",
-  "code": "await api.waReady(40000, args);\nconst norm = v => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();\nconst ser = v => v && (v._serialized || String(v)) || '';\nlet list = await WPP.contact.list();\nlet all = list.filter(c => c && c.id && !c.isGroup && (c.isMyContact || c.name) && String(ser(c.id)).endsWith('@c.us')).map(c => { const id = ser(c.id), num = id.split('@')[0]; return { id, jid: id, name: c.name || c.formattedName || c.pushname || '', push_name: c.pushname || '', number: '+' + num, is_business: !!c.isBusiness, is_my_contact: !!c.isMyContact }; });\nif (args.query) { const q = norm(args.query), qd = String(args.query).replace(/\\D/g, ''); all = all.filter(c => norm(c.name).includes(q) || norm(c.push_name).includes(q) || (qd && c.number.includes(qd))); }\nall.sort((a, b) => a.name.localeCompare(b.name));\nconst limit = Math.min(Math.max(Number(args.limit || 200), 1), 2000), offset = Math.max(Number(args.offset || 0), 0);\nconst results = all.slice(offset, offset + limit);\nreturn { count: results.length, total: all.length, offset, has_more: all.length > offset + limit, results };",
-  "params": [
-   {
-    "name": "query",
-    "type": "string",
-    "description": "Filtra por nome ou número (sem acento, ignora maiúsculas)",
-    "required": false,
-    "default": ""
-   },
-   {
-    "name": "limit",
-    "type": "integer",
-    "description": "Máximo de itens (padrão 200, máx. 2000)",
-    "required": false,
-    "default": "200"
-   },
-   {
-    "name": "offset",
-    "type": "integer",
-    "description": "Pular N itens (paginação)",
-    "required": false,
-    "default": "0"
-   }
-  ],
-  "sensitive": false
- },
- {
-  "urlTemplate": "https://web.whatsapp.com/",
-  "waitFor": "",
-  "desktop": true,
-  "inject": [
-   "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
-  ],
-  "builtin": true,
-  "source": "nativa",
-  "slug": "whatsapp_chat_action",
-  "name": "WhatsApp · organizar conversa",
-  "description": "Arquivar, desarquivar, fixar, desafixar, silenciar, reativar som ou marcar como não lida.",
-  "code": "await api.waReady(40000, args);\nconst id = await api.waChatId(args.to), a = String(args.action || '');\nconst map = { archive: () => WPP.chat.archive(id), unarchive: () => WPP.chat.unarchive(id), pin: () => WPP.chat.pin(id), unpin: () => WPP.chat.unpin(id),\n  mute: () => WPP.chat.mute(id, { duration: Number(args.hours || 8) * 3600 }), unmute: () => WPP.chat.unmute(id), unread: () => WPP.chat.markIsUnread(id), read: () => WPP.chat.markIsRead(id) };\nif (!map[a]) throw new Error('action: ' + Object.keys(map).join('|'));\nawait map[a]();\nreturn { results: [{ ok: true, chat: id, action: a }] };",
-  "params": [
-   {
-    "name": "to",
-    "type": "string",
-    "description": "Número com DDI, id do chat ou nome do contato",
-    "required": true,
-    "default": ""
-   },
-   {
-    "name": "action",
-    "type": "string",
-    "description": "archive|unarchive|pin|unpin|mute|unmute|unread|read",
-    "required": true,
-    "default": ""
-   },
-   {
-    "name": "hours",
-    "type": "number",
-    "description": "Horas de silêncio (mute)",
-    "required": false,
-    "default": "8"
-   }
-  ],
-  "sensitive": false
- },
- {
-  "waitFor": "",
-  "builtin": true,
-  "source": "nativa",
-  "slug": "youtube_transcript",
-  "name": "YouTube · transcrição",
-  "description": "Transcrição completa de um vídeo do YouTube a partir do link (legenda manual ou automática; traduz para o idioma pedido quando possível). Devolve o texto inteiro e os trechos com tempo.",
-  "urlTemplate": "https://www.youtube.com/watch?v=${(String(args.url||'').match(/(?:v=|youtu\\.be\\/|shorts\\/|embed\\/|live\\/)([\\w-]{11})/)||[])[1]||String(args.url||'').trim()}&hl=pt",
-  "code": "const want = String(args.lang || 'pt').toLowerCase();\nconst vid = (String(args.url || '').match(/(?:v=|youtu\\.be\\/|shorts\\/|embed\\/|live\\/)([\\w-]{11})/) || [])[1] || (/^[\\w-]{11}$/.test(String(args.url || '').trim()) ? String(args.url).trim() : '');\nif (!vid) throw new Error('url do vídeo inválida');\nlet pr = null;\nfor (let i = 0; i < 40; i++) { pr = window.ytInitialPlayerResponse; if (pr && pr.videoDetails && pr.videoDetails.videoId === vid) break; await sleep(250); }\nif (!pr || !pr.videoDetails || pr.videoDetails.videoId !== vid) {\n  // Página em SPA com outro vídeo: lê o player do HTML da página do vídeo.\n  const html = await api.fetchText('https://www.youtube.com/watch?v=' + vid + '&hl=pt');\n  const m = html.match(/ytInitialPlayerResponse\\s*=\\s*(\\{.+?\\});(?:var|<\\/script)/s); pr = m ? JSON.parse(m[1]) : null;\n}\nif (!pr) throw new Error('não consegui ler o player do YouTube');\nif (pr.playabilityStatus && pr.playabilityStatus.status && pr.playabilityStatus.status !== 'OK' && !pr.captions) throw new Error('vídeo indisponível: ' + (pr.playabilityStatus.reason || pr.playabilityStatus.status));\nconst vd = pr.videoDetails || {};\nconst tracks = (((pr.captions || {}).playerCaptionsTracklistRenderer || {}).captionTracks || []);\nconst pick = (list) => list.find(t => t.languageCode.toLowerCase().startsWith(want) && t.kind !== 'asr') || list.find(t => t.languageCode.toLowerCase().startsWith(want))\n  || list.find(t => t.kind !== 'asr') || list[0];\nlet segs = [], lang = '', source = '';\nconst tr = tracks.length ? pick(tracks) : null;\nif (tr) {\n  try {\n    const url = tr.baseUrl + '&fmt=json3' + (tr.languageCode.toLowerCase().startsWith(want) ? '' : '&tlang=' + want);\n    const r = await fetch(url, { credentials: 'include' }); const t = await r.text();\n    if (t && t.trim().startsWith('{')) {\n      const j = JSON.parse(t);\n      segs = (j.events || []).filter(e => e.segs).map(e => ({ start: (e.tStartMs || 0) / 1000, end: ((e.tStartMs || 0) + (e.dDurationMs || 0)) / 1000, text: e.segs.map(s => s.utf8).join('').replace(/\\s+/g, ' ').trim() })).filter(s => s.text);\n      lang = tr.languageCode + (tr.kind === 'asr' ? ' (automática)' : ''); source = 'timedtext';\n    }\n  } catch (e) {}\n}\nif (!segs.length) {\n  // Plano B: o painel \"Mostrar transcrição\" do próprio site (youtubei/get_transcript), de dentro da página.\n  let html = ''; try { html = document.documentElement.innerHTML; } catch (e) {}\n  let pm = html.match(/\"getTranscriptEndpoint\":\\{\"params\":\"([^\"]+)\"/);\n  if (!pm || !location.href.includes(vid)) { const h2 = await api.fetchText('https://www.youtube.com/watch?v=' + vid); pm = h2.match(/\"getTranscriptEndpoint\":\\{\"params\":\"([^\"]+)\"/); }\n  if (pm && window.ytcfg) {\n    const key = ytcfg.get('INNERTUBE_API_KEY'), ctx = ytcfg.get('INNERTUBE_CONTEXT');\n    const r = await fetch('/youtubei/v1/get_transcript?prettyPrint=false' + (key ? '&key=' + key : ''), { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ context: ctx, params: pm[1] }) });\n    const j = await r.json();\n    const find = (o) => { if (!o || typeof o !== 'object') return null; if (o.initialSegments) return o.initialSegments; for (const k in o) { const x = find(o[k]); if (x) return x; } return null; };\n    const list = find(j) || [];\n    segs = list.map(x => x.transcriptSegmentRenderer).filter(Boolean).map(s => ({ start: Number(s.startMs || 0) / 1000, end: Number(s.endMs || 0) / 1000, text: ((s.snippet || {}).runs || []).map(r => r.text).join('').replace(/\\s+/g, ' ').trim() })).filter(s => s.text);\n    source = 'get_transcript'; lang = lang || 'padrão do vídeo';\n  }\n}\nif (!segs.length) throw new Error(tracks.length ? 'o YouTube não liberou a transcrição deste vídeo agora (tente de novo)' : 'este vídeo não tem legendas/transcrição');\nconst text = segs.map(s => s.text).join(' ');\nconst fmt = (x) => { const m = Math.floor(x / 60), s = Math.floor(x % 60); return m + ':' + String(s).padStart(2, '0'); };\nreturn { video_id: vid, title: vd.title || document.title, channel: vd.author || '', duration_s: Number(vd.lengthSeconds || 0), language: lang, source,\n  languages: tracks.map(t => t.languageCode + (t.kind === 'asr' ? '(auto)' : '')), count: segs.length, text,\n  results: String(args.timestamps) === 'false' ? [{ text }] : segs.map(s => ({ t: fmt(s.start), start: s.start, text: s.text })) };",
-  "params": [
-   {
-    "name": "url",
-    "type": "string",
-    "description": "Link do vídeo (watch, youtu.be, shorts) ou o id",
-    "required": true,
-    "default": ""
-   },
-   {
-    "name": "lang",
-    "type": "string",
-    "description": "Idioma desejado (pt, en, es…)",
-    "required": false,
-    "default": "pt"
-   },
-   {
-    "name": "timestamps",
-    "type": "boolean",
-    "description": "false = só o texto corrido",
-    "required": false,
-    "default": "true"
-   }
-  ],
-  "desktop": true,
-  "inject": [],
-  "sensitive": false
- },
- {
-  "slug": "mercadolivre_busca",
-  "name": "Mercado Livre — Busca com filtros",
-  "description": "Busca produtos no Mercado Livre com filtros (ofertas relâmpago, desconto mínimo, frete grátis, Full, chega hoje, loja oficial, categoria, ordenação) e paginação; extração 100% de JSON embutido, sem DOM. Devolve título, preço, preço original, desconto, marca, rating, vendidos, frete e link.",
-  "urlTemplate": "https://lista.mercadolivre.com.br/${String(args.query||'').toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')}_NoIndex_True",
-  "code": "// Mercado Livre busca — extração 100% de JSON embutido (zero DOM)\n// Fonte: window.__PRELOADED_STATE__ / initialState do HTML:\n//   .seo.schema.product_list  -> id, nome, imagem, url, preço (decimal), rating\n//   .melidata_track.event_data.printed_result -> frete grátis, Full, desconto, vendidos\n//   .melidata_track.event_data -> total, offset, limit\nconst A = args || {};\nconst q = String(A.query || '').trim();\nif (!q) return { error: 'query obrigatória', results: [], count: 0 };\n\nconst page = Math.max(1, Number(A.page || 1));\nconst limit = Math.min(60, Math.max(1, Number(A.limit || 50)));\nconst enc_ = encodeURI;\n\n// ---------- categoria ----------\nconst cat = String(A.category || '').trim();\nconst catId = /^MLB\\d+$/i.test(cat) ? cat.toUpperCase() : '';\nlet path = '';\nif (cat && !catId) path = cat.replace(/^\\/+|\\/+$/g, '');\n\nconst norm = (s) => String(s).toLowerCase().normalize('NFD')\n  .replace(/[\\u0300-\\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');\n\nlet base = 'https://lista.mercadolivre.com.br/';\nif (path) {\n  const segs = path.split('/');\n  base += norm(segs[segs.length - 1]) === norm(q) ? path : path + '/' + enc_(q);\n} else {\n  base += enc_(q);\n}\n\n// ---------- filtros (sufixos de URL validados) ----------\nconst parts = ['NoIndex_True'];\n\nconst offers = String(A.offers || '').toLowerCase().trim();\nif (/lightning|relampago|relâmpago|oferta/.test(offers)) parts.push('promotion*type_lightning');\nelse if (/deal|dod|do.?dia|diaria/.test(offers)) parts.push('promotion*type_deal_of_the_day');\n\nconst disc = Number(A.discount || A.discount_min || 0);\nif (disc > 0) parts.push('Discount_' + Math.round(disc) + '-100');\n\nconst isOn = (v) => v === true || /^(1|true|sim|yes|s)$/i.test(String(v || ''));\nconst full = isOn(A.full);\nif (full) parts.push('Frete_Full');\nconst freeShip = isOn(A.free_shipping);\nif (freeShip) parts.push('CustoFrete_Gratis');\nconst today = isOn(A.same_day);\nif (today) parts.push('TempoFrete_NoDia');\nconst offStore = isOn(A.official_store);\nif (offStore) parts.push('LojasOficiais_True');\n\n// paginação SEMPRE por último: {query}_NoIndex_True_{filtros}_Desde_{N}\nconst from = 1 + 50 * (page - 1);\nif (page > 1) parts.push('Desde_' + from);\n\nlet url = base + '_' + parts.join('_');\nif (catId) url += (url.indexOf('?') > -1 ? '&' : '?') + 'category=' + catId;\nif (full) url += (url.indexOf('?') > -1 ? '&' : '?') + 'shipping=fulfillment';\n\n// ---------- leitura do JSON embutido ----------\nfunction balancedAt(t, st) {\n  let d = 0, inStr = false, bs = false;\n  for (let p = st; p < t.length; p++) {\n    const c = t[p];\n    if (inStr) {\n      if (bs) { bs = false; continue; }\n      if (c === '\\\\') { bs = true; continue; }\n      if (c === '\"') inStr = false;\n      continue;\n    }\n    if (c === '\"') { inStr = true; continue; }\n    if (c === '{') d++;\n    else if (c === '}') { d--; if (!d) return t.slice(st, p + 1); }\n  }\n  return null;\n}\n\nfunction parseFrom(t) {\n  const keys = ['\"initialState\"', '\"__PRELOADED_STATE__\"'];\n  for (const k of keys) {\n    const i = t.indexOf(k);\n    if (i < 0) continue;\n    const st = t.indexOf('{', i);\n    if (st < 0) continue;\n    const raw = balancedAt(t, st);\n    if (!raw) continue;\n    try { return JSON.parse(raw); } catch (e) { /* tenta próximo */ }\n  }\n  return null;\n}\n\nfunction getState(txt) {\n  // 1) texto cru (caso normal): o initialState vem como JSON inline legível\n  const direct = parseFrom(txt);\n  if (direct) return direct;\n  // 2) variante escapada (\\\"product_list\\\"): só então desescapa e tenta de novo\n  const un = txt.replace(/\\\\\"/g, '\"').replace(/\\\\u002F/gi, '/').replace(/\\\\\\//g, '/');\n  return parseFrom(un);\n}\n\nlet txt = '';\ntry {\n  const r = await api.fetchText(url);\n  txt = typeof r === 'string' ? r : (r && r.text) || '';\n} catch (e) { txt = ''; }\n\nlet state = txt ? getState(txt) : null;\nif (!state) {\n  // plano B (sem DOM de cards): lê o texto dos <script> que carregam o estado\n  const scripts = await api.all('script:not([src])');\n  let best = '';\n  for (const s of scripts) {\n    const t2 = s.textContent || '';\n    if (t2.indexOf('\"printed_result\"') > -1) { best = t2; break; }\n    if (t2.length > best.length) best = t2;\n  }\n  if (best) state = getState(best);\n  if (!state) {\n    return { query: q, page, count: 0, has_more: false, url, results: [], error: 'JSON embutido não encontrado (página pode estar bloqueada por verificação de conta)' };\n  }\n}\n\nconst seo = state.seo || {};\nconst schema = seo.schema || {};\nconst pl = schema.product_list || [];\nconst md = state.melidata_track || {};\nconst ed = md.event_data || {};\nconst pr = ed.printed_result || [];\n\n// total/offset vêm do event_data da busca (respeita os filtros aplicados)\nlet total = null;\nfor (const v of [ed.total, (ed.paging && ed.paging.total), seo.paging_total]) {\n  if (typeof v === 'number' && v > 0) { total = v; break; }\n}\nconst offset = typeof ed.offset === 'number' ? ed.offset : (from - 1);\n\n// ---------- casamento product_list <-> printed_result ----------\n// os ids NÃO batem: o join confiável é a imagem (D_{picture_id}-O.jpg)\nfunction picId(img) {\n  if (!img) return null;\n  const m = String(img).match(/D_([A-Za-z0-9_-]+?)-[A-Z]\\.jpg/);\n  return m ? m[1] : null;\n}\nconst prByPic = {};\nconst prById = {};\nfor (const r of pr) {\n  if (!r) continue;\n  if (r.picture_id) prByPic[r.picture_id] = r;\n  if (r.item_id) prById[r.item_id] = r;\n}\n\nfunction cleanBrand(b) {\n  if (!b) return null;\n  const s = String(b).trim();\n  if (!s || s.length > 40 || s.indexOf(';') > -1) return null;\n  return s;\n}\n\nconst seen = {};\nconst results = [];\nfor (const p of pl) {\n  if (!p || !p.id) continue;\n  if (seen[p.id]) continue;\n  seen[p.id] = 1;\n  const r = prByPic[picId(p.image)] || prById[p.id] || {};\n  const off = p.item_offered || {};\n  const price = typeof off.price === 'number' ? off.price : (r.price != null ? r.price : null);\n  const basePrice = r.price_base != null ? r.price_base : null;\n  const rating = p.aggregate_rating || {};\n  const logistic = r.first_shipping_logistic_type || null;\n  results.push({\n    position: results.length + 1,\n    id: p.id,\n    title: p.name || null,\n    url: off.url || ('https://produto.mercadolivre.com.br/MLB-' + String(p.id).replace(/^MLB/, '') + '-_JM'),\n    image: p.image ? String(p.image).replace(/^http:/, 'https:') : (r.picture_id ? 'https://http2.mlstatic.com/D_' + r.picture_id + '-O.jpg' : null),\n    price,\n    price_original: basePrice && price && basePrice > price ? basePrice : null,\n    discount_pct: r.discount_pct != null ? r.discount_pct : null,\n    currency: off.price_currency || r.price_currency || 'BRL',\n    brand: cleanBrand((p.brand_attribute && p.brand_attribute.name) || null),\n    rating: rating.rating_value != null ? rating.rating_value : null,\n    reviews: rating.rating_count != null ? rating.rating_count : null,\n    sold: r.sold_quantity != null ? r.sold_quantity : null,\n    free_shipping: r.has_free_shipping === true,\n    full: logistic === 'fulfillment' || r.first_shipping_adjacent_id === 'full_icon',\n    shipping: logistic,\n    shipping_from: r.first_shipping_from || null,\n  });\n}\n\n// ---------- ordenação no código ----------\n// No ML, o filtro no path zera o OrderId_ (o filtro ganha da ordenação),\n// então filtramos na URL e ordenamos aqui — resultados sempre coerentes.\nconst sortSel = String(A.sort || '').toLowerCase();\nconst by = { price_asc: 1, menor_preco: 1, preco_asc: 1, price_desc: -1, maior_preco: -1, preco_desc: -1 }[sortSel] || 0;\nlet sortApplied = 'relevance';\nif (by) {\n  sortApplied = by > 0 ? 'price_asc' : 'price_desc';\n  results.sort((a, b) => {\n    const pa = a.price == null ? Infinity : a.price;\n    const pb = b.price == null ? Infinity : b.price;\n    return by > 0 ? pa - pb : pb - pa;\n  });\n} else if (/vendid|best|sales/.test(sortSel)) {\n  sortApplied = 'best_sellers';\n  results.sort((a, b) => (b.sold || 0) - (a.sold || 0));\n} else if (/newest|recente/.test(sortSel)) {\n  sortApplied = 'relevance';\n}\nresults.forEach((x, k) => { x.position = k + 1; });\n\nconst out = results.slice(0, limit);\nconst hasMore = total != null ? offset + pl.length < total : pl.length >= 50;\n\nreturn {\n  query: q,\n  category: cat || null,\n  filters_applied: {\n    offers: offers && parts.some((p) => p.indexOf('promotion*') === 0) ? offers : null,\n    discount_min: disc > 0 ? disc : null,\n    full: full || null,\n    free_shipping: freeShip || null,\n    same_day: today || null,\n    official_store: offStore || null,\n    sort: sortApplied,\n  },\n  page,\n  offset,\n  total,\n  count: out.length,\n  has_more: hasMore,\n  next_page: hasMore ? page + 1 : null,\n  url,\n  results: out,\n};\n",
-  "params": [
-   {
-    "name": "query",
-    "type": "string",
-    "description": "Termo de busca (ex.: tenis, notebook, iphone)",
-    "required": true,
-    "default": ""
-   },
-   {
-    "name": "page",
-    "type": "integer",
-    "description": "Página de resultados (50 por página; 1 = primeiros 50)",
-    "required": false,
-    "default": "1"
-   },
-   {
-    "name": "limit",
-    "type": "integer",
-    "description": "Quantos itens devolver na resposta (1-60; padrão 50)",
-    "required": false,
-    "default": "50"
-   },
-   {
-    "name": "offers",
-    "type": "string",
-    "description": "Ofertas: 'lightning' (oferta relâmpago) ou 'deal' (oferta do dia). Vazio = todas",
-    "required": false,
-    "default": ""
-   },
-   {
-    "name": "discount",
-    "type": "integer",
-    "description": "Desconto mínimo em % (ex.: 30 = só itens com 30% ou mais de desconto)",
-    "required": false,
-    "default": "0"
-   },
-   {
-    "name": "full",
-    "type": "boolean",
-    "description": "true = só itens com frete Full",
-    "required": false,
-    "default": "false"
-   },
-   {
-    "name": "free_shipping",
-    "type": "boolean",
-    "description": "true = só itens com frete grátis",
-    "required": false,
-    "default": "false"
-   },
-   {
-    "name": "same_day",
-    "type": "boolean",
-    "description": "true = só itens que chegam hoje",
-    "required": false,
-    "default": "false"
-   },
-   {
-    "name": "official_store",
-    "type": "boolean",
-    "description": "true = só lojas oficiais",
-    "required": false,
-    "default": "false"
-   },
-   {
-    "name": "category",
-    "type": "string",
-    "description": "Categoria no path do site (ex.: calcados-roupas-bolsas/calcados/tenis) ou id MLB (ex.: MLB1574)",
-    "required": false,
-    "default": ""
-   },
-   {
-    "name": "sort",
-    "type": "string",
-    "description": "Ordenação: relevance (padrão), price_asc, price_desc, best_sellers",
-    "required": false,
-    "default": "relevance"
-   }
-  ],
-  "waitFor": "",
-  "desktop": false,
-  "inject": [],
-  "sensitive": false,
-  "builtin": true,
-  "source": "builtin",
-  "state": "active",
-  "version": 2,
-  "outputSchema": {
-   "title": "string",
-   "price": "number",
-   "url": "string"
+  {
+    "slug": "whatsapp_status",
+    "name": "WhatsApp · status",
+    "description": "Confere se o WhatsApp Web está conectado e logado; devolve número, nome e total de não lidas.",
+    "urlTemplate": "https://web.whatsapp.com/",
+    "code": "await api.waReady(40000, args);\nconst me = WPP.conn.getMyUserId ? WPP.conn.getMyUserId() : null;\nconst chats = await WPP.chat.list();\nreturn { connected: true, me: me && (me._serialized || me.user || String(me)), chats: chats.length, unread_chats: chats.filter(c => c.unreadCount > 0).length, unread_messages: chats.reduce((a, c) => a + (c.unreadCount || 0), 0), results: [{ ok: true }] };",
+    "params": [],
+    "waitFor": "",
+    "desktop": true,
+    "inject": [
+      "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
+    ],
+    "sensitive": false,
+    "builtin": true,
+    "source": "nativa"
   },
-  "contract": {
-   "args": {
-    "query": "notebook"
-   },
-   "minResults": 1,
-   "fields": [
-    "title",
-    "url"
-   ]
+  {
+    "slug": "whatsapp_chats",
+    "name": "WhatsApp · conversas",
+    "description": "Lista conversas (mais recentes primeiro) com nome, id, não lidas e última mensagem; filtros e paginação.",
+    "urlTemplate": "https://web.whatsapp.com/",
+    "code": "await api.waReady(40000, args);\nlet chats = await WPP.chat.list();\nconst f = String(args.filter || 'all');\nif (f === 'unread') chats = chats.filter(c => c.unreadCount > 0);\nif (f === 'groups') chats = chats.filter(c => c.isGroup);\nif (f === 'users') chats = chats.filter(c => !c.isGroup);\nlet all = chats.map(api.waChat);\nif (args.query) { const q = String(args.query).toLowerCase(); all = all.filter(c => c.name.toLowerCase().includes(q)); }\nall.sort((a, b) => (b.last_time || '').localeCompare(a.last_time || ''));\nconst page = Number(args.page || 1), per = 20;\nconst results = all.slice((page - 1) * per, page * per);\nreturn { page, count: results.length, total: all.length, has_more: all.length > page * per, next_page: page + 1, results };",
+    "params": [
+      {
+        "name": "page",
+        "type": "integer",
+        "description": "Página (20 por página)",
+        "required": false,
+        "default": "1"
+      },
+      {
+        "name": "filter",
+        "type": "string",
+        "description": "all, unread, groups, users",
+        "required": false,
+        "default": "all"
+      },
+      {
+        "name": "query",
+        "type": "string",
+        "description": "Filtra pelo nome (opcional)",
+        "required": false,
+        "default": ""
+      }
+    ],
+    "waitFor": "",
+    "desktop": true,
+    "inject": [
+      "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
+    ],
+    "sensitive": false,
+    "builtin": true,
+    "source": "nativa"
+  },
+  {
+    "slug": "whatsapp_messages",
+    "name": "WhatsApp · mensagens",
+    "description": "Lê as últimas mensagens de uma conversa (por número, id ou nome do contato).",
+    "urlTemplate": "https://web.whatsapp.com/",
+    "code": "await api.waReady(40000, args);\nconst chatId = await api.waChatId(args.to);\nconst n = Math.min(Number(args.count || 30), 100);\nconst msgs = await WPP.chat.getMessages(chatId, { count: n });\nconst results = (msgs || []).map(api.waMsg);\nreturn { chat: chatId, count: results.length, results };",
+    "params": [
+      {
+        "name": "to",
+        "type": "string",
+        "description": "Número com DDI (5511999999999), id do chat ou nome",
+        "required": true,
+        "default": ""
+      },
+      {
+        "name": "count",
+        "type": "integer",
+        "description": "Quantas mensagens (máx. 100)",
+        "required": false,
+        "default": "30"
+      }
+    ],
+    "waitFor": "",
+    "desktop": true,
+    "inject": [
+      "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
+    ],
+    "sensitive": false,
+    "builtin": true,
+    "source": "nativa"
+  },
+  {
+    "urlTemplate": "https://web.whatsapp.com/",
+    "waitFor": "",
+    "desktop": true,
+    "inject": [
+      "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
+    ],
+    "builtin": true,
+    "source": "nativa",
+    "slug": "whatsapp_history",
+    "name": "WhatsApp · histórico",
+    "description": "Histórico de conversa/grupo com paginação (cursor), carregando mensagens antigas; filtros de data, tipo, autor e texto.",
+    "code": "await api.waReady(40000, args);\nreturn await api.waHistory(args);",
+    "params": [
+      {
+        "name": "chat",
+        "type": "string",
+        "description": "Número, nome, jid ou id do grupo",
+        "required": true,
+        "default": ""
+      },
+      {
+        "name": "limit",
+        "type": "integer",
+        "description": "Máx. mensagens (até 100)",
+        "required": false,
+        "default": "30"
+      },
+      {
+        "name": "before",
+        "type": "string",
+        "description": "Cursor, id de mensagem ou data: mais antigas que isso",
+        "required": false,
+        "default": ""
+      },
+      {
+        "name": "after",
+        "type": "string",
+        "description": "Data ou epoch: só depois disso",
+        "required": false,
+        "default": ""
+      },
+      {
+        "name": "from_me",
+        "type": "string",
+        "description": "true/false (opcional)",
+        "required": false,
+        "default": ""
+      },
+      {
+        "name": "types",
+        "type": "string",
+        "description": "ex.: chat,image,media,document",
+        "required": false,
+        "default": ""
+      },
+      {
+        "name": "search",
+        "type": "string",
+        "description": "Texto contido",
+        "required": false,
+        "default": ""
+      },
+      {
+        "name": "max_seconds",
+        "type": "integer",
+        "description": "Tempo máx. carregando (padrão 20)",
+        "required": false,
+        "default": "20"
+      }
+    ],
+    "sensitive": false
+  },
+  {
+    "slug": "whatsapp_unread",
+    "name": "WhatsApp · não lidas",
+    "description": "Mensagens não lidas de todas as conversas (sem marcar como lidas).",
+    "urlTemplate": "https://web.whatsapp.com/",
+    "code": "await api.waReady(40000, args);\nconst chats = (await WPP.chat.list()).filter(c => c.unreadCount > 0).slice(0, Number(args.max_chats || 15));\nconst results = [];\nfor (const c of chats) {\n  const msgs = await WPP.chat.getMessages(c.id._serialized, { count: Math.min(c.unreadCount, 20) });\n  results.push(Object.assign(api.waChat(c), { messages: (msgs || []).map(api.waMsg) }));\n}\nreturn { count: results.length, results };",
+    "params": [
+      {
+        "name": "max_chats",
+        "type": "integer",
+        "description": "Máximo de conversas",
+        "required": false,
+        "default": "15"
+      }
+    ],
+    "waitFor": "",
+    "desktop": true,
+    "inject": [
+      "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
+    ],
+    "sensitive": false,
+    "builtin": true,
+    "source": "nativa"
+  },
+  {
+    "slug": "whatsapp_search",
+    "name": "WhatsApp · buscar contato",
+    "description": "Procura contatos e conversas pelo nome ou número.",
+    "urlTemplate": "https://web.whatsapp.com/",
+    "code": "await api.waReady(40000, args);\nconst q = String(args.query || '').toLowerCase();\nconst chats = (await WPP.chat.list()).map(api.waChat).filter(c => c.name.toLowerCase().includes(q) || String(c.id).includes(q.replace(/\\D/g, '') || '§'));\nlet contacts = [];\ntry { contacts = (await WPP.contact.list()).filter(c => ((c.name || c.pushname || '') + ' ' + (c.id && c.id.user)).toLowerCase().includes(q)).slice(0, 30)\n  .map(c => ({ id: c.id && c.id._serialized, name: c.name || c.pushname || '', number: c.id && c.id.user, is_my_contact: !!c.isMyContact })); } catch (e) {}\nreturn { count: chats.length + contacts.length, results: chats.slice(0, 30).map(c => Object.assign({ kind: 'chat' }, c)).concat(contacts.map(c => Object.assign({ kind: 'contact' }, c))) };",
+    "params": [
+      {
+        "name": "query",
+        "type": "string",
+        "description": "Nome ou parte do número",
+        "required": true,
+        "default": ""
+      }
+    ],
+    "waitFor": "",
+    "desktop": true,
+    "inject": [
+      "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
+    ],
+    "sensitive": false,
+    "builtin": true,
+    "source": "nativa"
+  },
+  {
+    "urlTemplate": "https://web.whatsapp.com/",
+    "waitFor": "",
+    "desktop": true,
+    "inject": [
+      "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
+    ],
+    "builtin": true,
+    "source": "nativa",
+    "slug": "whatsapp_groups",
+    "name": "WhatsApp · grupos",
+    "description": "Lista os grupos: nome, id, participantes e se você é admin.",
+    "code": "await api.waReady(40000, args);\nconst me = (() => { try { const u = WPP.conn.getMyUserId(); return u && (u._serialized || String(u)); } catch (e) { return ''; } })();\nlet gs = [];\ntry { gs = await WPP.group.getAllGroups(); } catch (e) {}\ngs = (gs || []).filter(Boolean);\nif (!gs.length) { try { gs = (await WPP.chat.list({ onlyGroups: true })).filter(Boolean); } catch (e) {} }\nconst max = Math.min(Number(args.max || 200), 500);\nconst results = [];\nfor (const g of gs.slice(0, max)) {\n  const id = g.id && (g.id._serialized || String(g.id)); if (!id) continue;\n  const meta = g.groupMetadata || {};\n  let parts = [];\n  try { parts = meta.participants && meta.participants.getModelsArray ? meta.participants.getModelsArray() : (meta.participants || []); } catch (e) {}\n  results.push({ id, name: g.name || g.formattedTitle || meta.subject || '', participants: parts.length,\n    i_am_admin: parts.some(x => x && x.id && (x.id._serialized || String(x.id)) === me && (x.isAdmin || x.isSuperAdmin)),\n    unread: g.unreadCount || 0 });\n}\nreturn { count: results.length, results };",
+    "params": [
+      {
+        "name": "max",
+        "type": "number",
+        "description": "Máximo de grupos (padrão 200)",
+        "required": false,
+        "default": "200"
+      }
+    ],
+    "sensitive": false
+  },
+  {
+    "slug": "whatsapp_mark_read",
+    "name": "WhatsApp · marcar como lida",
+    "description": "Marca uma conversa como lida.",
+    "urlTemplate": "https://web.whatsapp.com/",
+    "code": "await api.waReady(40000, args);\nconst chatId = await api.waChatId(args.to);\nawait WPP.chat.markIsRead(chatId);\nreturn { chat: chatId, results: [{ ok: true, chat: chatId }] };",
+    "params": [
+      {
+        "name": "to",
+        "type": "string",
+        "description": "Número, id ou nome da conversa",
+        "required": true,
+        "default": ""
+      }
+    ],
+    "waitFor": "",
+    "desktop": true,
+    "inject": [
+      "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
+    ],
+    "sensitive": false,
+    "builtin": true,
+    "source": "nativa"
+  },
+  {
+    "urlTemplate": "https://web.whatsapp.com/",
+    "waitFor": "",
+    "desktop": true,
+    "inject": [
+      "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
+    ],
+    "builtin": true,
+    "source": "nativa",
+    "slug": "whatsapp_send_text",
+    "name": "WhatsApp · enviar texto",
+    "description": "Envia UMA mensagem de texto para UMA conversa, com ritmo humano e limites anti-bloqueio. Só quando o usuário pedir.",
+    "code": "await api.waReady(40000, args);\nconst chatId = await api.waChatId(args.to);\nconst text = String(args.text || '').trim();\nif (!text) throw new Error('texto vazio');\nif (text.length > 4000) throw new Error('texto longo demais (máx. 4000)');\nconst commit = await api.waGuard(args, chatId, text);\nawait api.waTyping(chatId, text.length);\nconst r = await api.waSend(WPP.chat.sendTextMessage, chatId, text, Object.assign({ createChat: String(args.allow_new) === 'true' }, api.waQuote(args)));\ncommit();\nreturn api.waSent(r, chatId);",
+    "params": [
+      {
+        "name": "to",
+        "type": "string",
+        "description": "Número com DDI, id do chat ou nome do contato",
+        "required": true,
+        "default": ""
+      },
+      {
+        "name": "text",
+        "type": "string",
+        "description": "Texto da mensagem (até 4000 caracteres)",
+        "required": true,
+        "default": ""
+      },
+      {
+        "name": "reply_to",
+        "type": "string",
+        "description": "Opcional: id da mensagem a responder (citar)",
+        "required": false,
+        "default": ""
+      },
+      {
+        "name": "allow_new",
+        "type": "boolean",
+        "description": "true = permite iniciar conversa nova (cuidado: é o que mais gera bloqueio)",
+        "required": false,
+        "default": "false"
+      },
+      {
+        "name": "confirmed",
+        "type": "boolean",
+        "description": "true = o usuário pediu explicitamente este envio",
+        "required": true,
+        "default": "false"
+      }
+    ],
+    "sensitive": true
+  },
+  {
+    "urlTemplate": "https://web.whatsapp.com/",
+    "waitFor": "",
+    "desktop": true,
+    "inject": [
+      "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
+    ],
+    "builtin": true,
+    "source": "nativa",
+    "slug": "whatsapp_group_participants",
+    "name": "WhatsApp · participantes do grupo",
+    "description": "Lista participantes de um grupo (id, admin).",
+    "code": "await api.waReady(40000, args);\nconst gid = await api.waChatId(args.group);\nif (!gid.endsWith('@g.us')) throw new Error('não é um grupo: ' + gid);\nconst ps = (await WPP.group.getParticipants(gid) || []).filter(Boolean);\nconst results = ps.map(x => ({ id: x.id && (x.id._serialized || String(x.id)), admin: !!(x.isAdmin || x.isSuperAdmin), super_admin: !!x.isSuperAdmin }));\nreturn { group: gid, count: results.length, results };",
+    "params": [
+      {
+        "name": "group",
+        "type": "string",
+        "description": "Id ou nome do grupo",
+        "required": true,
+        "default": ""
+      }
+    ],
+    "sensitive": false
+  },
+  {
+    "urlTemplate": "https://web.whatsapp.com/",
+    "waitFor": "",
+    "desktop": true,
+    "inject": [
+      "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
+    ],
+    "builtin": true,
+    "source": "nativa",
+    "slug": "whatsapp_send_file",
+    "name": "WhatsApp · enviar arquivo/foto/vídeo/áudio",
+    "description": "Envia UM arquivo para um ou vários destinatários: imagem, vídeo, áudio (mp3 ou voz), documento ou figurinha. Use attach (pix:…, caminho do workspace ou URL), file_path ou file (data URL/URL).",
+    "code": "await api.waReady(40000, args);\nconst chatId = await api.waChatId(args.to);\nlet file = String(args.file || '');\nif (!file) throw new Error('informe file_path (arquivo da área de trabalho) ou file (data URL ou URL https)');\nif (/^https?:/i.test(file)) { const res = await fetch(file); if (!res.ok) throw new Error('não consegui baixar o arquivo: HTTP ' + res.status); file = await api.blobToDataUrl(await res.blob()); }\nif (!/^data:/.test(file)) throw new Error('file precisa ser data URL ou URL https');\nconst mime = (file.match(/^data:([^;,]+)/) || [])[1] || 'application/octet-stream';\nlet type = String(args.type || 'auto');\nif (type === 'auto') type = mime.startsWith('image/') ? 'image' : mime.startsWith('video/') ? 'video' : mime.startsWith('audio/') ? 'audio' : 'document';\nif (!['image','video','audio','document','sticker'].includes(type)) throw new Error('type inválido');\nconst caption = String(args.caption || '').slice(0, 1024);\nconst commit = await api.waGuard(args, chatId, 'file:' + type + ':' + file.length + ':' + caption);\nawait api.waTyping(chatId, caption.length + 20, type === 'audio');\nconst opts = Object.assign({ type, createChat: String(args.allow_new) === 'true' }, api.waQuote(args));\nif (caption && type !== 'audio' && type !== 'sticker') opts.caption = caption;\nif (args.filename) opts.filename = String(args.filename);\nif (type === 'audio' && String(args.voice) === 'true') opts.isPtt = true;\nconst r = await api.waSend(WPP.chat.sendFileMessage, chatId, file, opts);\ncommit();\nreturn api.waSent(r, chatId, { type, mime });",
+    "params": [
+      {
+        "name": "to",
+        "type": "string",
+        "description": "Número com DDI, id do chat ou nome; lista (até 20) envia a cada um com uma confirmação",
+        "required": true,
+        "default": ""
+      },
+      {
+        "name": "attach",
+        "type": "string",
+        "description": "Anexo: pix:… (de pix_qr), caminho do workspace ou URL https",
+        "required": false,
+        "default": ""
+      },
+      {
+        "name": "as",
+        "type": "string",
+        "description": "Só com attach=pix:…: image|code|both",
+        "required": false,
+        "default": ""
+      },
+      {
+        "name": "file_path",
+        "type": "string",
+        "description": "Arquivo da área de trabalho (até 16 MB)",
+        "required": false,
+        "default": ""
+      },
+      {
+        "name": "file",
+        "type": "string",
+        "description": "Alternativa: data URL ou URL https",
+        "required": false,
+        "default": ""
+      },
+      {
+        "name": "type",
+        "type": "string",
+        "description": "auto|image|video|audio|document|sticker",
+        "required": false,
+        "default": "auto"
+      },
+      {
+        "name": "caption",
+        "type": "string",
+        "description": "Legenda",
+        "required": false,
+        "default": ""
+      },
+      {
+        "name": "filename",
+        "type": "string",
+        "description": "Nome do arquivo (documentos)",
+        "required": false,
+        "default": ""
+      },
+      {
+        "name": "voice",
+        "type": "boolean",
+        "description": "true = mensagem de voz gravada (mp3/m4a viram ogg/opus)",
+        "required": false,
+        "default": "false"
+      },
+      {
+        "name": "reply_to",
+        "type": "string",
+        "description": "Opcional: id da mensagem a responder (citar)",
+        "required": false,
+        "default": ""
+      },
+      {
+        "name": "allow_new",
+        "type": "boolean",
+        "description": "true = permite iniciar conversa nova (cuidado: é o que mais gera bloqueio)",
+        "required": false,
+        "default": "false"
+      },
+      {
+        "name": "confirmed",
+        "type": "boolean",
+        "description": "true = o usuário pediu explicitamente este envio",
+        "required": true,
+        "default": "false"
+      }
+    ],
+    "sensitive": true
+  },
+  {
+    "urlTemplate": "https://web.whatsapp.com/",
+    "waitFor": "",
+    "desktop": true,
+    "inject": [
+      "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
+    ],
+    "builtin": true,
+    "source": "nativa",
+    "slug": "whatsapp_send_location",
+    "name": "WhatsApp · enviar localização",
+    "description": "Envia UMA localização (lat/lng) para UMA conversa.",
+    "code": "await api.waReady(40000, args);\nconst chatId = await api.waChatId(args.to);\nconst lat = Number(args.lat), lng = Number(args.lng);\nif (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) throw new Error('lat/lng inválidos');\nconst commit = await api.waGuard(args, chatId, 'loc:' + lat.toFixed(4) + ',' + lng.toFixed(4));\nawait api.waTyping(chatId, 10);\nconst o = Object.assign({ lat, lng, createChat: String(args.allow_new) === 'true' }, api.waQuote(args));\nif (args.name) o.name = String(args.name); if (args.address) o.address = String(args.address); if (args.url) o.url = String(args.url);\nconst r = await api.waSend(WPP.chat.sendLocationMessage, chatId, o);\ncommit();\nreturn api.waSent(r, chatId, { lat, lng });",
+    "params": [
+      {
+        "name": "to",
+        "type": "string",
+        "description": "Número com DDI, id do chat ou nome do contato",
+        "required": true,
+        "default": ""
+      },
+      {
+        "name": "lat",
+        "type": "number",
+        "description": "Latitude",
+        "required": true,
+        "default": ""
+      },
+      {
+        "name": "lng",
+        "type": "number",
+        "description": "Longitude",
+        "required": true,
+        "default": ""
+      },
+      {
+        "name": "name",
+        "type": "string",
+        "description": "Nome do local",
+        "required": false,
+        "default": ""
+      },
+      {
+        "name": "address",
+        "type": "string",
+        "description": "Endereço",
+        "required": false,
+        "default": ""
+      },
+      {
+        "name": "url",
+        "type": "string",
+        "description": "Link opcional",
+        "required": false,
+        "default": ""
+      },
+      {
+        "name": "reply_to",
+        "type": "string",
+        "description": "Opcional: id da mensagem a responder (citar)",
+        "required": false,
+        "default": ""
+      },
+      {
+        "name": "allow_new",
+        "type": "boolean",
+        "description": "true = permite iniciar conversa nova (cuidado: é o que mais gera bloqueio)",
+        "required": false,
+        "default": "false"
+      },
+      {
+        "name": "confirmed",
+        "type": "boolean",
+        "description": "true = o usuário pediu explicitamente este envio",
+        "required": true,
+        "default": "false"
+      }
+    ],
+    "sensitive": true
+  },
+  {
+    "urlTemplate": "https://web.whatsapp.com/",
+    "waitFor": "",
+    "desktop": true,
+    "inject": [
+      "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
+    ],
+    "builtin": true,
+    "source": "nativa",
+    "slug": "whatsapp_send_contact",
+    "name": "WhatsApp · enviar contato",
+    "description": "Envia UM cartão de contato (vCard) para UMA conversa.",
+    "code": "await api.waReady(40000, args);\nconst chatId = await api.waChatId(args.to);\nconst num = String(args.contact || '').replace(/\\D/g, '');\nif (num.length < 8) throw new Error('contact precisa ser um número com DDI');\nconst commit = await api.waGuard(args, chatId, 'vcard:' + num);\nawait api.waTyping(chatId, 10);\nconst r = await api.waSend(WPP.chat.sendVCardContactMessage, chatId, { id: num + '@c.us', name: String(args.contact_name || num) });\ncommit();\nreturn api.waSent(r, chatId);",
+    "params": [
+      {
+        "name": "to",
+        "type": "string",
+        "description": "Número com DDI, id do chat ou nome do contato",
+        "required": true,
+        "default": ""
+      },
+      {
+        "name": "contact",
+        "type": "string",
+        "description": "Número do contato a compartilhar (com DDI)",
+        "required": true,
+        "default": ""
+      },
+      {
+        "name": "contact_name",
+        "type": "string",
+        "description": "Nome exibido",
+        "required": false,
+        "default": ""
+      },
+      {
+        "name": "allow_new",
+        "type": "boolean",
+        "description": "true = permite iniciar conversa nova (cuidado: é o que mais gera bloqueio)",
+        "required": false,
+        "default": "false"
+      },
+      {
+        "name": "confirmed",
+        "type": "boolean",
+        "description": "true = o usuário pediu explicitamente este envio",
+        "required": true,
+        "default": "false"
+      }
+    ],
+    "sensitive": true
+  },
+  {
+    "urlTemplate": "https://web.whatsapp.com/",
+    "waitFor": "",
+    "desktop": true,
+    "inject": [
+      "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
+    ],
+    "builtin": true,
+    "source": "nativa",
+    "slug": "whatsapp_send_poll",
+    "name": "WhatsApp · enviar enquete",
+    "description": "Envia UMA enquete para UMA conversa.",
+    "code": "await api.waReady(40000, args);\nconst chatId = await api.waChatId(args.to);\nconst name = String(args.question || '').trim();\nconst choices = String(args.options || '').split('|').map(s => s.trim()).filter(Boolean);\nif (!name) throw new Error('question vazia');\nif (choices.length < 2 || choices.length > 12) throw new Error('options: de 2 a 12 opções separadas por |');\nconst commit = await api.waGuard(args, chatId, 'poll:' + name);\nawait api.waTyping(chatId, name.length);\nconst r = await api.waSend(WPP.chat.sendCreatePollMessage, chatId, name, choices, { selectableCount: String(args.multiple) === 'true' ? 0 : 1 });\ncommit();\nreturn api.waSent(r, chatId);",
+    "params": [
+      {
+        "name": "to",
+        "type": "string",
+        "description": "Número com DDI, id do chat ou nome do contato",
+        "required": true,
+        "default": ""
+      },
+      {
+        "name": "question",
+        "type": "string",
+        "description": "Pergunta",
+        "required": true,
+        "default": ""
+      },
+      {
+        "name": "options",
+        "type": "string",
+        "description": "Opções separadas por |",
+        "required": true,
+        "default": ""
+      },
+      {
+        "name": "multiple",
+        "type": "boolean",
+        "description": "true = várias escolhas",
+        "required": false,
+        "default": "false"
+      },
+      {
+        "name": "allow_new",
+        "type": "boolean",
+        "description": "true = permite iniciar conversa nova (cuidado: é o que mais gera bloqueio)",
+        "required": false,
+        "default": "false"
+      },
+      {
+        "name": "confirmed",
+        "type": "boolean",
+        "description": "true = o usuário pediu explicitamente este envio",
+        "required": true,
+        "default": "false"
+      }
+    ],
+    "sensitive": true
+  },
+  {
+    "urlTemplate": "https://web.whatsapp.com/",
+    "waitFor": "",
+    "desktop": true,
+    "inject": [
+      "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
+    ],
+    "builtin": true,
+    "source": "nativa",
+    "slug": "whatsapp_react",
+    "name": "WhatsApp · reagir",
+    "description": "Reage a uma mensagem com um emoji (vazio remove a reação).",
+    "code": "await api.waReady(40000, args);\nif (String(args.confirmed) !== 'true' && String(args.__dry_run) !== 'true') throw new Error('reação recusada: só quando o usuário pedir (confirmed=true)');\nif (String(args.__dry_run) === 'true') { if (args.to) await api.waChatId(args.to); throw new Error('__DRYRUN_OK__ validado sem executar'); }\nconst id = String(args.message_id || ''); if (!id) throw new Error('message_id obrigatório');\nawait WPP.chat.sendReactionToMessage(id, String(args.emoji || '') || false);\nreturn { results: [{ ok: true, message_id: id, emoji: String(args.emoji || '') }] };",
+    "params": [
+      {
+        "name": "message_id",
+        "type": "string",
+        "description": "Id da mensagem",
+        "required": true,
+        "default": ""
+      },
+      {
+        "name": "emoji",
+        "type": "string",
+        "description": "Emoji (vazio = remover)",
+        "required": false,
+        "default": ""
+      },
+      {
+        "name": "confirmed",
+        "type": "boolean",
+        "description": "true = o usuário pediu explicitamente este envio",
+        "required": true,
+        "default": "false"
+      }
+    ],
+    "sensitive": true
+  },
+  {
+    "urlTemplate": "https://web.whatsapp.com/",
+    "waitFor": "",
+    "desktop": true,
+    "inject": [
+      "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
+    ],
+    "builtin": true,
+    "source": "nativa",
+    "slug": "whatsapp_forward",
+    "name": "WhatsApp · encaminhar",
+    "description": "Encaminha UMA mensagem para UMA conversa.",
+    "code": "await api.waReady(40000, args);\nconst chatId = await api.waChatId(args.to);\nconst id = String(args.message_id || ''); if (!id) throw new Error('message_id obrigatório');\nconst commit = await api.waGuard(args, chatId, 'fwd:' + id);\nawait WPP.chat.forwardMessage(chatId, id);\ncommit();\nreturn api.waSent(null, chatId, { message_id: id });",
+    "params": [
+      {
+        "name": "to",
+        "type": "string",
+        "description": "Número com DDI, id do chat ou nome do contato",
+        "required": true,
+        "default": ""
+      },
+      {
+        "name": "message_id",
+        "type": "string",
+        "description": "Id da mensagem a encaminhar",
+        "required": true,
+        "default": ""
+      },
+      {
+        "name": "confirmed",
+        "type": "boolean",
+        "description": "true = o usuário pediu explicitamente este envio",
+        "required": true,
+        "default": "false"
+      }
+    ],
+    "sensitive": true
+  },
+  {
+    "urlTemplate": "https://web.whatsapp.com/",
+    "waitFor": "",
+    "desktop": true,
+    "inject": [
+      "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
+    ],
+    "builtin": true,
+    "source": "nativa",
+    "slug": "whatsapp_edit_message",
+    "name": "WhatsApp · editar mensagem",
+    "description": "Edita o texto de uma mensagem SUA (até 15 min após o envio).",
+    "code": "await api.waReady(40000, args);\nif (String(args.confirmed) !== 'true' && String(args.__dry_run) !== 'true') throw new Error('edição recusada: só quando o usuário pedir (confirmed=true)');\nif (String(args.__dry_run) === 'true') { if (args.to) await api.waChatId(args.to); throw new Error('__DRYRUN_OK__ validado sem executar'); }\nconst id = String(args.message_id || ''), text = String(args.text || '').trim();\nif (!id || !text) throw new Error('message_id e text obrigatórios');\nawait WPP.chat.editMessage(id, text);\nreturn { results: [{ ok: true, message_id: id }] };",
+    "params": [
+      {
+        "name": "message_id",
+        "type": "string",
+        "description": "Id da mensagem",
+        "required": true,
+        "default": ""
+      },
+      {
+        "name": "text",
+        "type": "string",
+        "description": "Novo texto",
+        "required": true,
+        "default": ""
+      },
+      {
+        "name": "confirmed",
+        "type": "boolean",
+        "description": "true = o usuário pediu explicitamente este envio",
+        "required": true,
+        "default": "false"
+      }
+    ],
+    "sensitive": true
+  },
+  {
+    "urlTemplate": "https://web.whatsapp.com/",
+    "waitFor": "",
+    "desktop": true,
+    "inject": [
+      "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
+    ],
+    "builtin": true,
+    "source": "nativa",
+    "slug": "whatsapp_delete_message",
+    "name": "WhatsApp · apagar mensagem",
+    "description": "Apaga uma mensagem (para todos se for sua e everyone=true). Irreversível.",
+    "code": "await api.waReady(40000, args);\nif (String(args.confirmed) !== 'true' && String(args.__dry_run) !== 'true') throw new Error('exclusão recusada: ação irreversível, só quando o usuário pedir (confirmed=true)');\nif (String(args.__dry_run) === 'true') { if (args.to) await api.waChatId(args.to); throw new Error('__DRYRUN_OK__ validado sem executar'); }\nconst chatId = await api.waChatId(args.to), id = String(args.message_id || '');\nif (!id) throw new Error('message_id obrigatório');\nawait WPP.chat.deleteMessage(chatId, id, true, String(args.everyone) === 'true');\nreturn { results: [{ ok: true, chat: chatId, message_id: id }] };",
+    "params": [
+      {
+        "name": "to",
+        "type": "string",
+        "description": "Número com DDI, id do chat ou nome do contato",
+        "required": true,
+        "default": ""
+      },
+      {
+        "name": "message_id",
+        "type": "string",
+        "description": "Id da mensagem",
+        "required": true,
+        "default": ""
+      },
+      {
+        "name": "everyone",
+        "type": "boolean",
+        "description": "true = apagar para todos",
+        "required": false,
+        "default": "false"
+      },
+      {
+        "name": "confirmed",
+        "type": "boolean",
+        "description": "true = o usuário pediu explicitamente este envio",
+        "required": true,
+        "default": "false"
+      }
+    ],
+    "sensitive": true
+  },
+  {
+    "urlTemplate": "https://web.whatsapp.com/",
+    "waitFor": "",
+    "desktop": true,
+    "inject": [
+      "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
+    ],
+    "builtin": true,
+    "source": "nativa",
+    "slug": "whatsapp_download_media",
+    "name": "WhatsApp · baixar mídia",
+    "description": "Baixa a mídia de uma mensagem (msg_id) para a área de trabalho; limite max_mb.",
+    "code": "await api.waReady(40000, args);\nreturn await api.waDownload(args);",
+    "params": [
+      {
+        "name": "msg_id",
+        "type": "string",
+        "description": "Id da mensagem (whatsapp_history)",
+        "required": false,
+        "default": ""
+      },
+      {
+        "name": "message_id",
+        "type": "string",
+        "description": "Alias de msg_id",
+        "required": false,
+        "default": ""
+      },
+      {
+        "name": "max_mb",
+        "type": "integer",
+        "description": "Limite em MB (padrão 16, máx. 64)",
+        "required": false,
+        "default": "16"
+      },
+      {
+        "name": "save_as",
+        "type": "string",
+        "description": "Opcional: nome do arquivo",
+        "required": false,
+        "default": ""
+      }
+    ],
+    "sensitive": false
+  },
+  {
+    "urlTemplate": "https://web.whatsapp.com/",
+    "waitFor": "",
+    "desktop": true,
+    "inject": [
+      "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
+    ],
+    "builtin": true,
+    "source": "nativa",
+    "slug": "whatsapp_contact_info",
+    "name": "WhatsApp · info do contato",
+    "description": "Nome, recado, foto de perfil e se o número tem WhatsApp.",
+    "code": "await api.waReady(40000, args);\nconst id = await api.waChatId(args.to);\nlet c = null; try { c = await WPP.contact.get(id); } catch (e) {}\nlet pic = null, status = null, exists = null, blocked = null;\ntry { pic = await WPP.contact.getProfilePictureUrl(id); } catch (e) {}\ntry { const s = await WPP.contact.getStatus(id); status = s && (s.status || s); } catch (e) {}\ntry { exists = !!(await WPP.contact.queryExists(id)); } catch (e) {}\ntry { blocked = !!WPP.blocklist.isBlocked(id); } catch (e) {}\nreturn { results: [{ id, name: c && (c.name || c.pushname || c.formattedName) || '', push_name: c && c.pushname || '', is_business: !!(c && c.isBusiness), status: typeof status === 'string' ? status : null, picture_url: pic || null, has_whatsapp: exists, blocked }] };",
+    "params": [
+      {
+        "name": "to",
+        "type": "string",
+        "description": "Número com DDI, id do chat ou nome do contato",
+        "required": true,
+        "default": ""
+      }
+    ],
+    "sensitive": false
+  },
+  {
+    "urlTemplate": "https://web.whatsapp.com/",
+    "waitFor": "",
+    "desktop": true,
+    "inject": [
+      "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
+    ],
+    "builtin": true,
+    "source": "nativa",
+    "slug": "whatsapp_contacts",
+    "name": "WhatsApp · contatos",
+    "description": "Lista os contatos salvos (nome, pushname, número internacional, id, empresa, meu contato); busca sem acento e paginação.",
+    "code": "await api.waReady(40000, args);\nconst norm = v => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();\nconst ser = v => v && (v._serialized || String(v)) || '';\nlet list = await WPP.contact.list();\nlet all = list.filter(c => c && c.id && !c.isGroup && (c.isMyContact || c.name) && String(ser(c.id)).endsWith('@c.us')).map(c => { const id = ser(c.id), num = id.split('@')[0]; return { id, jid: id, name: c.name || c.formattedName || c.pushname || '', push_name: c.pushname || '', number: '+' + num, is_business: !!c.isBusiness, is_my_contact: !!c.isMyContact }; });\nif (args.query) { const q = norm(args.query), qd = String(args.query).replace(/\\D/g, ''); all = all.filter(c => norm(c.name).includes(q) || norm(c.push_name).includes(q) || (qd && c.number.includes(qd))); }\nall.sort((a, b) => a.name.localeCompare(b.name));\nconst limit = Math.min(Math.max(Number(args.limit || 200), 1), 2000), offset = Math.max(Number(args.offset || 0), 0);\nconst results = all.slice(offset, offset + limit);\nreturn { count: results.length, total: all.length, offset, has_more: all.length > offset + limit, results };",
+    "params": [
+      {
+        "name": "query",
+        "type": "string",
+        "description": "Filtra por nome ou número (sem acento, ignora maiúsculas)",
+        "required": false,
+        "default": ""
+      },
+      {
+        "name": "limit",
+        "type": "integer",
+        "description": "Máximo de itens (padrão 200, máx. 2000)",
+        "required": false,
+        "default": "200"
+      },
+      {
+        "name": "offset",
+        "type": "integer",
+        "description": "Pular N itens (paginação)",
+        "required": false,
+        "default": "0"
+      }
+    ],
+    "sensitive": false
+  },
+  {
+    "urlTemplate": "https://web.whatsapp.com/",
+    "waitFor": "",
+    "desktop": true,
+    "inject": [
+      "https://cdn.jsdelivr.net/npm/@wppconnect/wa-js/dist/wppconnect-wa.js"
+    ],
+    "builtin": true,
+    "source": "nativa",
+    "slug": "whatsapp_chat_action",
+    "name": "WhatsApp · organizar conversa",
+    "description": "Arquivar, desarquivar, fixar, desafixar, silenciar, reativar som ou marcar como não lida.",
+    "code": "await api.waReady(40000, args);\nconst id = await api.waChatId(args.to), a = String(args.action || '');\nconst map = { archive: () => WPP.chat.archive(id), unarchive: () => WPP.chat.unarchive(id), pin: () => WPP.chat.pin(id), unpin: () => WPP.chat.unpin(id),\n  mute: () => WPP.chat.mute(id, { duration: Number(args.hours || 8) * 3600 }), unmute: () => WPP.chat.unmute(id), unread: () => WPP.chat.markIsUnread(id), read: () => WPP.chat.markIsRead(id) };\nif (!map[a]) throw new Error('action: ' + Object.keys(map).join('|'));\nawait map[a]();\nreturn { results: [{ ok: true, chat: id, action: a }] };",
+    "params": [
+      {
+        "name": "to",
+        "type": "string",
+        "description": "Número com DDI, id do chat ou nome do contato",
+        "required": true,
+        "default": ""
+      },
+      {
+        "name": "action",
+        "type": "string",
+        "description": "archive|unarchive|pin|unpin|mute|unmute|unread|read",
+        "required": true,
+        "default": ""
+      },
+      {
+        "name": "hours",
+        "type": "number",
+        "description": "Horas de silêncio (mute)",
+        "required": false,
+        "default": "8"
+      }
+    ],
+    "sensitive": false
+  },
+  {
+    "slug": "mercadolivre_busca",
+    "name": "Mercado Livre — Busca com filtros",
+    "description": "Busca produtos no Mercado Livre com filtros (ofertas relâmpago, desconto mínimo, frete grátis, Full, chega hoje, loja oficial, categoria, ordenação) e paginação; extração 100% de JSON embutido, sem DOM. Devolve título, preço, preço original, desconto, marca, rating, vendidos, frete e link.",
+    "urlTemplate": "https://lista.mercadolivre.com.br/${String(args.query||'').toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')}_NoIndex_True",
+    "code": "// Mercado Livre busca — extração 100% de JSON embutido (zero DOM)\n// Fonte: window.__PRELOADED_STATE__ / initialState do HTML:\n//   .seo.schema.product_list  -> id, nome, imagem, url, preço (decimal), rating\n//   .melidata_track.event_data.printed_result -> frete grátis, Full, desconto, vendidos\n//   .melidata_track.event_data -> total, offset, limit\nconst A = args || {};\nconst q = String(A.query || '').trim();\nif (!q) return { error: 'query obrigatória', results: [], count: 0 };\n\nconst page = Math.max(1, Number(A.page || 1));\nconst limit = Math.min(60, Math.max(1, Number(A.limit || 50)));\nconst enc_ = encodeURI;\n\n// ---------- categoria ----------\nconst cat = String(A.category || '').trim();\nconst catId = /^MLB\\d+$/i.test(cat) ? cat.toUpperCase() : '';\nlet path = '';\nif (cat && !catId) path = cat.replace(/^\\/+|\\/+$/g, '');\n\nconst norm = (s) => String(s).toLowerCase().normalize('NFD')\n  .replace(/[\\u0300-\\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');\n\nlet base = 'https://lista.mercadolivre.com.br/';\nif (path) {\n  const segs = path.split('/');\n  base += norm(segs[segs.length - 1]) === norm(q) ? path : path + '/' + enc_(q);\n} else {\n  base += enc_(q);\n}\n\n// ---------- filtros (sufixos de URL validados) ----------\nconst parts = ['NoIndex_True'];\n\nconst offers = String(A.offers || '').toLowerCase().trim();\nif (/lightning|relampago|relâmpago|oferta/.test(offers)) parts.push('promotion*type_lightning');\nelse if (/deal|dod|do.?dia|diaria/.test(offers)) parts.push('promotion*type_deal_of_the_day');\n\nconst disc = Number(A.discount || A.discount_min || 0);\nif (disc > 0) parts.push('Discount_' + Math.round(disc) + '-100');\n\nconst isOn = (v) => v === true || /^(1|true|sim|yes|s)$/i.test(String(v || ''));\nconst full = isOn(A.full);\nif (full) parts.push('Frete_Full');\nconst freeShip = isOn(A.free_shipping);\nif (freeShip) parts.push('CustoFrete_Gratis');\nconst today = isOn(A.same_day);\nif (today) parts.push('TempoFrete_NoDia');\nconst offStore = isOn(A.official_store);\nif (offStore) parts.push('LojasOficiais_True');\n\n// paginação SEMPRE por último: {query}_NoIndex_True_{filtros}_Desde_{N}\nconst from = 1 + 50 * (page - 1);\nif (page > 1) parts.push('Desde_' + from);\n\nlet url = base + '_' + parts.join('_');\nif (catId) url += (url.indexOf('?') > -1 ? '&' : '?') + 'category=' + catId;\nif (full) url += (url.indexOf('?') > -1 ? '&' : '?') + 'shipping=fulfillment';\n\n// ---------- leitura do JSON embutido ----------\nfunction balancedAt(t, st) {\n  let d = 0, inStr = false, bs = false;\n  for (let p = st; p < t.length; p++) {\n    const c = t[p];\n    if (inStr) {\n      if (bs) { bs = false; continue; }\n      if (c === '\\\\') { bs = true; continue; }\n      if (c === '\"') inStr = false;\n      continue;\n    }\n    if (c === '\"') { inStr = true; continue; }\n    if (c === '{') d++;\n    else if (c === '}') { d--; if (!d) return t.slice(st, p + 1); }\n  }\n  return null;\n}\n\nfunction parseFrom(t) {\n  const keys = ['\"initialState\"', '\"__PRELOADED_STATE__\"'];\n  for (const k of keys) {\n    const i = t.indexOf(k);\n    if (i < 0) continue;\n    const st = t.indexOf('{', i);\n    if (st < 0) continue;\n    const raw = balancedAt(t, st);\n    if (!raw) continue;\n    try { return JSON.parse(raw); } catch (e) { /* tenta próximo */ }\n  }\n  return null;\n}\n\nfunction getState(txt) {\n  // 1) texto cru (caso normal): o initialState vem como JSON inline legível\n  const direct = parseFrom(txt);\n  if (direct) return direct;\n  // 2) variante escapada (\\\"product_list\\\"): só então desescapa e tenta de novo\n  const un = txt.replace(/\\\\\"/g, '\"').replace(/\\\\u002F/gi, '/').replace(/\\\\\\//g, '/');\n  return parseFrom(un);\n}\n\nlet txt = '';\ntry {\n  const r = await api.fetchText(url);\n  txt = typeof r === 'string' ? r : (r && r.text) || '';\n} catch (e) { txt = ''; }\n\nlet state = txt ? getState(txt) : null;\nif (!state) {\n  // plano B (sem DOM de cards): lê o texto dos <script> que carregam o estado\n  const scripts = await api.all('script:not([src])');\n  let best = '';\n  for (const s of scripts) {\n    const t2 = s.textContent || '';\n    if (t2.indexOf('\"printed_result\"') > -1) { best = t2; break; }\n    if (t2.length > best.length) best = t2;\n  }\n  if (best) state = getState(best);\n  if (!state) {\n    return { query: q, page, count: 0, has_more: false, url, results: [], error: 'JSON embutido não encontrado (página pode estar bloqueada por verificação de conta)' };\n  }\n}\n\nconst seo = state.seo || {};\nconst schema = seo.schema || {};\nconst pl = schema.product_list || [];\nconst md = state.melidata_track || {};\nconst ed = md.event_data || {};\nconst pr = ed.printed_result || [];\n\n// total/offset vêm do event_data da busca (respeita os filtros aplicados)\nlet total = null;\nfor (const v of [ed.total, (ed.paging && ed.paging.total), seo.paging_total]) {\n  if (typeof v === 'number' && v > 0) { total = v; break; }\n}\nconst offset = typeof ed.offset === 'number' ? ed.offset : (from - 1);\n\n// ---------- casamento product_list <-> printed_result ----------\n// os ids NÃO batem: o join confiável é a imagem (D_{picture_id}-O.jpg)\nfunction picId(img) {\n  if (!img) return null;\n  const m = String(img).match(/D_([A-Za-z0-9_-]+?)-[A-Z]\\.jpg/);\n  return m ? m[1] : null;\n}\nconst prByPic = {};\nconst prById = {};\nfor (const r of pr) {\n  if (!r) continue;\n  if (r.picture_id) prByPic[r.picture_id] = r;\n  if (r.item_id) prById[r.item_id] = r;\n}\n\nfunction cleanBrand(b) {\n  if (!b) return null;\n  const s = String(b).trim();\n  if (!s || s.length > 40 || s.indexOf(';') > -1) return null;\n  return s;\n}\n\nconst seen = {};\nconst results = [];\nfor (const p of pl) {\n  if (!p || !p.id) continue;\n  if (seen[p.id]) continue;\n  seen[p.id] = 1;\n  const r = prByPic[picId(p.image)] || prById[p.id] || {};\n  const off = p.item_offered || {};\n  const price = typeof off.price === 'number' ? off.price : (r.price != null ? r.price : null);\n  const basePrice = r.price_base != null ? r.price_base : null;\n  const rating = p.aggregate_rating || {};\n  const logistic = r.first_shipping_logistic_type || null;\n  results.push({\n    position: results.length + 1,\n    id: p.id,\n    title: p.name || null,\n    url: off.url || ('https://produto.mercadolivre.com.br/MLB-' + String(p.id).replace(/^MLB/, '') + '-_JM'),\n    image: p.image ? String(p.image).replace(/^http:/, 'https:') : (r.picture_id ? 'https://http2.mlstatic.com/D_' + r.picture_id + '-O.jpg' : null),\n    price,\n    price_original: basePrice && price && basePrice > price ? basePrice : null,\n    discount_pct: r.discount_pct != null ? r.discount_pct : null,\n    currency: off.price_currency || r.price_currency || 'BRL',\n    brand: cleanBrand((p.brand_attribute && p.brand_attribute.name) || null),\n    rating: rating.rating_value != null ? rating.rating_value : null,\n    reviews: rating.rating_count != null ? rating.rating_count : null,\n    sold: r.sold_quantity != null ? r.sold_quantity : null,\n    free_shipping: r.has_free_shipping === true,\n    full: logistic === 'fulfillment' || r.first_shipping_adjacent_id === 'full_icon',\n    shipping: logistic,\n    shipping_from: r.first_shipping_from || null,\n  });\n}\n\n// ---------- ordenação no código ----------\n// No ML, o filtro no path zera o OrderId_ (o filtro ganha da ordenação),\n// então filtramos na URL e ordenamos aqui — resultados sempre coerentes.\nconst sortSel = String(A.sort || '').toLowerCase();\nconst by = { price_asc: 1, menor_preco: 1, preco_asc: 1, price_desc: -1, maior_preco: -1, preco_desc: -1 }[sortSel] || 0;\nlet sortApplied = 'relevance';\nif (by) {\n  sortApplied = by > 0 ? 'price_asc' : 'price_desc';\n  results.sort((a, b) => {\n    const pa = a.price == null ? Infinity : a.price;\n    const pb = b.price == null ? Infinity : b.price;\n    return by > 0 ? pa - pb : pb - pa;\n  });\n} else if (/vendid|best|sales/.test(sortSel)) {\n  sortApplied = 'best_sellers';\n  results.sort((a, b) => (b.sold || 0) - (a.sold || 0));\n} else if (/newest|recente/.test(sortSel)) {\n  sortApplied = 'relevance';\n}\nresults.forEach((x, k) => { x.position = k + 1; });\n\nconst out = results.slice(0, limit);\nconst hasMore = total != null ? offset + pl.length < total : pl.length >= 50;\n\nreturn {\n  query: q,\n  category: cat || null,\n  filters_applied: {\n    offers: offers && parts.some((p) => p.indexOf('promotion*') === 0) ? offers : null,\n    discount_min: disc > 0 ? disc : null,\n    full: full || null,\n    free_shipping: freeShip || null,\n    same_day: today || null,\n    official_store: offStore || null,\n    sort: sortApplied,\n  },\n  page,\n  offset,\n  total,\n  count: out.length,\n  has_more: hasMore,\n  next_page: hasMore ? page + 1 : null,\n  url,\n  results: out,\n};\n",
+    "params": [
+      {
+        "name": "query",
+        "type": "string",
+        "description": "Termo de busca (ex.: tenis, notebook, iphone)",
+        "required": true,
+        "default": ""
+      },
+      {
+        "name": "page",
+        "type": "integer",
+        "description": "Página de resultados (50 por página; 1 = primeiros 50)",
+        "required": false,
+        "default": "1"
+      },
+      {
+        "name": "limit",
+        "type": "integer",
+        "description": "Quantos itens devolver na resposta (1-60; padrão 50)",
+        "required": false,
+        "default": "50"
+      },
+      {
+        "name": "offers",
+        "type": "string",
+        "description": "Ofertas: 'lightning' (oferta relâmpago) ou 'deal' (oferta do dia). Vazio = todas",
+        "required": false,
+        "default": ""
+      },
+      {
+        "name": "discount",
+        "type": "integer",
+        "description": "Desconto mínimo em % (ex.: 30 = só itens com 30% ou mais de desconto)",
+        "required": false,
+        "default": "0"
+      },
+      {
+        "name": "full",
+        "type": "boolean",
+        "description": "true = só itens com frete Full",
+        "required": false,
+        "default": "false"
+      },
+      {
+        "name": "free_shipping",
+        "type": "boolean",
+        "description": "true = só itens com frete grátis",
+        "required": false,
+        "default": "false"
+      },
+      {
+        "name": "same_day",
+        "type": "boolean",
+        "description": "true = só itens que chegam hoje",
+        "required": false,
+        "default": "false"
+      },
+      {
+        "name": "official_store",
+        "type": "boolean",
+        "description": "true = só lojas oficiais",
+        "required": false,
+        "default": "false"
+      },
+      {
+        "name": "category",
+        "type": "string",
+        "description": "Categoria no path do site (ex.: calcados-roupas-bolsas/calcados/tenis) ou id MLB (ex.: MLB1574)",
+        "required": false,
+        "default": ""
+      },
+      {
+        "name": "sort",
+        "type": "string",
+        "description": "Ordenação: relevance (padrão), price_asc, price_desc, best_sellers",
+        "required": false,
+        "default": "relevance"
+      }
+    ],
+    "waitFor": "",
+    "desktop": false,
+    "inject": [],
+    "sensitive": false,
+    "builtin": true,
+    "source": "builtin",
+    "state": "active",
+    "version": 2,
+    "outputSchema": {
+      "title": "string",
+      "price": "number",
+      "url": "string"
+    },
+    "contract": {
+      "args": {
+        "query": "notebook"
+      },
+      "minResults": 1,
+      "fields": [
+        "title",
+        "url"
+      ]
+    }
   }
- }
 ]
