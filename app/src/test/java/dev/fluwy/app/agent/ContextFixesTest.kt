@@ -81,4 +81,15 @@ class ContextFixesTest {
         assertTrue(out.first().content!!.contains("file_read path=.fluwy/out/o1_3000.txt"))
         assertEquals(l.last(), out.last())
     }
+
+    @Test fun resolveBudgetFollowsModelWindow() {
+        // Janela grande: o orçamento acompanha a janela do modelo (não trava no cfg) — fim do loop de limpeza.
+        assertEquals(89_000, ContextManager.resolveBudget(cfg = 24_000, window = 89_000))
+        // Modelo de janela pequena: cfg é piso.
+        assertEquals(24_000, ContextManager.resolveBudget(cfg = 24_000, window = 10_000))
+        // Janela enorme: teto protege custo/latência.
+        assertEquals(ContextManager.MAX_AUTO_BUDGET, ContextManager.resolveBudget(cfg = 24_000, window = 820_000))
+        // Janela desconhecida: comportamento antigo (usa o cfg).
+        assertEquals(24_000, ContextManager.resolveBudget(cfg = 24_000, window = null))
+    }
 }
