@@ -18,7 +18,7 @@ object StepGrouping {
 
     fun groupable(i: ChatItem): Boolean = i is ChatItem.Step && i.tool !in SPECIAL
 
-    data class Group(val headId: String, val ids: List<String>, val status: StepStatus, val errors: Int, val running: Int) {
+    data class Group(val headId: String, val lastId: String, val ids: List<String>, val status: StepStatus, val errors: Int, val running: Int) {
         val size get() = ids.size
         val label: String get() = buildString {
             append(size).append(" ações")
@@ -33,7 +33,7 @@ object StepGrouping {
         var run = ArrayList<ChatItem.Step>()
         fun flush() {
             if (run.size >= min) {
-                val g = Group(run.first().id, run.map { it.id }, status(run), run.count { it.status == StepStatus.ERROR }, run.count { it.status == StepStatus.RUNNING })
+                val g = Group(run.first().id, run.last().id, run.map { it.id }, status(run), run.count { it.status == StepStatus.ERROR }, run.count { it.status == StepStatus.RUNNING })
                 run.forEach { out[it.id] = g }
             }
             run = ArrayList()
@@ -50,9 +50,16 @@ object StepGrouping {
         else -> StepStatus.OK
     }
 
-    /** O bloco começa aberto enquanto executa ou se teve erro (para o usuário ver o que falhou). */
-    fun defaultExpanded(g: Group): Boolean = g.status != StepStatus.OK
+    /**
+     * Estado padrão do bloco. Abre sozinho SÓ quando há erro (para o usuário ver a falha) — e erro não oscila.
+     * Não depende de "executando": antes o bloco abria/fechava a cada nova ação (status alternava OK/RUNNING entre
+     * passos). Enquanto roda normalmente ele fica recolhido mostrando a ação atual; a escolha manual do usuário manda.
+     */
+    fun defaultExpanded(g: Group): Boolean = g.errors > 0
 
-    /** Item visível? Cabeçalho sempre; membros só com o bloco aberto. */
-    fun visible(id: String, g: Group?, expanded: Boolean): Boolean = g == null || id == g.headId || expanded
+    /**
+     * Item visível? Expandido: todos. Recolhido: só a ÚLTIMA ação (a atual) — o cabeçalho é desenhado à parte, no
+     * topo, na posição do headId. Antes o recolhido mostrava o headId (a PRIMEIRA ação).
+     */
+    fun visible(id: String, g: Group?, expanded: Boolean): Boolean = g == null || expanded || id == g.lastId
 }

@@ -20,10 +20,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
-import dev.fluwy.app.ui.Fluwy
-import dev.fluwy.app.ui.KitButton
-import dev.fluwy.app.ui.KitGroup
-import dev.fluwy.app.ui.KitNote
+import dev.fluwy.app.ui.theme.Fluwy
+import dev.fluwy.app.ui.kit.KitButton
+import dev.fluwy.app.ui.kit.KitGroup
+import dev.fluwy.app.ui.kit.KitNote
 import dev.fluwy.app.ui.SettingsPage
 import dev.fluwy.app.update.AppUpdate
 import kotlinx.coroutines.Dispatchers
