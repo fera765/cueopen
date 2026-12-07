@@ -139,10 +139,6 @@ internal fun AgentRunner.systemPrompt(
                 walletPolicyForPrompt.canAgentRequestTransfer(dev.fluwy.app.data.GeneralAgent.ID) ||
                 walletPolicyForPrompt.canAgentDayTrade(dev.fluwy.app.data.GeneralAgent.ID)
             )
-        val polymarketConnectorUsable = runCatching {
-            val hub = dev.fluwy.app.FluwyApp.instance.uiConnectors
-            hub.get(dev.fluwy.app.uiconnector.polymarket.PolymarketPublicConnector.ID)?.let { hub.usableBy(it, agent) } == true
-        }.getOrDefault(false)
         val memoryFacts = PromptContextPolicy.boundedFacts(
             agentFacts = agent?.memory.orEmpty().takeLast(10).map { dev.fluwy.app.agent.memfiles.SensitiveText.scrub(it) },
             recalledFacts = ctxMgr.describeMemories(memories, agent?.id, linceContext.sharedGroupId),
@@ -376,7 +372,7 @@ internal fun AgentRunner.systemPrompt(
                     appendLine(PromptContextPolicy.untrustedBlock("project_instructions", projectRules, 6_000))
                 }
     }.removeSuffix("\n")),
-                "task_notes" to (if ((notes.isNotBlank())) ((PromptContextPolicy.untrustedBlock("task_notes", notes.takeLast(4_000), 4_000)).toString()) else ""),
+                "task_notes" to (if ((notes.isNotBlank())) ((PromptContextPolicy.untrustedBlock("task_notes", LinceContext.notesForPrompt(notes, 4_000), 4_000)).toString()) else ""),
                 "done_title" to (buildString {
     (session.items.lastOrNull { it is ChatItem.Plan } as? ChatItem.Plan)?.let { p ->
                 appendLine(); appendLine(dev.fluwy.app.prompts.Prompts.render("agent_system.70", mapOf<String, Any?>("lb" to "{{")))
@@ -392,7 +388,6 @@ internal fun AgentRunner.systemPrompt(
                 "se_wallet_has_grants" to (walletHasGrants),
                 "se_can_agent_autonomous_transfer" to (if ((walletHasGrants)) (agent != null && walletPolicyForPrompt.canAgentAutonomousTransfer(dev.fluwy.app.data.GeneralAgent.ID)) else false),
                 "se_can_agent_day_trade" to (if ((walletHasGrants)) (agent != null && walletPolicyForPrompt.canAgentDayTrade(dev.fluwy.app.data.GeneralAgent.ID)) else false),
-                "se_polymarket_connector_usable" to (polymarketConnectorUsable),
                 "se_web_api_builder" to (!session.webApiBuilder),
                 "se_web_api_builder_2" to (session.webApiBuilder),
                 "se_script_builder" to (session.scriptBuilder),

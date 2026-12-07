@@ -146,6 +146,16 @@ internal suspend fun AgentRunner.extraOutputTool(sessionId: String, name: String
                     (if (item.kind == "product") " Se o usuário tocar num card, a escolha chega como [Seleção]." else "")
             }
         }
+        "show_ui" -> {
+            val ui = dev.fluwy.app.uikit.UiKit.parse(a["blocks"])
+            if (ui.blocks.isEmpty()) dev.fluwy.app.prompts.Prompts.render("uikit.show_ui.empty", mapOf("problems" to ui.warnings.joinToString("; ").ifBlank { "blocks vazio" }, "types" to dev.fluwy.app.uikit.UiKit.TYPES.joinToString()))
+            else {
+                store.addItem(sessionId, ChatItem.UiKit(title = s("title").take(120), blocks = ui.json))
+                val interactive = ui.blocks.any { it is dev.fluwy.app.uikit.UiBlock.Checklist || it is dev.fluwy.app.uikit.UiBlock.Poll || it is dev.fluwy.app.uikit.UiBlock.Buttons }
+                dev.fluwy.app.prompts.Prompts.render("uikit.show_ui.ok", mapOf("n" to ui.blocks.size, "warnings" to ui.warnings.joinToString("; ")),
+                    mapOf("warnings" to ui.warnings.isNotEmpty(), "interactive" to interactive))
+            }
+        }
         "cofre_listar" -> dev.fluwy.app.vault.VaultTools.list(ctx)
         "pix_qr" -> {
             val (item, msg) = dev.fluwy.app.vault.VaultTools.pixQr(ctx, sessionId, s("chave"), s("valor"), s("descricao"))

@@ -134,5 +134,48 @@ Responda só com o texto da mensagem a enviar.""",
             default = """PRÉVIA (nada salvo). {{summary}}
 Próximo passo exato: se ainda falta algo (gatilho/origem — se for webhook, ofereça os webhooks de webhook_list como opções —, condição, ação ou destino), pergunte com ask_question; depois mostre este resumo ao usuário com ask_question (opções Confirmar / Ajustar / Cancelar). Só quando ele responder Confirmar, chame workflow_manage action=create com o mesmo workflow_json e confirmed=true.""",
         ),
+        PromptDef(
+            id = "workflow.flow_knowledge",
+            group = "Fluxos",
+            title = "Fluxos · base de conhecimento do fluxo",
+            description = "Anexada aos nós de IA, agente e atendente quando o fluxo tem base de conhecimento.",
+            default = """### Base de conhecimento deste fluxo
+Use estas informações como fonte principal e mantenha-se no assunto delas; não invente o que não estiver aqui.
+{{kb}}""",
+        ),
+        PromptDef(
+            id = "workflow.agent_final",
+            group = "Fluxos",
+            title = "Fluxos · agente: rodada final sem ferramentas",
+            description = "Quando o agente do fluxo termina sem entrega (vazio, só intenção ou no limite de passos), pede a resposta final com o que já coletou.",
+            default = """Rodada final de um fluxo automático: NÃO há mais ferramentas. Escreva agora a entrega completa da tarefa abaixo usando somente o que já foi coletado. Não anuncie próximos passos ("vou buscar…"), não peça confirmação, não descreva o que fez: entregue o resultado pronto (ex.: o resumo ou briefing completo). Se algo não foi encontrado, diga em uma linha e entregue o restante.
+
+### Tarefa
+{{task}}
+
+### Material coletado
+{{results}}
+
+{{#se_answer}}### Rascunho anterior do agente
+{{answer}}{{/se_answer}}""",
+        ),
+        PromptDef(
+            id = "workflow.ai_chunk",
+            group = "Fluxos",
+            title = "Fluxos · condensar bloco de entrada grande",
+            description = "Usado só quando a entrada de um nó de IA passa da janela de contexto do modelo: cada bloco vira notas fiéis antes da resposta final.",
+            default = """Este é o bloco {{n}} de {{total}} de uma entrada grande demais para uma única chamada. Reescreva-o como notas fiéis e completas: preserve TODAS as instruções, fatos, números, nomes, datas, títulos e links; remova só repetição e marcação. Não responda à tarefa ainda.
+
+{{chunk}}""",
+        ),
+        PromptDef(
+            id = "workflow.ai_merge",
+            group = "Fluxos",
+            title = "Fluxos · resposta final a partir das notas",
+            description = "Depois de condensar uma entrada grande em blocos, executa a instrução original sobre as notas.",
+            default = """A entrada original era grande demais e foi condensada em notas fiéis, bloco a bloco, na ordem. Execute a instrução contida nelas e responda só com o resultado final.
+
+{{notes}}""",
+        ),
     )
 }

@@ -25,12 +25,14 @@ internal fun AgentRunner.preconditionGuard(call: ToolCall): ToolResult? = runCat
 }.getOrNull()
 
 /** Depois de executar: métrica por ferramenta (args só como nomes de campos; nada da saída é guardado). */
-internal fun AgentRunner.learnToolResult(sessionId: String, call: ToolCall, raw: String, isError: Boolean) {
+internal fun AgentRunner.learnToolResult(sessionId: String, call: ToolCall, raw: String, isError: Boolean): String? {
     runCatching { learning.recordTool(sessionId, call.name, apiSlugOf(call), call.argsJson, !isError, raw) }
+    val hint = runCatching { dev.fluwy.app.evolution.Evolution.experienceFor(sessionId, call.name, !isError, call.argsJson, raw) }.getOrNull()
     runCatching { dev.fluwy.app.evolution.Evolution.onTool(sessionId, call.name, !isError, call.argsJson) }
     if (call.name == "skill_load" && !isError) runCatching {
         (lenient.parseToJsonElement(call.argsJson) as JsonObject)["name"]?.jsonPrimitive?.contentOrNull?.let { learning.skillLoaded(sessionId, it) }
     }
+    return hint
 }
 
 /** Fim da tarefa: reflexão curta e assíncrona no modelo rápido; a lição passa pela guarda de segurança antes de ser gravada. */
@@ -50,7 +52,7 @@ internal fun AgentRunner.learnTaskEnd(sessionId: String, success: Boolean) {
     scope.launch {
         val reply = runCatching {
             llm.quick(dev.fluwy.app.prompts.Prompts.render("learning.reflect", mapOf(
-                "type" to r.type, "request" to r.request, "trace" to r.trace, "status" to if (r.success) "concluída" else "não concluída")), maxTokens = 160)
+                "type" to r.type, "request" to r.request, "trace" to r.trace, "status" to if (r.success) "concluída" else "não concluída")), maxTokens = 1_200)  // 160 não cabia o raciocínio de modelos que pensam: a reflexão vinha vazia
         }.getOrNull()
         runCatching { learning.learn(r, reply) }.onFailure { dev.fluwy.app.diag.ErrorLog.log("learning", it) }
     }

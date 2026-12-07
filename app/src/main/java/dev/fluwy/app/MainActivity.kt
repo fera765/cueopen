@@ -79,6 +79,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Recriação automática pelo sistema (estado salvo) depois de "Sair" não conta como o usuário abrir o app.
+        if (savedInstanceState != null && AppExit.exited(this)) { finishAndRemoveTask(); return }
         AppExit.reopen(application as FluwyApp)
         enableEdgeToEdge()
         handleIntent(intent)
@@ -246,6 +248,7 @@ fun FluwyNav(nav: NavHostController, startOnboarding: Boolean) {
             navArgument("id") { type = NavType.StringType },
             navArgument("tab") { type = NavType.StringType; nullable = true; defaultValue = null },
         )) { e -> ComputerScreen(nav, e.arguments!!.getString("id")!!, e.arguments?.getString("tab")) }
+        composable("members/{id}") { e -> dev.fluwy.app.ui.SectionMembersScreen(nav, e.arguments!!.getString("id")!!) }
         composable("replay/{id}") { e -> ReplayScreen(nav, e.arguments!!.getString("id")!!) }
         composable("settings/agent") { GeneralAgentScreen(nav) }
         composable("settings/learning") { dev.fluwy.app.ui.settings.AgentLearningScreen(nav) }

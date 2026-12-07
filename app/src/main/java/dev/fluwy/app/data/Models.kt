@@ -118,6 +118,17 @@ sealed class ChatItem {
         val txid: String = "",
     ) : ChatItem()
 
+    /** UI Kit (show_ui): blocos tipados desenhados nativamente; answers guarda a interação por id de bloco. */
+    @Serializable
+    data class UiKit(
+        override val id: String = newId(),
+        override val time: Long = now(),
+        val title: String = "",
+        /** JSON normalizado (lista de blocos) — lido de forma tolerante por dev.fluwy.app.uikit.UiKit. */
+        val blocks: String = "[]",
+        val answers: Map<String, String> = emptyMap(),
+    ) : ChatItem()
+
     /** Resposta falada do agente (TTS no aparelho), com player no chat. */
     @Serializable
     data class Audio(

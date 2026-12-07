@@ -1086,7 +1086,7 @@ class AgentRunner(
 
     internal val SQUAD_WORKER_TOOLS = setOf("file_read", "file_write", "file_edit", "file_list", "file_search", "shell", "web_search", "web_fetch", "web_map", "web_crawl",
         "browser_navigate", "browser_read", "browser_snapshot", "browser_scroll", "browser_wait_for", "browser_console", "browser_js",
-        "update_plan", "notes_write", "finish", "complete_step", "tools_load")
+        "update_plan", "notes_write", "finish", "complete_step", "tools_load", "tools_search")
 
     /** Chat excluído: derruba o servidor de desenvolvimento do exército e esquece o estado dele. */
     fun releaseSession(sessionId: String) {

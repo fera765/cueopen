@@ -110,6 +110,20 @@ object SectionPlanEngine {
         return update(plan, id) { next } to null
     }
 
+    /** A partir desta tentativa refeita, o coordenador recebe o aviso para reconsiderar a abordagem. */
+    const val RECONSIDER_AFTER = 2
+
+    /**
+     * Depois de algumas idas e voltas sem passar na revisão, insistir no mesmo caminho só gasta rodadas.
+     * Devolve o aviso para o coordenador reavaliar a abordagem (ou null enquanto ainda é cedo).
+     */
+    fun reconsiderHint(task: SectionTask?): String? {
+        if (task == null || task.attempts < RECONSIDER_AFTER) return null
+        val failed = task.status == TaskStatus.FAILED
+        return dev.fluwy.app.prompts.Prompts.render("team.reconsider", mapOf("task" to task.id, "attempts" to task.attempts,
+            "failed" to if (failed) " e foi encerrada como falha" else ""))
+    }
+
     /** Resultados aprovados das dependências: vão junto com a tarefa seguinte (handoff entre agentes). */
     fun handoff(plan: List<SectionTask>, task: SectionTask): String {
         val deps = task.dependsOn.mapNotNull { d -> plan.firstOrNull { it.id == d } }.filter { it.status == TaskStatus.DONE }

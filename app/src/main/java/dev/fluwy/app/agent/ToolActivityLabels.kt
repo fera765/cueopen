@@ -52,6 +52,7 @@ object ToolActivityLabels {
         "skill_create" -> "Criando skill" to Activity.Kind.THINKING
         "skill_edit" -> "Editando skill" to Activity.Kind.THINKING
         "file_search" -> "Procurando nos arquivos" to Activity.Kind.EDITOR
+        "show_ui" -> "Montando painel" to Activity.Kind.EDITOR
         "page_create" -> "Criando página" to Activity.Kind.EDITOR
         "page_update" -> "Atualizando página" to Activity.Kind.EDITOR
         "page_read", "page_list" -> "Lendo páginas" to Activity.Kind.EDITOR

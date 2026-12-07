@@ -59,18 +59,7 @@ class UiConnectorHub(context: Context) {
     }, httpClientProvider = { base ->
         fluwyApp?.proxyHttpClient(ProxyScope.AGENT_API, base)
             ?: throw IOException("FluwyApp indisponível; recusando conexão IQ Option direta.")
-    }), dev.fluwy.app.uiconnector.gmail.GmailConnector(ctx), dev.fluwy.app.uiconnector.polymarket.PolymarketPublicConnector(
-        curlProgram = ctx.assets.open("connectors/polymarket_curl.py").bufferedReader().use { it.readText() },
-        runInTerminal = { sessionId, command ->
-            val app = fluwyApp ?: throw IOException("FluwyApp indisponível; a consulta Polymarket precisa do terminal Linux local.")
-            val result = app.terminals.get(sessionId).runAgentCommand(command, timeoutSec = 240, background = false)
-            when {
-                result.timedOut -> throw IOException("A consulta Polymarket excedeu o timeout do terminal Linux.")
-                result.exitCode != 0 -> throw IOException(result.output.takeLast(600).ifBlank { "curl terminou com código ${result.exitCode}." })
-                else -> result.output
-            }
-        },
-    )).filter { c ->
+    })).filter { c ->
         val problems = SpecValidator.validate(c.spec)
         if (problems.isNotEmpty()) ErrorLog.log("uiconnector", "spec inválido (${c.spec.id}): " + problems.joinToString("; "))
         problems.isEmpty()

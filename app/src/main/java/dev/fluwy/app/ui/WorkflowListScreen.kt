@@ -173,16 +173,28 @@ fun WorkflowsScreen(nav: NavController) {
             }
         }
     }
-    if (newSheet) ModalBottomSheet(onDismissRequest = { newSheet = false }, containerColor = c.surface) {
+    // Modelo com dados que só o usuário sabe (e-mail, site, grupo): pergunta antes de criar.
+    var setup by remember { mutableStateOf<Workflow?>(null) }
+    setup?.let { pending ->
+        TemplateSetupDialog(pending, onDismiss = { setup = null }) { filled ->
+            setup = null
+            val w = WorkflowStore.upsert(filled)
+            nav.navigate("workflow/${w.id}")
+        }
+    }
+    // Abre inteiro: com o estado "meio aberto", arrastar a lista para baixo fechava o modal em vez de rolar.
+    val sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    if (newSheet) ModalBottomSheet(onDismissRequest = { newSheet = false }, sheetState = sheetState, containerColor = c.surface) {
         Column(Modifier.padding(16.dp, 0.dp, 16.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Começar de", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
             Text("Modelos prontos, já ligados e validados — ajuste os campos e toque em Executar.", fontSize = 12.sp, color = c.ink3)
             Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 templates().forEach { tp ->
                     FluwyCard(onClick = {
-                        val w = WorkflowStore.upsert(tp.make())
+                        val made = tp.make()
                         newSheet = false
-                        nav.navigate("workflow/${w.id}")
+                        if (dev.fluwy.app.workflow.WfTemplateSetup.needed(made).isNotEmpty()) setup = made
+                        else { val w = WorkflowStore.upsert(made); nav.navigate("workflow/${w.id}") }
                     }) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(c.accent.copy(alpha = .14f)), contentAlignment = Alignment.Center) {
@@ -225,3 +237,36 @@ internal fun freeSpot(w: Workflow, x: Float, y: Float, except: String? = null): 
     while (hit(ny) && guard++ < 40) ny += NODE_H + 30f
     return nx to ny.coerceIn(0f, WORLD - NODE_H)
 }
+
+@Composable
+private fun TemplateSetupDialog(w: Workflow, onDismiss: () -> Unit, onDone: (Workflow) -> Unit) {
+    val c = Fluwy.c
+    val asks = remember(w) { dev.fluwy.app.workflow.WfTemplateSetup.needed(w) }
+    val values = remember(w) { androidx.compose.runtime.mutableStateMapOf<String, String>() }
+    var tried by remember { mutableStateOf(false) }
+    val problems = asks.associate { it.token to dev.fluwy.app.workflow.WfTemplateSetup.problem(it, values[it.token].orEmpty()) }
+    AlertDialog(onDismissRequest = onDismiss, containerColor = c.surface,
+        title = { Text(w.name) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Só falta isto para o fluxo funcionar:", fontSize = 13.sp, color = c.ink3)
+                asks.forEach { a ->
+                    OutlinedTextField(values[a.token].orEmpty(), { values[a.token] = it }, label = { Text(a.label) },
+                        placeholder = { Text(a.hint) }, singleLine = true, colors = dev.fluwy.app.ui.theme.FieldStyle.colors(),
+                        isError = tried && problems[a.token] != null,
+                        supportingText = { if (tried) problems[a.token]?.let { Text(it) } },
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = when (a.kind) {
+                            dev.fluwy.app.workflow.WfTemplateSetup.Kind.EMAIL -> androidx.compose.ui.text.input.KeyboardType.Email
+                            dev.fluwy.app.workflow.WfTemplateSetup.Kind.URL -> androidx.compose.ui.text.input.KeyboardType.Uri
+                            else -> androidx.compose.ui.text.input.KeyboardType.Text
+                        }), modifier = Modifier.fillMaxWidth())
+                }
+            }
+        },
+        confirmButton = { TextButton({
+            tried = true
+            if (problems.values.all { it == null }) onDone(dev.fluwy.app.workflow.WfTemplateSetup.fill(w, values.toMap()))
+        }) { Text("Criar fluxo") } },
+        dismissButton = { TextButton(onDismiss) { Text("Cancelar") } })
+}
+

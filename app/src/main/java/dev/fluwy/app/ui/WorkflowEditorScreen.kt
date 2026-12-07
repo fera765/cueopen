@@ -83,6 +83,7 @@ fun WorkflowEditorScreen(nav: NavController, id: String, runId: String? = null) 
     var palette by remember { mutableStateOf(false) }
     var history by remember { mutableStateOf(false) }
     var rename by remember { mutableStateOf(false) }
+    var knowledgeOpen by remember { mutableStateOf(false) }
     var problemsOpen by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -196,6 +197,7 @@ fun WorkflowEditorScreen(nav: NavController, id: String, runId: String? = null) 
                                 edges = w.edges.mapNotNull { e -> val f = idMap[e.from]; val t = idMap[e.to]; if (f != null && t != null) e.copy(id = WfIds.new(), from = f, to = t) else null }))
                             nav.navigate("workflow/${copy.id}")
                         }, leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) })
+                        DropdownMenuItem({ Text("Base de conhecimento") }, { menu = false; knowledgeOpen = true }, leadingIcon = { Icon(Icons.Rounded.MenuBook, null) })
                         DropdownMenuItem({ Text("Fluxo de erro…") }, { menu = false; errorFlowPick = true }, leadingIcon = { Icon(Icons.Rounded.ReportProblem, null) })
                         DropdownMenuItem({ Text("Ver ajustes pendentes") }, { menu = false; problemsOpen = true }, leadingIcon = { Icon(Icons.Rounded.Rule, null) })
                         DropdownMenuItem({ Text("Excluir fluxo", color = c.err) }, { menu = false; confirmDelete = true }, leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = c.err) })
@@ -374,10 +376,54 @@ fun WorkflowEditorScreen(nav: NavController, id: String, runId: String? = null) 
             confirmButton = { TextButton({ if (name.isNotBlank()) save(w.copy(name = name.trim())); rename = false }) { Text("Salvar") } },
             dismissButton = { TextButton({ rename = false }) { Text("Cancelar") } })
     }
-    if (problemsOpen) AlertDialog(onDismissRequest = { problemsOpen = false }, containerColor = c.surface,
-        title = { Text(if (problems.isEmpty()) "Tudo certo" else "Ajustes pendentes") },
-        text = { Text(if (problems.isEmpty()) "O fluxo está pronto para rodar." else problems.joinToString("\n") { "• $it" }, fontSize = 14.sp) },
-        confirmButton = { TextButton({ problemsOpen = false }) { Text("Ok") } })
+    if (knowledgeOpen) {
+        var kb by remember(w.id) { mutableStateOf(w.knowledge) }
+        AlertDialog(onDismissRequest = { knowledgeOpen = false }, containerColor = c.surface,
+            title = { Text("Base de conhecimento") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Usada pelos nós de IA, agente e atendente deste fluxo (produtos, preços, regras, perguntas frequentes).", fontSize = 13.sp, color = c.ink3)
+                    OutlinedTextField(kb, { kb = it }, label = { Text("Conteúdo") }, colors = dev.fluwy.app.ui.theme.FieldStyle.colors(),
+                        minLines = 8, maxLines = 16, modifier = Modifier.fillMaxWidth().heightIn(min = 200.dp))
+                }
+            },
+            confirmButton = { TextButton({ save(w.copy(knowledge = kb.trim())); knowledgeOpen = false }) { Text("Salvar") } },
+            dismissButton = { TextButton({ knowledgeOpen = false }) { Text("Cancelar") } })
+    }
+    if (problemsOpen) {
+        // Destinatário faltando: corrige aqui mesmo (antes só dava para resolver pelo chat).
+        val noRecipient = remember(w) { dev.fluwy.app.workflow.WfTemplateSetup.nodesMissingRecipient(w) }
+        var email by remember(w) { mutableStateOf("") }
+        val emailAsk = dev.fluwy.app.workflow.WfTemplateSetup.ASKS.first { it.kind == dev.fluwy.app.workflow.WfTemplateSetup.Kind.EMAIL }
+        val emailErr = dev.fluwy.app.workflow.WfTemplateSetup.problem(emailAsk, email)
+        val noContent = remember(w) { dev.fluwy.app.workflow.WfTemplateSetup.nodesMissingContent(w) }
+        AlertDialog(onDismissRequest = { problemsOpen = false }, containerColor = c.surface,
+            title = { Text(if (problems.isEmpty()) "Tudo certo" else "Ajustes pendentes") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(if (problems.isEmpty()) "O fluxo está pronto para rodar." else problems.joinToString("\n") { "• ${WfQuality.forScreen(it)}" }, fontSize = 14.sp)
+                    if (noRecipient.isNotEmpty()) OutlinedTextField(email, { email = it }, label = { Text("E-mail de destino") },
+                        placeholder = { Text(emailAsk.hint) }, singleLine = true, colors = dev.fluwy.app.ui.theme.FieldStyle.colors(),
+                        supportingText = { Text(if (email.isNotBlank() && emailErr != null) emailErr else "Vários: separe por vírgula.") },
+                        isError = email.isNotBlank() && emailErr != null, modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Email))
+                    if (noContent.isNotEmpty()) OutlinedButton({ save(dev.fluwy.app.workflow.WfTemplateSetup.autofillEmail(w)) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Preencher automaticamente")
+                    }
+                }
+            },
+            confirmButton = {
+                if (noRecipient.isNotEmpty()) TextButton({
+                    if (emailErr == null) {
+                        val ids = noRecipient.map { it.id }.toSet()
+                        save(w.copy(nodes = w.nodes.map { n -> if (n.id in ids) dev.fluwy.app.workflow.WfTemplateSetup.setRecipient(n, email) else n }))
+                        problemsOpen = false
+                    }
+                }, enabled = emailErr == null) { Text("Salvar") }
+                else TextButton({ problemsOpen = false }) { Text("Ok") }
+            },
+            dismissButton = { if (noRecipient.isNotEmpty()) TextButton({ problemsOpen = false }) { Text("Depois") } })
+    }
     if (errorFlowPick) AlertDialog(onDismissRequest = { errorFlowPick = false }, containerColor = c.surface,
         title = { Text("Fluxo de erro") },
         text = {

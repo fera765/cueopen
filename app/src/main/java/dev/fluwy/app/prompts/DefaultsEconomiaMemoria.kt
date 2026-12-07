@@ -25,6 +25,12 @@ funcionou: …
 falhou: …
 correção: …
 Nada a aprender: NADA"""),
+        p("learning.experience_hint", "Agente", "Erro já visto com correção aprendida",
+            """Experiência: este erro já aconteceu {{seen}}× e foi resolvido {{resolved}}×. O que funcionou antes ({{tool}}): {{fix}}"""),
+        p("team.reconsider", "Seções", "Etapa refeita várias vezes sem aprovação",
+            """ATENÇÃO: a etapa {{task}} já voltou {{attempts}}× sem passar na revisão{{failed}}. Antes de outro redo, reconsidere a abordagem: se ela está correta e boa, mantenha-a e mude só a execução (instrução mais concreta, etapa menor, outra skill via team_reassign); se não está, troque de abordagem e replaneje com team_plan. Confira também se o critério da revisão é realmente necessário."""),
+        p("hub.npm_broken", "Conectores", "npm corrompido sem reparo",
+            """{{what}}: o npm do Linux do app está corrompido e o reparo automático não resolveu. Abra Apps › Conectores e toque em Reinstalar."""),
         p("learning.precondition", "Agente", "Pré-condição não atendida",
             """NÃO EXECUTADO: {{what}} sem login/conexão ({{why}}). Peça ao usuário para conectar e confira o status antes de repetir."""),
         p("schedule.tool_add", "Agendamento", "Ferramenta cron_add · descrição",

@@ -94,4 +94,15 @@ class SectionPlanEngineTest {
         assertEquals(SectionPlanEngine.signature(a), SectionPlanEngine.signature(a.map { it.copy(note = "x") }))
         assertTrue(SectionPlanEngine.signature(a) != SectionPlanEngine.signature(SectionPlanEngine.started(a, "T1", 1)))
     }
+
+    @Test fun `repeated redo asks coordinator to reconsider the approach`() {
+        val t = SectionTask("T1", "a1", "Dev", "codar")
+        assertNull(SectionPlanEngine.reconsiderHint(t))
+        assertNull(SectionPlanEngine.reconsiderHint(t.copy(attempts = 1)))
+        val hint = SectionPlanEngine.reconsiderHint(t.copy(attempts = 2))
+        assertNotNull(hint)
+        assertTrue(hint!!.contains("reconsidere a abordagem"))
+        assertTrue(SectionPlanEngine.reconsiderHint(t.copy(attempts = 3, status = TaskStatus.FAILED))!!.contains("encerrada como falha"))
+    }
 }
+

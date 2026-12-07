@@ -369,11 +369,13 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
             "kind: html (app/página feita para o pedido — o padrão para ferramentas e painéis), doc (relatório em markdown), table, checklist ou kanban. Só use kanban/checklist se o usuário pediu esse formato; nunca crie um kanban de tarefas por conta própria. " +
             "Páginas html podem conversar com o app pelo objeto window.Fluwy: Fluwy.getData() devolve o JSON salvo, Fluwy.saveData(jsonString) salva (o agente lê no page_read), Fluwy.ask(texto) manda uma mensagem a você. Use isso para formulários, listas e controles que o usuário preenche. Numa seção, todo o time vê e atualiza a mesma página.",
             buildJsonObject { put("title", str("Título")); put("kind", str("html | doc | table | checklist | kanban (kanban/checklist só se o usuário pediu)")); put("markdown", str("Conteúdo inicial (doc)")); put("html", str("HTML completo, mobile-first (html)"))
-                put("columns", strArray("Colunas do kanban (padrão: A fazer, Fazendo, Revisão, Feito)")); put("headers", strArray("Cabeçalhos da tabela")) }, listOf("title", "kind")))
+                put("columns", strArray("Colunas do kanban (padrão: A fazer, Fazendo, Revisão, Feito)")); put("headers", strArray("Cabeçalhos da tabela"))
+                put("blocks", buildJsonObject { put("type", "array"); put("description", "Blocos do UI kit no topo da página (mesmo formato do show_ui)"); put("items", buildJsonObject { put("type", "object") }) }) }, listOf("title", "kind")))
         add(tool("page_update", "Atualiza uma página com um lote de operações (tudo ou nada). Mude só o necessário em vez de reescrever. ops: " +
             "rename{title} · set_kind{kind} (mudar o formato desta mesma página, ex.: o usuário pediu um kanban) · set_markdown{markdown} · append_markdown{markdown} · replace_section{heading,markdown} (em página html troca o conteúdo sob o <h1>–<h6> com esse texto) · replace_text{find,replace} (vale para markdown e para HTML; copie o trecho do page_read) · set_html{html} · set_data{data} · add_column{name} · " +
             "add_card{title,column?,assignee?,note?} · move_card{card_id|title,column} · update_card{card_id,new_title?,note?,assignee?,column?} · remove_card{card_id} · " +
-            "add_item{title} · check{card_id|title} · uncheck{card_id|title} · set_headers{headers[]} · add_row{cells[]} · update_row{index,cells[]} · remove_row{index}. " +
+            "add_item{title} · check{card_id|title} · uncheck{card_id|title} · set_headers{headers[]} · add_row{cells[]} · update_row{index,cells[]} · remove_row{index} · " +
+            "blocos do UI kit por id: set_blocks{blocks[]} · add_block{block,after?|before?|index?} · replace_block{id,block} · update_block{id,set{campos}} · remove_block{id} · move_block{id,after?|before?|index?}. " +
             "Exemplos: [{\"op\":\"move_card\",\"card_id\":\"c_ab12\",\"column\":\"Feito\"}] · [{\"op\":\"replace_section\",\"heading\":\"Preços\",\"markdown\":\"novo texto\"}] · " +
             "[{\"op\":\"replace_text\",\"find\":\"<h1>Título antigo</h1>\",\"replace\":\"<h1>Título novo</h1>\"}]. Antes de replace_text, copie o trecho do page_read.",
             buildJsonObject { put("page_id", str("ID da página (page_list)")); put("ops", buildJsonObject { put("type", "array"); put("description", "Lista de operações, cada uma um objeto com \"op\" e os campos dela"); put("items", buildJsonObject { put("type", "object") }) }) }, listOf("page_id", "ops")))
@@ -721,6 +723,11 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
             put("title", str("Título curto")); put("text", str("Mensagem objetiva (o que houve e o que fazer)"))
             put("priority", buildJsonObject { put("type", "string"); put("enum", buildJsonArray { listOf("silent", "low", "normal", "high", "critical").forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }) })
         }, listOf("title", "text", "priority")))
+    add(tool("show_ui", "Mostra no chat um painel nativo feito de blocos tipados (UI kit). Cada bloco: {type, id?, campos}. Tipos e campos: heading{text,level} text{text(markdown)} divider{label} progress{label,percent,tone} steps{title,items[{label,state:done|current|pending|error,note}]} " +
+        "checklist{title,items[{id,label,checked}],submit} stat{label,value,delta} stats_grid{items[stat]} table{title,columns[],rows[[]]} key_value{items{chave:valor}} callout{tone:info|success|warning|error,title,text} quote{text,author} code{language,code} diff{title,text(unified)} " +
+        "chart_bar|chart_line|chart_pie|chart_donut{title,labels[],series[{name,values[]}]|values[],unit} rating{label,value,max} tags{items[]} image_gallery{images[{url,caption}]} link_preview{url,title,description,image} file_card{path,title} map_point{label,lat,lng|address} " +
+        "countdown{label,target(ISO)|seconds} poll{question,options[],multi} comparison{columns[{name,items[],highlight}]} accordion{sections[{title,text}]} buttons{items[{label,send|url}]} page_index{}. checklist/poll/buttons devolvem a escolha como [Seleção · UI].",
+        buildJsonObject { put("title", str("Título curto (opcional)")); put("blocks", buildJsonObject { put("type", "array"); put("description", "Lista de blocos (máx. 40)"); put("items", buildJsonObject { put("type", "object") }) }) }, listOf("blocks")))
     add(tool("show_cards", "Mostra resultados como cards no chat (produtos, notícias, sites, buscas, serviços), com dados reais coletados : nunca invente preço, nota, imagem ou link. SEMPRE mande 'image' (URL da foto; src via browser_js) e 'url'. 'badge' só se comprovado entre os itens. Toque num produto chega como [Seleção]. Mais de 12 itens: salve num arquivo do workspace (JSON/JSONL/CSV ou .fluwy/out) e mande 'source' (caminho), 'items_path' (se a lista estiver dentro do JSON), 'mapping' (campo → {{ ${'$'}json.campo }}) e 'items' com 1 exemplo.",
         buildJsonObject {
             put("kind", buildJsonObject { put("type", "string"); put("enum", buildJsonArray { listOf("product", "news", "website", "search", "service").forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }); put("description", "Tipo dos cards") })
@@ -750,6 +757,10 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
             put("valor", str("Valor em reais, ex.: 25,90. Vazio = valor livre (quem paga digita)."))
             put("descricao", str("Descrição curta (opcional, até 40 caracteres)"))
         }))
+    add(tool("tools_search", dev.fluwy.app.prompts.Prompts.render("tool.tools_search"), buildJsonObject {
+        put("query", str("O que você precisa fazer, em poucas palavras (ex.: enviar arquivo no telegram)"))
+        put("limit", int("Máximo de resultados (padrão 6)"))
+    }, listOf("query")))
     add(tool("tools_load", dev.fluwy.app.prompts.Prompts.render("tool.tools_load"),
         buildJsonObject { put("names", strArray("Nomes a carregar, ex.: [\"wallet\", \"connector:iqoption\"]")) }, listOf("names")))
     if (allowMultiAgent) add(tool("ask_user", "Faz uma pergunta aberta ao usuário e pausa a tarefa até ele responder. Quando a resposta for uma escolha entre opções, prefira ask_question.", buildJsonObject { put("question", str("Pergunta clara e completa")) }, listOf("question")))

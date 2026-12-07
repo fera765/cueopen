@@ -24,7 +24,8 @@ if [ "$INSTALLING" = true ]; then
     echo "[*] Atualizando índices do apk..."
     apk update
     echo "[*] Instalando pacotes: $FLUWY_PACKAGES"
-    apk add $FLUWY_PACKAGES
+    # Um pacote que falha (rede instável) não pode derrubar todos: tenta o lote e, se falhar, um por um.
+    apk add $FLUWY_PACKAGES || { apk update; for p in $FLUWY_PACKAGES; do apk add "$p" || echo "[!] Falhou: $p"; done; }
     if [ -n "$ANDROID_TZ" ] && [ -f "/usr/share/zoneinfo/$ANDROID_TZ" ]; then
         ln -sf "/usr/share/zoneinfo/$ANDROID_TZ" /etc/localtime
     fi

@@ -151,7 +151,7 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
     val repeatGuard = failureGuards.getOrPut(sessionId) { RepeatedToolFailureGuard() }
     var uselessCompactions = 0
     var roundNo = 0; var lastEpoch = ctxMgr.clearEpochOf(sessionId); var epochChangedAt = -100
-    val controlTools = setOf("tools_load", "sleep", "set_schedule", "ask_user", "ask_question", "ask_select", "ask_secure", "finish", "complete_step", "notes_write", "notes_read")
+    val controlTools = setOf("tools_load", "tools_search", "sleep", "set_schedule", "ask_user", "ask_question", "ask_select", "ask_secure", "finish", "complete_step", "notes_write", "notes_read")
     while (scope.isActive) {
         val workerUsed = if (tokenBudgetOverride != null) {
             if (budgetCountsOutputOnly) ((store.session(sessionId)?.tokensOut ?: startingOut) - startingOut).coerceAtLeast(0)
@@ -201,7 +201,12 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
         }
         // Planejamento contextual: decide quais ferramentas/conectores e quanto conhecimento/memória entram neste passo
         val allTools = tools(agent, allowMultiAgent = access.allowMultiAgent, builder = s.connectorBuilder, connectorEditId = s.connectorEditId, sectionId = s.sectionId, scriptBuilder = s.scriptBuilder, webApiBuilder = s.webApiBuilder)
-        if (s.scriptBuilder || s.webApiBuilder) ToolContextPlanner.load(sessionId, listOf("web_dev"))
+        // Fluxos internos que contam com ferramentas fora do núcleo mínimo carregam seus grupos explicitamente.
+        ToolContextPlanner.load(sessionId, ToolContextPlanner.modeGroups(
+            scriptOrApiBuilder = s.scriptBuilder || s.webApiBuilder, section = s.sectionId != null, squadWorker = s.squadParentId != null,
+            connectorEdit = s.connectorEditId != null, connectorBuilder = s.connectorBuilder, voice = s.voiceReplies,
+            scheduled = s.scheduledTaskId != null || s.continuous, compacted = s.compactions > 0))
+        if (s.squadProject != null && s.squadParentId == null) ToolContextPlanner.load(sessionId, listOf("build"))
         // Pages ficam à mão numa seção (quadro do time) e onde já existe alguma página.
         if (s.sectionId != null || store.pagesIn(pageSpace(sessionId)).isNotEmpty()) ToolContextPlanner.load(sessionId, listOf("pages"))  // browser_js/network/console sempre à mão
     val (contextPlan, stepToolsPlanned) = toolContextPlan(sessionId, s, allTools)
@@ -211,6 +216,8 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
             // catálogo inteiro (~62 schemas, ~12 mil tokens por chamada: agenda, cofre, Pages, cards…) sem uso nenhum.
             else if (s.squadParentId != null && access.squadFilter) kotlinx.serialization.json.JsonArray(stepToolsPlanned.filter { toolName(it) in SQUAD_WORKER_TOOLS })
             else stepToolsPlanned
+        // Catálogo para tools_search/autocorreção: tudo que o agente pode usar (ou só o recorte, quando o modo restringe).
+        ToolContextPlanner.rememberCatalog(sessionId, if (stepTools !== stepToolsPlanned) stepTools else allTools)
         // O schema enviado ao provider também é uma allowlist de execução para esta volta.
         val exposedToolNames = stepTools.mapNotNull(::toolName).toSet()
         ExecutionLedger.setAllowed(sessionId, exposedToolNames)
@@ -975,7 +982,9 @@ internal suspend fun AgentRunner.runRoundTools(
     for (call0 in reply.toolCalls) {
         // Argumentos conferidos contra o esquema antes de executar: nomes quase certos são corrigidos e
         // campos obrigatórios ausentes viram um erro que diz exatamente o que foi enviado e o que falta.
-        val argCheck = ToolArgsValidator.validate(call0.name, ToolArgsValidator.schemaOf(stepTools, call0.name), call0.argsJson)
+        val schema0 = ToolArgsValidator.schemaOf(stepTools, call0.name)
+        // Autocorreção de tipos e nomes de argumento (ToolArgRepair) antes da validação contra o esquema.
+        val argCheck = ToolArgsValidator.validate(call0.name, schema0, ToolArgRepair.repair(call0.name, schema0, call0.argsJson).argsJson)
         val call = call0.copy(argsJson = argCheck.argsJson)
         val callWasExposed = ToolCallExecutionPolicy.isExposed(call.name, exposedToolNames)
         val accessibilitySnapshotId = if (callWasExposed && call.name in accessibilitySnapshotBoundTools) runCatching {
@@ -1011,7 +1020,10 @@ internal suspend fun AgentRunner.runRoundTools(
             ledgerPreCheck(sessionId, call) else ToolCallLedgerOps.Check.Allow
         val ledgerBlocked = ledgerCheck is ToolCallLedgerOps.Check.Block
         val rawResult = if (!callWasExposed) {
-            ToolResult("RECUSADO: a ferramenta '${call.name}' não foi disponibilizada neste passo. Nenhuma ação foi executada; continue somente com ferramentas expostas ou carregue a capacidade autorizada.")
+            ToolArgRepair.unexposed(call.name, exposedToolNames, ToolContextPlanner.catalogFor(sessionId))?.let { r ->
+                r.loadGroup?.let { ToolContextPlanner.load(sessionId, listOf(it)) }
+                ToolResult(r.message, isError = true)
+            } ?: ToolResult("RECUSADO: a ferramenta '${call.name}' não foi disponibilizada neste passo. Nenhuma ação foi executada; continue somente com ferramentas expostas ou carregue a capacidade autorizada.")
         } else if (gate != null) {
             gate
         } else if (argCheck.error != null) {
@@ -1074,10 +1086,11 @@ internal suspend fun AgentRunner.runRoundTools(
         // isError estruturado, calculado do resultado BRUTO (antes de prefixos/notas/envelopes); vale para guard, advisor e registro.
         val rawIsError = rawResult.failed(call.name)
         ledgerRecord(sessionId, call, rawResult.output, rawIsError, ledgerBlocked)
-        if (!ledgerBlocked && gate == null && callWasExposed) learnToolResult(sessionId, call, rawResult.output, rawIsError)
+        val experienceHint = if (!ledgerBlocked && gate == null && callWasExposed) learnToolResult(sessionId, call, rawResult.output, rawIsError) else null
         if (!ledgerBlocked && rawResult.output.isNotBlank()) repeatLastOutput[sessionId + "\u0000" + call.name + "\u0000" + normArgs(call.argsJson)] = rawResult.output.take(600)
         val consumedWait = if (tradeResultTool) IqTradeWaitDirective.consume(rawResult.output) else null
-        val outputText = consumedWait?.output ?: rawResult.output
+        // Erro já vivido: a correção aprendida vai junto do resultado (aprender com a experiência, sem inflar o prompt).
+        val outputText = (consumedWait?.output ?: rawResult.output) + (experienceHint?.let { "\n\n$it" } ?: "")
         val result = rawResult.copy(output = if (cachedTradeResult != null)
             "Chamada idêntica já executada nesta resposta; resultado reutilizado para evitar uma segunda ordem/consulta.\n$outputText"
         else outputText)

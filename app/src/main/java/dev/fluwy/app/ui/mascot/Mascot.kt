@@ -69,24 +69,45 @@ private fun CustomMascotView(
     val model = m.model
     // Partes nomeadas (olho, boca, braço…) ou VectorDrawable → renderizador próprio, que anima cada parte.
     if (model != null && (model.hasAnimatedParts || m.format == "xml")) {
-        val prepared = remember(m.id) { runCatching { prepareSvg(model) }.getOrNull() } ?: return false
+        val prepared = remember(m.id, m.text) { runCatching { prepareSvg(model) }.getOrNull() } ?: return false
         Canvas(modifier.size(size)) {
             drawPreparedSvg(prepared, color, MascotPose.at(clock.floatValue, seed, state, animated), motion)
         }
         return true
     }
     // SVG "comum" → AndroidSVG (fidelidade total) + movimento global escolhido na importação.
-    val render by produceState<Pair<Boolean, ImageBitmap?>>(false to null, m.id, color) {
-        value = true to withContext(Dispatchers.Default) { renderSvgBitmap(m.text, color, 384) }
+    // Cache compartilhado: o mesmo avatar aparece no topo do chat, na sidebar e nas listas ao mesmo tempo;
+    // sem ele cada cópia re-renderizava o SVG e piscava vazia no primeiro quadro.
+    val key = MascotBitmapCache.key(m, color)
+    val render by produceState(MascotBitmapCache.peek(key), key) {
+        if (!value.first) value = true to withContext(Dispatchers.Default) { MascotBitmapCache.render(key, m.text, color) }
     }
     if (!render.first) { androidx.compose.foundation.layout.Box(modifier.size(size)); return true } // ainda renderizando
     val b = render.second
     if (b == null) {
         if (model == null) return false
-        val prepared = remember(m.id) { runCatching { prepareSvg(model) }.getOrNull() } ?: return false
+        val prepared = remember(m.id, m.text) { runCatching { prepareSvg(model) }.getOrNull() } ?: return false
         Canvas(modifier.size(size)) { drawPreparedSvg(prepared, color, MascotPose.at(clock.floatValue, seed, state, animated), motion) }
         return true
     }
     Canvas(modifier.size(size)) { drawSvgBitmap(b, MascotPose.at(clock.floatValue, seed, state, animated), motion) }
     return true
+}
+
+/** Bitmaps de mascotes importados, por id + conteúdo + cor. */
+internal object MascotBitmapCache {
+    private val cache = android.util.LruCache<String, ImageBitmap>(24)
+    private val failed = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    fun key(m: CustomMascot, color: Color) = "${m.id}|${m.text.hashCode()}|${color.value}"
+
+    /** (pronto, bitmap): pronto=true quando já existe resultado (inclusive falha conhecida). */
+    fun peek(key: String): Pair<Boolean, ImageBitmap?> = cache.get(key)?.let { true to it } ?: if (key in failed) true to null else false to null
+
+    fun render(key: String, text: String, color: Color): ImageBitmap? {
+        cache.get(key)?.let { return it }
+        val b = renderSvgBitmap(text, color, 384)
+        if (b != null) cache.put(key, b) else failed += key
+        return b
+    }
 }

@@ -58,7 +58,7 @@ object PageOps {
             .orEmpty().lowercase().replace('-', '_').replace(' ', '_')
 
     const val OPS_HELP = "rename, set_kind, set_markdown, append_markdown, replace_text, replace_section, set_data, set_html, add_column, " +
-        "add_card, move_card, update_card, remove_card, check, uncheck, set_headers, add_row, update_row, remove_row"
+        "add_card, move_card, update_card, remove_card, check, uncheck, set_headers, add_row, update_row, remove_row, set_blocks, add_block, replace_block, update_block, remove_block, move_block"
 
     private fun column(p: FluwyPage, name: String): String? =
         p.columns.firstOrNull { it.equals(name.trim(), ignoreCase = true) }
@@ -106,6 +106,7 @@ object PageOps {
                     if (d.length > 60_000) return fail("data acima de 60 mil caracteres")
                     p.copy(data = d)
                 }
+                in dev.fluwy.app.uikit.UiBlockOps.OPS -> p.copy(blocks = dev.fluwy.app.uikit.UiBlockOps.apply(p.blocks, op, o, now).getOrElse { return fail(it.message ?: "bloco inválido") })
                 "set_html" -> {
                     if (p.kind != FluwyPage.KIND_HTML) return fail("set_html só vale para páginas kind=html")
                     p.copy(html = o.s("html").takeIf { it.isNotBlank() && it.length <= MAX_HTML } ?: return fail("html vazio ou grande demais"))
@@ -188,6 +189,7 @@ object PageOps {
             FluwyPage.KIND_HTML -> appendLine("(HTML com ${p.html.length} caracteres. Para mudar um pedaço use replace_text com um trecho copiado daqui; para refazer tudo, set_html.)\n" + p.html.take(maxChars * 3 / 4))
             else -> append(p.markdown)
         }
+        if (p.blocks.isNotBlank()) append("\n\n[Blocos do UI Kit — mude por id com replace_block/update_block/remove_block/add_block/move_block]\n" + dev.fluwy.app.uikit.UiBlockOps.outline(p.blocks))
         if (p.data.isNotBlank()) append("\n\n[Dados salvos pela página (data)]\n" + p.data.take(4_000))
     }.let { if (it.length > maxChars) it.take(maxChars) + "\n[… cortado]" else it }
 

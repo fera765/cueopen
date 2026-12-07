@@ -25,10 +25,16 @@ class SandboxService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Usuário saiu do app: um reinício do serviço pelo sistema (START_STICKY) não pode religar nada.
+        if (dev.fluwy.app.AppExit.exited(this)) {
+            stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
+            return START_NOT_STICKY
+        }
         if (intent?.action == ACTION_STOP) {
-            runCatching { FluwyApp.instance.store.state.value.sessions.forEach { FluwyApp.instance.agent.stop(it.id) } }
+            // "Encerrar" na notificação = sair de verdade (igual ao Sair das configurações).
             runCatching { FluwyApp.instance.sandbox.stopAxs() }
             stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
+            dev.fluwy.app.AppExit.exitAll(this)
             return START_NOT_STICKY
         }
         // Texto fixo: a notificação só indica que o app está rodando (nada de execuções antigas presas nela).

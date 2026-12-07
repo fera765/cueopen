@@ -140,6 +140,11 @@ fun PageScreen(nav: NavController, pageId: String) {
     }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
             Text("${kindLabel(p.kind)} · versão ${p.version} · ${p.updatedBy.ifBlank { "?" }} · ${ago(p.updatedAt)}", fontSize = 12.sp, color = c.ink3, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            val pageHost = UiKitHost(p.spaceId, nav, emptyMap()) { _, title, value ->
+                app.agent.sendOrQueue(p.spaceId, dev.fluwy.app.prompts.Prompts.render("uikit.answer", mapOf("title" to title.ifBlank { p.title }, "value" to value)) + "\n[Se for para mudar a página, use page_update(\"${p.id}\").]")
+            }
+            val isDoc = p.kind !in setOf(FluwyPage.KIND_KANBAN, FluwyPage.KIND_CHECKLIST, FluwyPage.KIND_TABLE, FluwyPage.KIND_HTML)
+            if (p.blocks.isNotBlank() && !isDoc) Box(Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) { UiBlocksView(p.blocks, pageHost) }
             when (p.kind) {
                 FluwyPage.KIND_KANBAN -> Row(Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     p.columns.forEach { col ->
@@ -176,7 +181,10 @@ fun PageScreen(nav: NavController, pageId: String) {
                     p.rows.forEach { r -> Row { r.forEach { cell -> Text(cell, Modifier.width(w).padding(6.dp), fontSize = 13.sp) } }; HorizontalDivider(color = c.line) }
                 }
                 FluwyPage.KIND_HTML -> Box(Modifier.weight(1f)) { HtmlPageView(p) }
-                else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) { FluwyMarkdown(p.markdown) }
+                else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+                    if (p.blocks.isNotBlank()) { UiBlocksView(p.blocks, pageHost); Spacer(Modifier.height(16.dp)) }
+                    FluwyMarkdown(p.markdown)
+                }
             }
         }
     }

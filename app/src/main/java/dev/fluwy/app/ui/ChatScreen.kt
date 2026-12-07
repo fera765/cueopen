@@ -83,6 +83,8 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
     }
     androidx.activity.compose.BackHandler(enabled = session.connectorBuilder) { goBack() }
     val agent = st.agents.firstOrNull { it.id == session.agentId }
+    // Rosto exibido: chat comum usa o avatar do agente geral (antes ficava sem avatar ou com o padrão).
+    val faceAgent = dev.fluwy.app.data.GeneralAgent.resolve(st, session.agentId)
     val activeUiConnectors = app.uiConnectors.connectors.filter { app.uiConnectors.usableBy(it, agent) }
     val activeMcpConnectors = st.connectors.filter { it.enabled && it.connectedAt != null && it.toolsJson != null }
     val activity by app.agent.activity.collectAsStateWithLifecycle()
@@ -146,7 +148,7 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
         if (idx < 0) return@LaunchedEffect
         dev.fluwy.app.notify.ChatFocus.pending.value = null
         highlight = itemId
-        runCatching { list.animateScrollToItem(idx) }
+        runCatching { list.animateScrollToItem(idx + (if (dev.fluwy.app.agent.SpecialistScope.skillOf(session) != null) 1 else 0)) }
         kotlinx.coroutines.delay(4_000); highlight = null
     }
     val specialist = remember(session.specialistSkill, session.agentId) { dev.fluwy.app.agent.SpecialistScope.skillOf(session) }
@@ -181,10 +183,13 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
             colors = TopAppBarDefaults.topAppBarColors(containerColor = c.bg),
             navigationIcon = { IconButton({ onMenu() }) { SidebarIcon() } },
             title = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (agent != null) { AnimatedAgentFace(Color(agent.color), agent.face, 24.dp, state = when { running -> dev.fluwy.app.ui.mascot.MascotState.THINKING; session.status == SessionStatus.SLEEPING -> dev.fluwy.app.ui.mascot.MascotState.SLEEPING; else -> dev.fluwy.app.ui.mascot.MascotState.IDLE }); Spacer(Modifier.width(8.dp)) }
+                val headerSection = homeSection ?: app.store.section(session.sectionId)
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    modifier = if (headerSection != null) Modifier.clickable { nav.navigate("members/${headerSection.id}") { launchSingleTop = true } } else Modifier) {
+                    run { AnimatedAgentFace(Color(faceAgent.color), faceAgent.face, 24.dp, state = when { running -> dev.fluwy.app.ui.mascot.MascotState.THINKING; session.status == SessionStatus.SLEEPING -> dev.fluwy.app.ui.mascot.MascotState.SLEEPING; else -> dev.fluwy.app.ui.mascot.MascotState.IDLE }); Spacer(Modifier.width(8.dp)) }
                     Column { Text(session.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-                        specialist?.let { Text("Especialista · skill $it", style = MaterialTheme.typography.labelSmall, color = c.ink3, maxLines = 1) } }
+                        specialist?.let { Text("Especialista · skill $it", style = MaterialTheme.typography.labelSmall, color = c.ink3, maxLines = 1) }
+                        if (homeSection != null && specialist == null) Text(sectionMembersLabel(homeSection), style = MaterialTheme.typography.labelSmall, color = c.ink3, maxLines = 1) }
                 }
             },
             actions = {
@@ -226,14 +231,13 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
     }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).imePadding()) {
           run {
-          specialist?.let { sk -> SpecialistSkillCard(sk) { nav.navigate("skill/$sk") } }
           Box(Modifier.weight(1f).fillMaxWidth()) {
             val openFile: (String) -> Unit = { p ->
                 val f = app.sandbox.hostFile(p.trim().removePrefix("file://"), sessionId)
                 if (f.isFile) mediaOpen = f.absolutePath
                 else android.widget.Toast.makeText(ctx, "Arquivo não encontrado: ${p.substringAfterLast('/')}", android.widget.Toast.LENGTH_SHORT).show()
             }
-            androidx.compose.runtime.CompositionLocalProvider(LocalChatPersona provides ChatPersona.of(agent), LocalOpenFile provides openFile) {
+            androidx.compose.runtime.CompositionLocalProvider(LocalChatPersona provides ChatPersona.of(faceAgent), LocalOpenFile provides openFile) {
             val onOpenComputer: (String) -> Unit = remember(sessionId) { { tab -> nav.navigate("computer/$sessionId?tab=$tab") } }
             val onOpenMedia: (String) -> Unit = remember { { mediaOpen = it } }
             // Editar mensagem do usuário: revert até antes dela e reenvio (EditRevertDialog / AgentEditRevert).
@@ -253,6 +257,10 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
             val stepGroups = remember(visibleItems) { StepGrouping.group(visibleItems) }
             val groupOpen = remember(sessionId) { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
             LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(16.dp)) {
+                // Cartão "Skill carregada" do especialista: primeiro item da conversa, rola junto com as mensagens.
+                specialist?.let { sk -> item(key = "specialist-skill-card", contentType = "specialist-skill-card") {
+                    SpecialistSkillCard(sk) { nav.navigate("skill/$sk") }
+                } }
                 // Rolagem leve em chats longos: callbacks estáveis (não recompõem todos os itens a cada token do stream)
                 // e contentType por tipo (o LazyColumn reaproveita a composição de itens do mesmo tipo).
                 items(visibleItems, key = { it.id }, contentType = { it::class }) { item ->
@@ -282,7 +290,7 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
             val questionOnScreen by remember(visibleItems) {
                 derivedStateOf {
                     val idx = visibleItems.indexOfLast { it is ChatItem.Question && it.state == "pending" }
-                    idx >= 0 && list.layoutInfo.visibleItemsInfo.any { it.index == idx }
+                    idx >= 0 && list.layoutInfo.visibleItemsInfo.any { it.index == idx + (if (specialist != null) 1 else 0) }
                 }
             }
             if (!follow && !questionOnScreen) {
@@ -551,4 +559,10 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
             confirmButton = { TextButton({ app.store.editSession(sessionId) { it.copy(title = t) }; rename = false }) { Text("Salvar") } },
             dismissButton = { TextButton({ rename = false }) { Text("Cancelar") } })
     }
+}
+
+/** "N agentes" de uma seção: coordenador + especialistas (skills). */
+internal fun sectionMembersLabel(sec: dev.fluwy.app.data.Section): String {
+    val n = sec.agentIds.size + 1
+    return if (n == 1) "1 agente" else "$n agentes"
 }

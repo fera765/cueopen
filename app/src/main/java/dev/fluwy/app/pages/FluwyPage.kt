@@ -31,6 +31,8 @@ data class FluwyPage(
     val data: String = "",
     /** Agent que criou a página: ao excluir o agent, a página sai junto. */
     val creatorAgentId: String? = null,
+    /** Blocos do UI Kit (mesmos do show_ui), JSON; aparecem no topo da página e mudam por id (page_update). */
+    val blocks: String = "",
 ) {
     companion object {
         const val KIND_DOC = "doc"

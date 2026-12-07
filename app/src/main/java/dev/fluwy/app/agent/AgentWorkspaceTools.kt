@@ -270,9 +270,11 @@ internal suspend fun AgentRunner.workspaceTools(inv: ToolInvocation): String? = 
                 "Para outro formato (ex.: o usuário pediu um kanban) use a op set_kind nessa mesma página; para outro tema, rename + o novo conteúdo."
             else dev.fluwy.app.pages.PageOps.create(pageSpace(sessionId), s("title"), s("kind"), by, s("markdown"), s("html"), arr("columns"), arr("headers")).fold({ p ->
                 if (store.pagesIn(p.spaceId).size >= 60) "RECUSADO: esta conversa já tem 60 páginas; atualize uma existente." else {
-                    store.upsertPage(p.copy(creatorAgentId = store.session(sessionId)?.agentId))
+                    val ui = dev.fluwy.app.uikit.UiKit.parse(a["blocks"])
+                    store.upsertPage(p.copy(creatorAgentId = store.session(sessionId)?.agentId, blocks = if (ui.blocks.isEmpty()) "" else ui.json))
                     store.addItem(sessionId, ChatItem.Step(tool = "page", title = "Página criada: ${p.title}", args = p.id, result = p.kind, status = StepStatus.OK))
-                    "Criada: ${p.id} (${p.kind}). O usuário já pode abrir em Pages. Atualize com page_update(page_id=\"${p.id}\", ops=[...])."
+                    "Criada: ${p.id} (${p.kind}). O usuário já pode abrir em Pages. Atualize com page_update(page_id=\"${p.id}\", ops=[...])." +
+                        (if (ui.warnings.isNotEmpty()) " Blocos ignorados: " + ui.warnings.joinToString("; ") else "")
                 }
             }, { "ERRO: ${it.message}" })
         }

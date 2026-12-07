@@ -151,6 +151,8 @@ fun HomeScreen(nav: NavController, initialDraft: String? = null, initialAgent: S
     val agentId: String? = null
     var sendingTask by remember { mutableStateOf(false) }
     val agent: AgentProfile? = null
+    // Avatar sempre do agente geral (antes alternava mascotes aleatórios e ignorava o avatar escolhido).
+    val general = st.agents.firstOrNull { it.id == dev.fluwy.app.data.GeneralAgent.ID } ?: dev.fluwy.app.data.GeneralAgent.default()
     val ctx = LocalContext.current
     val c = Fluwy.c
 
@@ -172,7 +174,7 @@ fun HomeScreen(nav: NavController, initialDraft: String? = null, initialAgent: S
                     scope.launch { drawer.open() }
                 }) { SidebarIcon() }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    AgentSelector(st.agents.firstOrNull()) { nav.navigate("settings/agent") }
+                    AgentSelector(general) { nav.navigate("settings/agent") }
                 }
                 IconButton({ nav.navigate("terminal") }) { Icon(Icons.Rounded.Terminal, "Terminal", tint = c.ink2) }
                 IconButton({ nav.navigate("settings") { launchSingleTop = true } }) { Icon(Icons.Rounded.Tune, "Configurações", tint = c.ink2) }
@@ -181,8 +183,7 @@ fun HomeScreen(nav: NavController, initialDraft: String? = null, initialAgent: S
             Column(Modifier.fillMaxSize().padding(pad).imePadding()) {
                 Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.size(88.dp).clip(CircleShape).background(c.accentSoft.copy(alpha = if (c.dark) 0.25f else 0.7f)), contentAlignment = Alignment.Center) {
-                        if (agent == null) RotatingAgentFace(60.dp, intervalMillis = 4_800L)
-                        else AnimatedAgentFace(Color(agent.color), agent.face, 60.dp)
+                        AnimatedAgentFace(Color(general.color), general.face, 60.dp)
                     }
                     Spacer(Modifier.height(18.dp))
                     val hello = st.userName.ifBlank { null }?.let { "Olá, $it" } ?: "Olá"

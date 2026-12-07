@@ -116,6 +116,8 @@ internal suspend fun AgentRunner.browserTools(inv: ToolInvocation): String? = wi
             browserMode(sessionId, s("mode"))
             val raw = SecretVault.resolve(sessionId, s("url")).trim()
             val guest = raw.removePrefix("file://").let { if (raw.startsWith("file://")) it.substringBefore('?').substringBefore('#') else it }
+                // Caminho do aparelho copiado de um resultado antigo (ambiente de outra sessão/recriado): volta ao /root/workspace atual.
+                .let { g -> StaleHostPath.toGuest(g)?.takeIf { !java.io.File(g).exists() } ?: g }
             val isSandboxPath = guest.startsWith("/root") || guest.startsWith("/public") || guest.startsWith("/home") || (raw.startsWith("file://") && !guest.startsWith("/data/") && !guest.startsWith("/storage/") && !guest.startsWith("/sdcard"))
             val hostF = if (isSandboxPath) sandbox.hostFile(guest, sessionId) else null
             val hubGuard = if (hostF != null) null else hubBrowserGuard(sessionId, raw)
@@ -172,7 +174,7 @@ internal suspend fun AgentRunner.browserTools(inv: ToolInvocation): String? = wi
         "browser_new_tab" -> browserFor(sessionId).newTab(SecretVault.resolve(sessionId, s("url")))
         "browser_select_tab" -> browserFor(sessionId).selectTabForAgent(s("tab_id"))
         "browser_close_tab" -> browserFor(sessionId).closeTabForAgent(s("tab_id"))
-        "reply_audio", "notify", "show_cards", "cofre_listar", "pix_qr" -> extraOutputTool(sessionId, call.name, a)
+        "reply_audio", "notify", "show_cards", "show_ui", "cofre_listar", "pix_qr" -> extraOutputTool(sessionId, call.name, a)
         "conectores_listar" -> dev.fluwy.app.connectors.HubConnectors.list(store)
         "conector_acoes" -> {
             // Mesma ação já detalhada nesta conversa: só o schema compacto (evita gastar tokens repetindo a lista).
