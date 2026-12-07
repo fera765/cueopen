@@ -203,13 +203,6 @@ fun HomeScreen(nav: NavController, initialDraft: String? = null, initialAgent: S
                         Spacer(Modifier.height(14.dp))
                         HomeStatusChip(Icons.Rounded.Key, "Adicionar chave do modelo", warn = true) { nav.navigate("settings") { launchSingleTop = true } }
                     }
-                    Spacer(Modifier.height(22.dp))
-                    // Sugestões como pílulas centralizadas: um toque preenche o pedido.
-                    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        starters.forEach { s -> SuggestionPill(s) { draft = s.prompt } }
-                    }
                 }
                 Composer(
                     value = draft, onChange = { draft = it },

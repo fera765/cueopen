@@ -216,16 +216,6 @@ fun SettingsNetworkScreen(nav: NavController) = SettingsPage(nav, "Rede e proxy"
     KitGroup { KitRow("Proxy", Icons.Rounded.SettingsEthernet, KitHue.Blue, "Perfis para Browser, Terminal e Agent/API", chevron = true) { nav.navigate("proxy") } }
     KitHeader("Downloads do browser")
     dev.fluwy.app.ui.settings.BrowserDownloadSettings()
-    KitHeader("APIs externas")
-    // Chave Demo gratuita e opcional da CoinGecko para o mercado (evita rate limit). Vazio = keyless.
-    val marketPrefs = remember { nav.context.getSharedPreferences("solana_wallet_settings", android.content.Context.MODE_PRIVATE) }
-    var geckoKey by remember { mutableStateOf(marketPrefs.getString("gecko_api_key", "").orEmpty()) }
-    FluwyField(geckoKey, { v ->
-        geckoKey = v.trim()
-        marketPrefs.edit().putString("gecko_api_key", geckoKey).apply()
-        dev.fluwy.app.wallet.MarketApiConfig.geckoApiKey = geckoKey.ifBlank { null }
-    }, "Chave Demo CoinGecko (opcional)", password = true)
-    KitNote("O mercado da carteira funciona sem chave. Se bater em limite com frequência, crie uma chave Demo grátis em coingecko.com.")
 }
 
 @Composable
