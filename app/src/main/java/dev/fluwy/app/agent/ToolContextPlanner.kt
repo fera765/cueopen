@@ -62,6 +62,8 @@ object ToolContextPlanner {
             "device_accessibility_scroll", "device_accessibility_back",
             "device_accessibility_inspect_image", "device_accessibility_tap", "device_open_link", "device_notification_reply", "device_share_file"
         ),
+        // Fluwy (assistente do app): só no chat fixo do Fluwy, carregado sempre lá.
+        "app" to setOf("app_chats", "app_control"),
         "connector_builder" to setOf("connector_spec", "connector_validate", "connector_test", "connector_propose", "connector_edit_propose"),
     )
 

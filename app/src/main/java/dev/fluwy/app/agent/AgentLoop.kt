@@ -200,7 +200,8 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
             } else uselessCompactions = 0
         }
         // Planejamento contextual: decide quais ferramentas/conectores e quanto conhecimento/memória entram neste passo
-        val allTools = tools(agent, allowMultiAgent = access.allowMultiAgent, builder = s.connectorBuilder, connectorEditId = s.connectorEditId, sectionId = s.sectionId, scriptBuilder = s.scriptBuilder, webApiBuilder = s.webApiBuilder)
+        val allTools = tools(agent, allowMultiAgent = access.allowMultiAgent, builder = s.connectorBuilder, connectorEditId = s.connectorEditId, sectionId = s.sectionId, scriptBuilder = s.scriptBuilder, webApiBuilder = s.webApiBuilder, fluwyApp = dev.fluwy.app.data.FluwyChat.isFluwy(s.id))
+        if (dev.fluwy.app.data.FluwyChat.isFluwy(s.id)) ToolContextPlanner.load(sessionId, listOf("app"))
         // Fluxos internos que contam com ferramentas fora do núcleo mínimo carregam seus grupos explicitamente.
         ToolContextPlanner.load(sessionId, ToolContextPlanner.modeGroups(
             scriptOrApiBuilder = s.scriptBuilder || s.webApiBuilder, section = s.sectionId != null, squadWorker = s.squadParentId != null,

@@ -94,6 +94,7 @@ class FluwyApp : Application() {
      * do exército e apagar o workspace (node_modules tem milhares de arquivos) correm em segundo plano.
      */
     fun deleteChat(sessionId: String) {
+        if (dev.fluwy.app.data.FluwyChat.isFluwy(sessionId)) return  // o chat do Fluwy só pode ser limpo
         val squadKids = store.state.value.sessions.filter { it.squadParentId == sessionId }.map { it.id }
         val deletion = store.deleteSessionAndLinkedWork(sessionId)
         store.dropSessions(squadKids.toSet())
@@ -122,7 +123,7 @@ class FluwyApp : Application() {
     fun deleteMany(chatIds: Collection<String>, sectionIds: Collection<String>) {
         sectionIds.distinct().forEach { deleteSection(it) }
         val alive = store.state.value.sessions.map { it.id }.toSet()
-        chatIds.distinct().filter { it in alive }.forEach { deleteChat(it) }
+        dev.fluwy.app.data.FluwyChat.deletable(chatIds).filter { it in alive }.forEach { deleteChat(it) }
     }
 
     val browser: BrowserHost get() = browserFor("__legacy__")
@@ -177,6 +178,7 @@ class FluwyApp : Application() {
         // default process, so do not start app-wide workers/agents/proxy in the session process.
         if (!isMainAppProcess()) return
         store = Store(this)
+        store.update { dev.fluwy.app.data.FluwyChat.ensure(it) }  // chat fixo do Fluwy sempre existe
         proxyStore = ProxyStore(this)
         Thread {
             runCatching {

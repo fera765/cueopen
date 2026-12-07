@@ -148,6 +148,8 @@ internal suspend fun AgentRunner.runTool(
 
     // Ferramentas "silenciosas" com card próprio
     when (call.name) {
+        "app_chats" -> return ToolResult(appChatsTool(sessionId, a))
+        "app_control" -> return ToolResult(appControlTool(sessionId, a))
         "create_section" -> return createSection(sessionId, s("name"), s("description"), s("coordinator_instructions"), s("skills_json").ifBlank { s("agents_json") },
             s("first_task"), s("suggested_android_caps"), b("suggest_wallet"), b("autonomous"), i("schedule_minutes") ?: 0,
             s("new_skills_json"), s("avatars_json"))

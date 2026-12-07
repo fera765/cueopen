@@ -122,6 +122,7 @@ class MainActivity : ComponentActivity() {
                             pendingRoute.value = null
                         }
                     }
+                    LaunchedEffect(Unit) { AppNavBus.routes.collect { r -> runCatching { nav.navigate(r) { launchSingleTop = true } } } }
                     val askForMicrophone = pendingMicrophonePermission.value
                     LaunchedEffect(askForMicrophone) {
                         if (askForMicrophone) {

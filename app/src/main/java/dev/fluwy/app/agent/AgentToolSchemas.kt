@@ -98,7 +98,8 @@ import dev.fluwy.app.agent.AgentRunner.LoopGuards.repeatToolThreshold
 import dev.fluwy.app.agent.AgentRunner.LoopGuards.similar
 
 internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean = true, builder: Boolean = false, connectorEditId: String? = null, sectionId: String? = null,
-                  scriptBuilder: Boolean = false, webApiBuilder: Boolean = false) = buildJsonArray {
+                  scriptBuilder: Boolean = false, webApiBuilder: Boolean = false, fluwyApp: Boolean = false) = buildJsonArray {
+    if (fluwyApp) appToolSchemas().forEach { add(it) }
     if (webApiBuilder) {
         add(tool("webapi_probe",
             "DESCOBERTA DE API: abre a página do site no WebView das APIs, espera carregar, rola e devolve as requisições fetch/XHR que o site fez (refeitas de dentro da página, com status, tipo e trecho da resposta) " +

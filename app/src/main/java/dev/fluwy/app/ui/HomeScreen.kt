@@ -197,6 +197,8 @@ fun HomeScreen(nav: NavController, initialDraft: String? = null, initialAgent: S
                             Text("com ${agent.name}", fontSize = 12.sp, color = c.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
+                    Spacer(Modifier.height(12.dp))
+                    HomeStatusChip(Icons.Rounded.AutoAwesome, "Falar com o Fluwy") { openFluwyChat(nav) }
                     if (st.apiKey.isBlank()) {
                         Spacer(Modifier.height(14.dp))
                         HomeStatusChip(Icons.Rounded.Key, "Adicionar chave do modelo", warn = true) { nav.navigate("settings") { launchSingleTop = true } }
