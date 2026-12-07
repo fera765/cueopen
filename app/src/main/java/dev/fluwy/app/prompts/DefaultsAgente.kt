@@ -86,7 +86,7 @@ internal object DefaultsAgente {
             group = "Agente",
             title = "Avisos do ciclo · Use somente as ferramentas da lista que você rec…",
             description = "Trecho do prompt \"Avisos do ciclo\" montado conforme o contexto.",
-            default = """Use somente as ferramentas da lista que você recebeu; se precisar de uma capacidade que não está lá, carregue-a com tools_load ou explique ao usuário o que falta.""",
+            default = """Use somente as ferramentas da lista que você recebeu; se precisar de uma capacidade que não está lá, procure-a com tools_search (ou carregue o grupo com tools_load) ou explique ao usuário o que falta.""",
         ),
         PromptDef(
             id = "loop.13",

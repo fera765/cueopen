@@ -21,10 +21,23 @@ import java.util.concurrent.ConcurrentHashMap
 object ToolContextPlanner {
     /** Grupos de ferramentas nativas (o nome do grupo é o que o modelo passa em tools_load). */
     val GROUPS: Map<String, Set<String>> = linkedMapOf(
-        "core" to setOf("update_plan", "shell", "file_write", "file_edit", "file_read", "file_list", "file_search", "web_search", "web_fetch", "web_map", "web_crawl", "webapi_list", "webapi_get", "webapi_call", "complete_step", "show_file", "image_generate",
-            "browser_navigate", "browser_sessions", "browser_read", "browser_snapshot", "browser_click", "browser_type", "browser_scroll", "browser_back", "browser_wait_for",
-            "notes_write", "notes_read", "exploration_note", "knowledge_search", "memory_save", "memory_search", "memory", "skill_load", "skill_create", "skill_edit", "agent_set_avatar", "ask_user", "ask_question", "ask_select", "ask_secure", "finish", "tools_load", "show_cards", "notify", "reply_audio",
-            "conectores_listar", "conector_acoes", "conector_executar"),
+        // Núcleo mínimo (sempre enviado). O resto vem por palavra-chave, uso, modo da sessão, tools_load ou tools_search.
+        "core" to setOf("shell", "file_read", "file_write", "file_edit", "web_search", "web_fetch", "ask_user", "finish",
+            "skill_load", "update_plan", "tools_search", "tools_load"),
+        "files_extra" to setOf("file_list", "file_search", "show_file"),
+        "browser" to setOf("browser_navigate", "browser_sessions", "browser_read", "browser_snapshot", "browser_click", "browser_type",
+            "browser_scroll", "browser_back", "browser_wait_for", "browser_new_tab", "browser_select_tab", "browser_close_tab"),
+        "ask" to setOf("ask_question", "ask_select", "ask_secure"),
+        "memory" to setOf("notes_write", "notes_read", "exploration_note", "knowledge_search", "memory_save", "memory_search", "memory"),
+        "skills" to setOf("skill_create", "skill_edit"),
+        "ui" to setOf("show_cards", "notify", "reply_audio", "image_generate", "agent_set_avatar"),
+        "web_extra" to setOf("web_map", "web_crawl", "webapi_list", "webapi_get", "webapi_call"),
+        "connectors" to setOf("conectores_listar", "conector_acoes", "conector_executar"),
+        "plan" to setOf("complete_step"),
+        "team" to setOf("create_section", "team_delegate", "team_plan", "team_review", "section_done", "team_reassign",
+            "team_status", "team_message", "team_peer_message", "team_stop"),
+        "webapi_builder" to setOf("webapi_probe", "webapi_test", "webapi_inspect", "webapi_promote", "webapi_save",
+            "userscript_inspect", "userscript_test", "userscript_propose"),
         "web_dev" to setOf("browser_js", "browser_network", "browser_console", "browser_download"),
         "self" to setOf("evolve"),
         "agents" to setOf("multi_agents"),
@@ -54,6 +67,9 @@ object ToolContextPlanner {
 
     private val GROUP_OF: Map<String, String> = GROUPS.flatMap { (g, ts) -> ts.map { it to g } }.toMap()
 
+    /** Grupo de uma ferramenta nativa (o primeiro onde aparece), ou null se não classificada. */
+    fun groupOf(tool: String): String? = GROUP_OF[tool]
+
     /** Palavras do pedido que ativam cada grupo (sem acento, minúsculas). */
     private val TRIGGERS: Map<String, List<String>> = mapOf(
         "cofre" to listOf("pix", "qr code", "qrcode", "qr", "cobranc", "cobrar", "cofre", "copia e cola", "receber pagamento", "chave pix", "cartao", "cartão"),
@@ -76,6 +92,17 @@ object ToolContextPlanner {
         "channels" to listOf("telegram", "discord", "slack", "envie o arquivo", "enviar o arquivo", "mande o arquivo", "mandar o arquivo", "envie a imagem", "mande a imagem", "enviar imagem", "mandar imagem", "envie o pdf", "mande o pdf", "enviar o relatório", "mande o relatório"),
         "wallet" to listOf("carteira", "wallet", "solana", "sol ", "token", "swap", "saldo", "comprar", "vender", "day trade", "daytrade", "trade", "cripto", "crypto", "memecoin", "stop loss", "take profit", "liquidez", "pump", "jupiter", "usdc"),
         "device" to listOf("notifica", "whatsapp", "zap", "telegram", "instagram", "messenger", "direct", "responda", "responder", "mensagem", "spotify", "youtube", "uber", "99", "ifood", "abra o app", "abrir o app", "print da tela", "captura de tela", "screenshot", "balao", "overlay", "celular", "aparelho", "bluetooth", "dispositivo pareado", "dispositivos pareados", "dispositivos proximos", "calendario", "ligaçao", "ligacao", "chamada", "contato", "contacts", "contact list", "address book", "agenda telefonica", "agenda de contatos", "telefone", "numero do contato", "localizaçao", "localizacao", "microfone", "navegar no aplicativo", "navegar nos apps", "abrir aplicativo", "abrir app", "acessar app", "acessar aplicativo", "outro aplicativo", "instagram", "whatsapp", "spotify"),
+        "browser" to listOf("navegue", "navegar", "naveg", "no site", "o site", "um site", "site ", "abra o link", "acesse", "acessar", "entre no", "entrar no",
+            "clique", "clicar", "login", "logar", "formulario", "preencha", "preencher", "http", "www.", ".com", "browser", "navegador"),
+        "files_extra" to listOf("arquivo", "arquivos", "pasta", "workspace", "procure no projeto", "mostre o arquivo", "abra o arquivo", "liste os arquivos"),
+        "ask" to listOf("pergunte", "me pergunte", "opcoes", "escolher", "escolha entre", "senha", "credencia", "token de acesso", "api key", "chave de api"),
+        "memory" to listOf("lembr", "memoria", "anote", "anotac", "notas", "guarde", "salve isso", "conhecimento", "o que voce sabe", "meu nome", "prefir", "prefer"),
+        "skills" to listOf("skill", "habilidade"),
+        "ui" to listOf("imagem", "foto", "logo", "ilustra", "desenhe", "avatar", "audio", "áudio", "em voz", "notifique", "me avise", "avise",
+            "produto", "preco", "compar", "noticia", "cards", "card", "hotel", "voo", "restaurante", "onde comprar"),
+        "web_extra" to listOf("mapear", "mapeie", "crawl", "rastrear", "todas as paginas", "web api", "webapi", "scraper", "raspar", "site inteiro"),
+        "connectors" to listOf("conector", "conectad", "integrac", "integracao", "app conectado"),
+        "team" to listOf("secao", "seção", "equipe", "time de agentes", "squad"),
         // Só CRIAR/editar conector abre o construtor; "use o conector…" vai direto para as ferramentas do conector.
         "connector_builder" to listOf("crie um conector", "criar um conector", "criar conector", "crie o conector", "novo conector", "construa um conector", "construir um conector", "create a connector", "build a connector", "edite o conector", "editar o conector"),
     )
@@ -122,11 +149,11 @@ object ToolContextPlanner {
         /** Linha do system prompt com o que está disponível sob demanda (barata: só nomes). */
         fun index(connectorNames: Map<String, String>, mcpNames: Map<String, String>): String {
             val parts = ArrayList<String>()
-            if (hiddenGroups.isNotEmpty()) parts += hiddenGroups.joinToString { "$it (${GROUPS[it].orEmpty().take(4).joinToString("/")}…)" }
-            if (hiddenConnectors.isNotEmpty()) parts += "conectores: " + hiddenConnectors.joinToString { "connector:$it (${connectorNames[it] ?: it})" }
-            if (hiddenMcp.isNotEmpty()) parts += "MCP: " + hiddenMcp.joinToString { "mcp:$it (${mcpNames[it] ?: it})" }
+            if (hiddenGroups.isNotEmpty()) parts += hiddenGroups.joinToString { "$it (${GROUPS[it].orEmpty().take(2).joinToString("/")}…)" }
+            if (hiddenConnectors.isNotEmpty()) parts += "connector:" + hiddenConnectors.joinToString { "$it (${connectorNames[it] ?: it})" }
+            if (hiddenMcp.isNotEmpty()) parts += "mcp:" + hiddenMcp.joinToString { "$it (${mcpNames[it] ?: it})" }
             return if (parts.isEmpty()) "" else
-                "Ferramentas sob demanda (fora do contexto para economizar tokens; chame tools_load com os nomes quando precisar): " + parts.joinToString(" · ")
+                dev.fluwy.app.prompts.Prompts.render("tools.hidden_index", mapOf("items" to parts.joinToString(" · ")))
         }
     }
 
@@ -141,7 +168,27 @@ object ToolContextPlanner {
     }
 
     fun loadedFor(sessionId: String): Set<String> = loaded[sessionId].orEmpty()
-    fun forget(sessionId: String) { loaded.remove(sessionId) }
+    fun forget(sessionId: String) { loaded.remove(sessionId); catalogs.remove(sessionId) }
+
+    /** Catálogo completo (esquemas) que o agente pode usar nesta sessão — base de tools_search e da autocorreção. */
+    private val catalogs = ConcurrentHashMap<String, kotlinx.serialization.json.JsonArray>()
+    fun rememberCatalog(sessionId: String, tools: kotlinx.serialization.json.JsonArray) { catalogs[sessionId] = tools }
+    fun catalogFor(sessionId: String): kotlinx.serialization.json.JsonArray? = catalogs[sessionId]
+
+    /** Grupos que o próprio modo da sessão exige (fluxos internos contam com essas ferramentas sem pedir). */
+    fun modeGroups(
+        scriptOrApiBuilder: Boolean = false, section: Boolean = false, squadWorker: Boolean = false, connectorEdit: Boolean = false,
+        connectorBuilder: Boolean = false, voice: Boolean = false, scheduled: Boolean = false, compacted: Boolean = false,
+    ): List<String> = buildList {
+        if (scriptOrApiBuilder) addAll(listOf("web_dev", "webapi_builder", "browser", "web_extra", "files_extra"))
+        if (section) addAll(listOf("team", "pages", "plan", "files_extra", "memory"))
+        if (squadWorker) addAll(listOf("files_extra", "browser", "web_extra", "web_dev", "plan"))
+        if (connectorEdit) addAll(listOf("browser", "connector_builder"))
+        if (connectorBuilder) addAll(listOf("web_extra", "files_extra"))
+        if (voice) add("ui")
+        if (scheduled) addAll(listOf("ui", "memory"))
+        if (compacted) add("memory") // retomar pelas notas depois da compactação
+    }.distinct()
 
     fun norm(s: String): String = Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
 
@@ -168,7 +215,9 @@ object ToolContextPlanner {
             val byUse = i.usedTools.any { GROUP_OF[it] == g }
             val byLoad = g in sticky
             val byBuilder = g == "connector_builder" && i.builder
-            if (byWord || byUse || byLoad || byBuilder) groups.add(g)
+            // Plano criado: complete_step passa a ser necessário.
+            val byPlan = g == "plan" && "update_plan" in i.usedTools
+            if (byWord || byUse || byLoad || byBuilder || byPlan) groups.add(g)
         }
         // Conectores: nome/id/descrição batem com o pedido, já usados, ou carregados.
         val qWords = words(i.query)
@@ -183,6 +232,8 @@ object ToolContextPlanner {
             nameHit || descHit || usedConn.any { it.startsWith(id + "_") } || "connector:$id" in sticky || id in sticky
             }
         }.keys
+        // Pedido cita um app conectado (ou pede um conector): as ferramentas genéricas de conector também entram.
+        if ("connectors" in allowed && (useConnector || conns.isNotEmpty())) groups.add("connectors")
         val usedMcp = i.usedTools.filter { it.startsWith("mcp_") }
         val mcp = i.mcpServers.filter { (pfx, name) ->
             useConnector || q.contains(norm(name)) || i.mcpKeywords[pfx].orEmpty().any { hit(q, it) } ||

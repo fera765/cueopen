@@ -373,6 +373,7 @@ internal suspend fun AgentRunner.runTool(
                 dev.fluwy.app.notify.NotificationCenter.Priority.HIGH, dev.fluwy.app.notify.NotificationCenter.Category.QUESTION, sessionId)
             return ToolResult("Pergunta enviada; aguardando resposta.", SessionStatus.WAITING_USER)
         }
+        "tools_search" -> return toolsSearchTool(sessionId, s("query"), i("limit"))
         "tools_load" -> {
             val hub = runCatching { dev.fluwy.app.FluwyApp.instance.uiConnectors }.getOrNull()
             val connIds = hub?.connectors.orEmpty().map { it.spec.id }.toSet()

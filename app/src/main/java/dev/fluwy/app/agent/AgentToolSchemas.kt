@@ -750,6 +750,10 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
             put("valor", str("Valor em reais, ex.: 25,90. Vazio = valor livre (quem paga digita)."))
             put("descricao", str("Descrição curta (opcional, até 40 caracteres)"))
         }))
+    add(tool("tools_search", dev.fluwy.app.prompts.Prompts.render("tool.tools_search"), buildJsonObject {
+        put("query", str("O que você precisa fazer, em poucas palavras (ex.: enviar arquivo no telegram)"))
+        put("limit", int("Máximo de resultados (padrão 6)"))
+    }, listOf("query")))
     add(tool("tools_load", dev.fluwy.app.prompts.Prompts.render("tool.tools_load"),
         buildJsonObject { put("names", strArray("Nomes a carregar, ex.: [\"wallet\", \"connector:iqoption\"]")) }, listOf("names")))
     if (allowMultiAgent) add(tool("ask_user", "Faz uma pergunta aberta ao usuário e pausa a tarefa até ele responder. Quando a resposta for uma escolha entre opções, prefira ask_question.", buildJsonObject { put("question", str("Pergunta clara e completa")) }, listOf("question")))
