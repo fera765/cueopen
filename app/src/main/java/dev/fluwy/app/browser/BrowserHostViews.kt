@@ -429,12 +429,18 @@ private val googleRejectHandled = java.util.Collections.synchronizedSet(HashSet<
 
 internal fun checkGoogleRejected(view: WebView, url: String) {
     if (!url.contains("accounts.google.com")) return
-    fun handle() {
-        val key = url.substringBefore('?')
-        if (!googleRejectHandled.add(key + "@" + System.identityHashCode(view))) return
+    fun fallback() {
         val ctx = view.context.applicationContext
         val msg = BrowserIdentity.openExternalLogin(ctx, url.replace(Regex("/(v3/)?signin/rejected.*"), "/"))
         runCatching { android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_LONG).show() }
+    }
+    fun handle() {
+        val key = url.substringBefore('?')
+        if (!googleRejectHandled.add(key + "@" + System.identityHashCode(view))) return
+        // 1ª tentativa: ponte oficial (conta do aparelho -> sessão web no nosso WebView). Falhou -> Custom Tab.
+        GoogleWebLoginBridge.tryBridge(view, url) { loginUrl ->
+            if (loginUrl != null) view.loadUrl(loginUrl) else fallback()
+        }
     }
     if (BrowserIdentity.isGoogleLoginRejected(url)) { handle(); return }
     runCatching {
