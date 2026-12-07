@@ -843,7 +843,8 @@ class BrowserHost(internal val appCtx: Context, internal val sessionId: String =
     suspend fun click(index: Int): String {
         val tab = onMain { activeTab()?.takeIf { lastReadTabId == it.id || lastReadTabAny == it.id } }
             ?: return staleRefRecovery(index, "a página ou a aba mudou desde a última leitura")
-        val r = eval("""(function(){var e=document.querySelector('[data-fluwy="$index"]');if(!e)return 'elemento $index não encontrado: referência obsoleta; execute browser_read novamente, escolha um índice novo e não repita este';e.scrollIntoView({block:'center'});e.click();return 'ok: clicou em '+(e.innerText||e.value||e.tagName).slice(0,60);})()""", tab = tab)
+        val r = eval(BrowserInteractJs.click(index), tab = tab).trim().removeSurrounding("\"")
+        if (r == "notfound") return staleRefRecovery(index, "a página mudou e o elemento sumiu")
         if (r.contains("não encontrado")) return staleRefRecovery(index, "a página mudou e o elemento sumiu")
         awaitLoadIfNavigating(tab)
         waitForStable(tab, 6_000)  // modais/listas que abrem por JS
@@ -870,28 +871,22 @@ class BrowserHost(internal val appCtx: Context, internal val sessionId: String =
     suspend fun type(index: Int, text: String, submit: Boolean): String {
         val tab = onMain { activeTab()?.takeIf { lastReadTabId == it.id || lastReadTabAny == it.id } }
             ?: return staleRefRecovery(index, "a página ou a aba mudou desde a última leitura")
-        val t = JSONObject.quote(text)
-        val r = eval("""
-            (function(){var e=document.querySelector('[data-fluwy="$index"]');if(!e)return 'elemento $index não encontrado';
-            e.focus(); var setter=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value');
-            if(setter&&setter.set){setter.set.call(e,$t);}else{e.value=$t;}
-            e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));
-            ${if (submit) "if(e.form){e.form.requestSubmit?e.form.requestSubmit():e.form.submit();}else{e.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',keyCode:13,bubbles:true}));}" else ""}
-            return 'ok';})()
-        """.trimIndent(), tab = tab)
+        val r = eval(BrowserInteractJs.type(index, text, submit), tab = tab).trim().removeSurrounding("\"")
+        if (r == "notfound") return staleRefRecovery(index, "a página mudou e o campo sumiu")
         if (r.contains("não encontrado")) return staleRefRecovery(index, "a página mudou e o campo sumiu")
         if (submit) awaitLoadIfNavigating(tab)
+        waitForStable(tab, if (submit) 6_000 else 2_000)
         return r
     }
 
     suspend fun scroll(down: Boolean): String {
         val tab = onMain { activeTab() } ?: return "ERROR: não há aba ativa no browser."
         val before = readiness(tab)
-        eval("window.scrollBy(0, ${if (down) "" else "-"}window.innerHeight*0.8); 'ok'", tab = tab)
+        val how = eval(BrowserInteractJs.scroll(down), tab = tab)
         // Listas com rolagem infinita carregam itens depois do scroll: espera estabilizar.
         val after = waitForStable(tab, 5_000)
         val grew = after.chars - before.chars
-        val moved = after.scrollY != before.scrollY
+        val moved = after.scrollY != before.scrollY || how.contains("container")
         return buildString {
             append(if (moved) "ok: rolou" else "ok: já estava no ${if (down) "fim" else "topo"} da página")
             if (grew > 50) append("; +$grew caracteres carregados")

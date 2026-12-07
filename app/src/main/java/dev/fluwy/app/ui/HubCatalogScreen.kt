@@ -301,11 +301,12 @@ fun OAuthWebDialog(url: String, redirect: String, onCode: (String) -> Unit, onEr
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         // Sem a marca "; wv": alguns provedores (ex.: Google) recusam login dentro de WebView identificado.
-                        settings.userAgentString = dev.fluwy.app.browser.BrowserWebConfig.userAgent(settings.userAgentString)
+                        dev.fluwy.app.browser.BrowserIdentity.apply(this)
                         android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                         webViewClient = object : WebViewClient() {
                             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = check(request.url.toString())
                             override fun onPageStarted(view: WebView, u: String?, favicon: Bitmap?) { if (check(u)) view.stopLoading() }
+                            override fun onPageFinished(view: WebView, u: String?) { u?.let { dev.fluwy.app.browser.checkGoogleRejected(view, it) } }
                         }
                         loadUrl(url)
                     }

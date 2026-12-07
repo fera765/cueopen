@@ -126,7 +126,7 @@ internal fun AgentRunner.systemPrompt(
     val knowledge = linceContext.knowledge
     val notes = linceContext.notes
     val date = SimpleDateFormat("EEEE, d 'de' MMMM 'de' yyyy", Locale("pt", "BR")).format(Date())
-    return run {
+    return (run {
         val requestedCaps = if (allowDeviceTools) agent?.deviceCaps.orEmpty() else emptyList()
         val grantedCaps = requestedCaps.filter { dev.fluwy.app.device.DeviceCaps.granted(ctx, it) }
         val allDeviceTools = dev.fluwy.app.device.DeviceCapPolicy.availableTools(requestedCaps, grantedCaps)
@@ -408,6 +408,9 @@ internal fun AgentRunner.systemPrompt(
                 "se_continuous" to (session.continuous),
             ),
         )
+    }).let { base ->
+        // Persona do Fluwy: só no chat fixo do app (não infla o prompt dos outros chats).
+        if (dev.fluwy.app.data.FluwyChat.isFluwy(session.id)) base + "\n\n" + dev.fluwy.app.prompts.Prompts.render("fluwy.persona") else base
     }
 }
 

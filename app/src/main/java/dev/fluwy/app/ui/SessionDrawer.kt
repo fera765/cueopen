@@ -73,7 +73,7 @@ internal fun SessionDrawer(nav: NavController, sessions: List<Session>, agents: 
     var query by remember { mutableStateOf("") }
     // Sessões de subagentes são detalhes internos da tarefa pai, nunca chats independentes na navegação.
     val filtered = remember(sessions, query) {
-        sessions.filterNot { it.title.startsWith("[Worker ", ignoreCase = true) || it.title.startsWith("[Workflow]") || it.sectionId != null || it.squadParentId != null }
+        sessions.filterNot { dev.fluwy.app.data.FluwyChat.isFluwy(it.id) || it.title.startsWith("[Worker ", ignoreCase = true) || it.title.startsWith("[Workflow]") || it.sectionId != null || it.squadParentId != null }
             .filter { query.isBlank() || it.title.contains(query, true) }
             .sortedByDescending { it.updatedAt }
     }
@@ -208,6 +208,11 @@ internal fun SessionDrawer(nav: NavController, sessions: List<Session>, agents: 
             dismissButton = { TextButton({ confirmBulk = false }) { Text("Cancelar") } },
         )
         LazyColumn(Modifier.weight(1f)) {
+            // Fluwy fixo no topo (fora da seleção em lote).
+            if (!selecting) item(key = "fluwy-app") {
+                FluwyChatRow(sessions.firstOrNull { dev.fluwy.app.data.FluwyChat.isFluwy(it.id) }) { onClose(); openFluwyChat(nav) }
+                Spacer(Modifier.height(6.dp))
+            }
             // Seções só aparecem quando existem (criadas pelo chat).
             if (sections.isNotEmpty()) {
                 item { SectionLabel("Seções") }
