@@ -400,6 +400,7 @@ fun previewOf(i: dev.fluwy.app.data.ChatItem): String = when (i) {
     is dev.fluwy.app.data.ChatItem.Media -> "🖼 " + (i.caption.ifBlank { java.io.File(i.path).name })
     is dev.fluwy.app.data.ChatItem.Cards -> "🗂 " + (i.title.ifBlank { "${i.items.size} resultado(s)" })
     is dev.fluwy.app.data.ChatItem.Audio -> "🔊 " + i.text
+    is dev.fluwy.app.data.ChatItem.UiKit -> "📊 " + i.title.ifBlank { "Painel" }
     is dev.fluwy.app.data.ChatItem.PixQr -> "💠 Pix " + (if (i.cents > 0) dev.fluwy.app.vault.PixRules.money(i.cents) else "valor livre")
 }.lineSequence().firstOrNull().orEmpty()
 

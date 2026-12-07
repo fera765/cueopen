@@ -174,7 +174,7 @@ internal suspend fun AgentRunner.browserTools(inv: ToolInvocation): String? = wi
         "browser_new_tab" -> browserFor(sessionId).newTab(SecretVault.resolve(sessionId, s("url")))
         "browser_select_tab" -> browserFor(sessionId).selectTabForAgent(s("tab_id"))
         "browser_close_tab" -> browserFor(sessionId).closeTabForAgent(s("tab_id"))
-        "reply_audio", "notify", "show_cards", "cofre_listar", "pix_qr" -> extraOutputTool(sessionId, call.name, a)
+        "reply_audio", "notify", "show_cards", "show_ui", "cofre_listar", "pix_qr" -> extraOutputTool(sessionId, call.name, a)
         "conectores_listar" -> dev.fluwy.app.connectors.HubConnectors.list(store)
         "conector_acoes" -> {
             // Mesma ação já detalhada nesta conversa: só o schema compacto (evita gastar tokens repetindo a lista).

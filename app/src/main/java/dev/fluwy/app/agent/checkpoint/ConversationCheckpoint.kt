@@ -67,5 +67,5 @@ object ConversationRevert {
 
     /** Ferramentas cujo efeito é só local (desfeito pelo checkpoint): não entram no aviso. */
     private val LOCAL_TOOLS = setOf("file_write", "file_edit", "file_read", "file_list", "file_search", "shell", "notes_write",
-        "notes_read", "plan", "update_plan", "exploration_note", "show_cards", "model_switch", "memory_save", "memory_delete")
+        "notes_read", "plan", "update_plan", "exploration_note", "show_cards", "show_ui", "model_switch", "memory_save", "memory_delete")
 }
