@@ -51,7 +51,7 @@ internal suspend fun nodeAtendente(c: WfCall): NodeResult {
         val arr = (Json.parseToJsonElement(out) as? JsonObject)?.get("results") as? kotlinx.serialization.json.JsonArray ?: return@runCatching ""
         arr.mapNotNull { it as? JsonObject }.joinToString("\n") { m ->
             val me = m["from_me"]?.toString() == "true"
-            (if (me) "Atendente: " else "Cliente: ") + (m["text"]?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }.orEmpty()).take(500)
+            (if (me) "Atendente: " else "Cliente: ") + (m["text"]?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }.orEmpty())
         }
     }.getOrDefault("")
     val handoffWords = r("handoff").split('|').map { it.trim() }.filter { it.isNotEmpty() }
@@ -90,7 +90,7 @@ internal suspend fun nodeAtendente(c: WfCall): NodeResult {
             appendLine(goal)
             appendLine(dev.fluwy.app.prompts.Prompts.render("workflow.7", mapOf<String, Any?>("lb" to "{{")))
             val kb = r("knowledge").trim()
-            if (kb.isNotBlank()) { appendLine("\n### Base de conhecimento\n" + kb.take(30_000)) }
+            if (kb.isNotBlank()) { appendLine("\n### Base de conhecimento\n" + kb) }
             // Base do fluxo soma à do nó: o atendente continua especialista só nesse conteúdo.
             flowKnowledgeBlock(w).takeIf { it.isNotBlank() }?.let { appendLine(it) }
             if (history.isNotBlank()) appendLine("\n### Conversa até agora\n$history")
@@ -99,7 +99,7 @@ internal suspend fun nodeAtendente(c: WfCall): NodeResult {
         }
         reply = ""
         for (attempt in 0..1) {
-            reply = runCatching { app.llm.quick(prompt, maxTokens = 600, conversationId = "atendente-${w.id}-${chat.hashCode()}") }.getOrDefault("").trim()
+            reply = runCatching { WfAiRun.quick(prompt, conversationId = "atendente-${w.id}-${chat.hashCode()}") }.getOrDefault("").trim()
             if (reply.isNotBlank()) break
             kotlinx.coroutines.delay(1500)
         }

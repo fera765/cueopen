@@ -170,7 +170,7 @@ object WfCatalog {
         WfNodeType("ai", "IA (texto)", CAT_AI, "Uma chamada rápida ao modelo, sem ferramentas: resumir, traduzir, classificar, formatar ou extrair dados do que veio antes.", 0xFF9B7BFF, "ai",
             fields = listOf(
                 WfField("prompt", "Instrução", WfField.Kind.MULTILINE, "Inclua os dados com {{prev}} ou {{id.campo}}. $TEMPLATE_HINT", required = true),
-                WfField("maxTokens", "Tamanho máximo da resposta (tokens)", WfField.Kind.NUMBER, default = "800"),
+                WfField("maxTokens", "Tamanho máximo da resposta (opcional)", WfField.Kind.NUMBER, "Vazio = o máximo que o modelo suporta. Só vale um valor maior que esse."),
             )),
         WfNodeType("ai_decide", "Decisão por IA", CAT_AI, "A IA julga o item pelos seus critérios (ex.: \"precisa de resposta?\", \"é comercial?\") e segue por sim ou não, com o motivo.", 0xFFB06BFF, "decide",
             fields = listOf(
@@ -182,9 +182,9 @@ object WfCatalog {
             fields = listOf(
                 WfField("prompt", "Instrução", WfField.Kind.MULTILINE, TEMPLATE_HINT, required = true),
                 WfField("agent", "Agente (nome; vazio = padrão)", WfField.Kind.TEXT),
-                WfField("timeout", "Tempo máximo (minutos)", WfField.Kind.NUMBER, default = "15"),
-                WfField("maxSteps", "Máximo de passos", WfField.Kind.NUMBER, "Teto de ações do agente (economiza tokens)", default = "14"),
-                WfField("budget", "Orçamento de tokens", WfField.Kind.NUMBER, "Ao chegar no teto, o agente entrega o que tem", default = "200000"),
+                WfField("timeout", "Tempo máximo (minutos)", WfField.Kind.NUMBER, default = "20"),
+                WfField("maxSteps", "Máximo de passos (opcional)", WfField.Kind.NUMBER, "Vazio = ${WfAiBudget.AGENT_STEPS} (adequado a pesquisa). Valores menores são ignorados."),
+                WfField("budget", "Orçamento de tokens (opcional)", WfField.Kind.NUMBER, "Vazio = sem teto prático; o tempo máximo controla a execução."),
             )),
         WfNodeType("webapi", "Web API do hub", CAT_APPS, "Chama uma Web API do API Hub (ex.: whatsapp_send_text, whatsapp_messages) e devolve o JSON. Ações externas (enviar, apagar) rodam de verdade só no fluxo publicado; no teste são validadas sem enviar.", 0xFF25D366, "http",
             fields = listOf(
