@@ -30,6 +30,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -67,6 +68,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun SessionDrawer(nav: NavController, sessions: List<Session>, agents: List<AgentProfile>, connectedConnectorCount: Int, drawerOpen: Boolean, onClose: () -> Unit, onNew: () -> Unit) {
     val c = Fluwy.c
@@ -87,6 +89,8 @@ internal fun SessionDrawer(nav: NavController, sessions: List<Session>, agents: 
     androidx.compose.runtime.LaunchedEffect(drawerOpen) { if (!drawerOpen) exitSelection() }
     androidx.activity.compose.BackHandler(enabled = selecting && drawerOpen) { exitSelection() }
     fun go(r: String) { onClose(); nav.navigate(r) }
+    var confirmClearFluwy by remember { mutableStateOf(false) }
+    if (confirmClearFluwy) ClearFluwyChatDialog { confirmClearFluwy = false }
     val skillList by FluwyApp.instance.skills.skills.collectAsState()
     val skillCount = skillList.size
     Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp)) {
@@ -97,7 +101,10 @@ internal fun SessionDrawer(nav: NavController, sessions: List<Session>, agents: 
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
             .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(c.accentSoft.copy(alpha = if (c.dark) 0.22f else 0.85f), c.surface)))
             .border(1.dp, c.line, RoundedCornerShape(22.dp)).padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // Toque abre o chat do Fluwy; toque longo oferece limpar a conversa.
+            Row(Modifier.clip(RoundedCornerShape(14.dp)).combinedClickable(
+                onClick = { onClose(); openFluwyChat(nav) }, onLongClick = { confirmClearFluwy = true }),
+                verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(46.dp).clip(CircleShape).background(c.bg.copy(alpha = 0.7f)), contentAlignment = Alignment.Center) {
                     AnimatedAgentFace(Color(general.color), general.face, 32.dp)
                 }
@@ -159,13 +166,33 @@ internal fun SessionDrawer(nav: NavController, sessions: List<Session>, agents: 
             DrawerShortcut(Icons.Rounded.Computer, "Linux", tint = 0xFF64748B) { go("sandbox") },
             DrawerShortcut(Icons.Rounded.AccountBalanceWallet, "Cofre", tint = 0xFF9945FF) { go("vault") },
         )
-        shortcuts.chunked(5).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                row.forEach { sc -> ShortcutTile(sc, Modifier.weight(1f)) }
-                repeat(5 - row.size) { Spacer(Modifier.weight(1f)) }
+        // Atalhos num card recolhível; o estado aberto/fechado fica salvo no aparelho.
+        val drawerPrefs = remember { FluwyApp.instance.getSharedPreferences("drawer_ui", android.content.Context.MODE_PRIVATE) }
+        var shortcutsOpen by remember { mutableStateOf(drawerPrefs.getBoolean("shortcuts_open", true)) }
+        val arrow by androidx.compose.animation.core.animateFloatAsState(if (shortcutsOpen) 180f else 0f, label = "atalhos")
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surface).border(1.dp, c.line, RoundedCornerShape(16.dp))) {
+            Row(Modifier.fillMaxWidth().clickable {
+                shortcutsOpen = !shortcutsOpen; drawerPrefs.edit().putBoolean("shortcuts_open", shortcutsOpen).apply()
+            }.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Atalhos", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Icon(Icons.Rounded.ExpandMore, if (shortcutsOpen) "Recolher atalhos" else "Mostrar atalhos",
+                    Modifier.size(20.dp).rotate(arrow), tint = c.ink3)
             }
-            Spacer(Modifier.height(6.dp))
+            androidx.compose.animation.AnimatedVisibility(shortcutsOpen,
+                enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
+                exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut()) {
+                Column(Modifier.padding(start = 6.dp, end = 6.dp, bottom = 4.dp)) {
+                    shortcuts.chunked(5).forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            row.forEach { sc -> ShortcutTile(sc, Modifier.weight(1f)) }
+                            repeat(5 - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                    }
+                }
+            }
         }
+        Spacer(Modifier.height(10.dp))
         Divider()
         val live by FluwyApp.instance.store.state.collectAsStateWithLifecycle()
         val sections = live.sections.filterNot { it.archived }
@@ -208,11 +235,6 @@ internal fun SessionDrawer(nav: NavController, sessions: List<Session>, agents: 
             dismissButton = { TextButton({ confirmBulk = false }) { Text("Cancelar") } },
         )
         LazyColumn(Modifier.weight(1f)) {
-            // Fluwy fixo no topo (fora da seleção em lote).
-            if (!selecting) item(key = "fluwy-app") {
-                FluwyChatRow(sessions.firstOrNull { dev.fluwy.app.data.FluwyChat.isFluwy(it.id) }) { onClose(); openFluwyChat(nav) }
-                Spacer(Modifier.height(6.dp))
-            }
             // Seções só aparecem quando existem (criadas pelo chat).
             if (sections.isNotEmpty()) {
                 item { SectionLabel("Seções") }

@@ -52,7 +52,7 @@ internal fun AgentRunner.learnTaskEnd(sessionId: String, success: Boolean) {
     scope.launch {
         val reply = runCatching {
             llm.quick(dev.fluwy.app.prompts.Prompts.render("learning.reflect", mapOf(
-                "type" to r.type, "request" to r.request, "trace" to r.trace, "status" to if (r.success) "concluída" else "não concluída")), maxTokens = 1_200)  // 160 não cabia o raciocínio de modelos que pensam: a reflexão vinha vazia
+                "type" to r.type, "request" to r.request, "trace" to r.trace, "status" to if (r.success) "concluída" else "não concluída")), maxTokens = 1_200, conversationId = "$sessionId:learn:reflect:${s.tokensIn + s.tokensOut}")  // 160 não cabia o raciocínio de modelos que pensam: a reflexão vinha vazia
         }.getOrNull()
         runCatching { learning.learn(r, reply) }.onFailure { dev.fluwy.app.diag.ErrorLog.log("learning", it) }
     }

@@ -29,22 +29,16 @@ import dev.fluwy.app.FluwyApp
 import dev.fluwy.app.R
 import dev.fluwy.app.data.ThemeMode
 import dev.fluwy.app.ui.SettingsPage
+import dev.fluwy.app.ui.appicon.AppIconArt
+import dev.fluwy.app.ui.appicon.AppIconCatalog
 import dev.fluwy.app.ui.kit.*
 import dev.fluwy.app.ui.theme.Fluwy
 import kotlinx.coroutines.flow.map
 
 /** Ícones alternativos do launcher: cada um é um activity-alias do AndroidManifest (só um ativo por vez). */
 object AppIcons {
-    class Variant(val id: String, val label: String, val bg: Color, val fg: Int)
-    val all = listOf(
-        Variant("Classic", "Clássico", Color(0xFFF4F1EA), R.drawable.ic_launcher_fg),
-        Variant("Night", "Noite", Color(0xFF141414), R.drawable.ic_launcher_fg_night),
-        Variant("Mint", "Menta", Color(0xFF14A894), R.drawable.ic_launcher_fg_mint),
-        Variant("Grape", "Uva", Color(0xFF7C5CFF), R.drawable.ic_launcher_fg_grape),
-        Variant("Ocean", "Oceano", Color(0xFF2F7CF6), R.drawable.ic_launcher_fg_ocean),
-        Variant("Mono", "Mono", Color(0xFF151515), R.drawable.ic_launcher_fg_mono),
-    )
-    private fun component(ctx: Context, id: String) = ComponentName(ctx.packageName, "dev.fluwy.app.icon.$id")
+    val all get() = AppIconCatalog.all
+    private fun component(ctx: Context, id: String) = ComponentName(ctx.packageName, AppIconCatalog.byId(id).alias)
 
     fun current(ctx: Context): String = all.firstOrNull { v ->
         when (ctx.packageManager.getComponentEnabledSetting(component(ctx, v.id))) {
@@ -94,10 +88,8 @@ fun AppearanceScreen(nav: NavController) = SettingsPage(nav, "Aparência") {
                         Column(Modifier.clip(RoundedCornerShape(16.dp)).clickable { if (v.id != current) pending = v.id }.padding(6.dp),
                             horizontalAlignment = Alignment.CenterHorizontally) {
                             Box(contentAlignment = Alignment.Center) {
-                                Box(Modifier.size(64.dp).clip(RoundedCornerShape(18.dp)).background(v.bg)
-                                    .border(2.dp, if (v.id == current) c.ink else c.line, RoundedCornerShape(18.dp))) {
-                                    Image(painterResource(v.fg), null, Modifier.fillMaxSize())
-                                }
+                                AppIconArt(v, Modifier.size(64.dp).clip(RoundedCornerShape(18.dp))
+                                    .border(2.dp, if (v.id == current) c.ink else c.line, RoundedCornerShape(18.dp)))
                                 if (v.id == current) Box(Modifier.align(Alignment.BottomEnd).offset(4.dp, 4.dp).size(22.dp).clip(CircleShape).background(c.ink),
                                     contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Check, null, Modifier.size(14.dp), tint = c.bg) }
                             }
@@ -113,7 +105,7 @@ fun AppearanceScreen(nav: NavController) = SettingsPage(nav, "Aparência") {
     pending?.let { id ->
         AlertDialog(onDismissRequest = { pending = null }, title = { Text("Trocar o ícone?") },
             text = { Text("Alguns launchers fecham o app ao trocar o ícone. Tarefas em andamento continuam no serviço em segundo plano.") },
-            confirmButton = { TextButton({ runCatching { AppIcons.set(ctx, id) }; current = AppIcons.current(ctx); pending = null }) { Text("Trocar") } },
+            confirmButton = { TextButton({ runCatching { AppIcons.set(ctx, id) }; app.store.updateSettings { it.copy(appIcon = id) }; current = AppIcons.current(ctx); pending = null }) { Text("Trocar") } },
             dismissButton = { TextButton({ pending = null }) { Text("Cancelar") } })
     }
 }

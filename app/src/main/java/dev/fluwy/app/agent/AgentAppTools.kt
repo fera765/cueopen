@@ -147,12 +147,13 @@ private suspend fun AgentRunner.summarizeChat(target: Session, section: dev.fluw
     val kind = if (section != null) "sessão" else "chat"
     // Conversa longa: resume em partes e junta (sem cortar o conteúdo).
     val chunks = full.chunked(40_000)
-    val summaries = chunks.map { c ->
+    val sumKey = "fluwy-app:summary:" + (section?.id ?: target.id)
+    val summaries = chunks.mapIndexed { i, c ->
         llm.quick(Prompts.render("fluwy.summarize", mapOf("kind" to kind, "title" to title,
-            "transcript" to PromptContextPolicy.untrustedBlock("chat_transcript", c, c.length))), maxTokens = 1_500)
+            "transcript" to PromptContextPolicy.untrustedBlock("chat_transcript", c, c.length))), maxTokens = 1_500, conversationId = "$sumKey:$i")
     }
     return if (summaries.size == 1) summaries[0]
-    else llm.quick(Prompts.render("fluwy.summarize_merge", mapOf("title" to title, "parts" to summaries.joinToString("\n\n---\n\n"))), maxTokens = 2_000)
+    else llm.quick(Prompts.render("fluwy.summarize_merge", mapOf("title" to title, "parts" to summaries.joinToString("\n\n---\n\n"))), maxTokens = 2_000, conversationId = "$sumKey:merge")
 }
 
 internal fun AgentRunner.appControlTool(sessionId: String, a: JsonObject): String {

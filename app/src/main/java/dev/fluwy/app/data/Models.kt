@@ -667,6 +667,8 @@ data class Settings(
     val disableThinking: Boolean = true,
     val maxSteps: Int = 1000,
     val theme: ThemeMode = ThemeMode.SYSTEM,
+    /** Ícone escolhido em Aparência (id de AppIconCatalog); a splash desenha este ícone. */
+    val appIcon: String = "Classic",
     val autoApproveCommands: Boolean = true,
     val sandboxPackages: String = SandboxPackageDefaults.DEFAULT,
     val userName: String = "",

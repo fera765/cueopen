@@ -59,7 +59,7 @@ object Mascots {
         else -> legacy[face] ?: builtinIds[face.hashCode().mod(builtinIds.size)]
     }
 
-    fun name(face: String): String = builtins.firstOrNull { it.id == resolveBuiltin(face) }?.name ?: "Mascote"
+    fun name(face: String): String = ShapeMascots.find(face)?.name ?: builtins.firstOrNull { it.id == resolveBuiltin(face) }?.name ?: "Mascote"
 }
 
 /** Pose calculada a partir do tempo: piscadas, olhar, fala. Pura, para ser determinística. */
