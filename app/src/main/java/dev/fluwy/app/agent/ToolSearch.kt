@@ -14,7 +14,7 @@ object ToolSearch {
     data class Doc(val name: String, val description: String, val group: String?, val tokens: List<String>)
     data class Hit(val name: String, val description: String, val group: String?, val score: Double)
 
-    private val STOP = setOf("de", "da", "do", "das", "dos", "o", "a", "os", "as", "no", "na", "nos", "nas", "um", "uma", "uns", "umas",
+    private val STOP = setOf("qualquer", "coisa", "coisas", "algo", "isso", "aquilo", "favor", "preciso", "quero", "de", "da", "do", "das", "dos", "o", "a", "os", "as", "no", "na", "nos", "nas", "um", "uma", "uns", "umas",
         "para", "pra", "com", "e", "em", "que", "por", "ao", "aos", "se", "ou", "meu", "minha", "the", "to", "of", "and", "in", "on", "for", "is")
     private val SUFFIXES = listOf("amente", "mente", "coes", "cao", "soes", "sao", "oes", "ando", "endo", "indo", "ados", "adas", "idos", "idas",
         "ado", "ada", "ido", "ida", "ar", "er", "ir", "as", "es", "os", "is", "a", "e", "o", "s")

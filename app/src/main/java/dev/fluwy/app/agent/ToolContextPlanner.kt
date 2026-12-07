@@ -49,7 +49,7 @@ object ToolContextPlanner {
         "cofre" to setOf("cofre_listar", "pix_qr"),
         "pages" to setOf("page_create", "page_update", "page_read", "page_list"),
         "live" to setOf("live_server"),
-        "wallet" to setOf("wallet_get_address", "wallet_get_balance", "wallet_list_tokens", "wallet_swap",
+        "wallet" to setOf("wallet_request_transfer", "wallet_get_address", "wallet_get_balance", "wallet_list_tokens", "wallet_swap",
             "market_price", "market_candles", "market_liquidity", "market_discover", "market_token_info",
             "trade_set_rule", "trade_list", "trade_cancel", "trade_update_rule"),
         "device" to setOf(
