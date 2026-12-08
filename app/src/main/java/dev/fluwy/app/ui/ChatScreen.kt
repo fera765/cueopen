@@ -503,11 +503,16 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
                                     }.padding(12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                val onInChat = connector.id !in session.disabledConnectors
                                 Column(Modifier.weight(1f)) {
                                     Text(connector.name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                                    Text("Conectado", fontSize = 11.sp, color = c.ink2)
+                                    Text(if (onInChat) "Conectado · ativo neste chat" else "Desligado neste chat", fontSize = 11.sp, color = c.ink2)
                                 }
-                                Icon(Icons.Rounded.ChevronRight, null, tint = c.ink3)
+                                Switch(checked = onInChat, onCheckedChange = { on ->
+                                    app.store.editSession(session.id) { s ->
+                                        s.copy(disabledConnectors = if (on) s.disabledConnectors - connector.id else s.disabledConnectors + connector.id)
+                                    }
+                                })
                             }
                         }
                     }

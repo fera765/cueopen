@@ -363,6 +363,8 @@ data class Session(
     val autoCompact: Boolean = true,
     /** Sessão aberta pelo criador de UI Connectors: só nela as ferramentas connector_* existem. */
     val connectorBuilder: Boolean = false,
+    /** Conectores (ids MCP e ids de UI Connector) desabilitados SÓ neste chat: o agente não os enxerga aqui. Padrão: todos habilitados. */
+    val disabledConnectors: Set<String> = emptySet(),
     /** Sessão aberta pelo "Criar com IA" dos User Scripts: ferramentas userscript_test/userscript_propose. */
     val scriptBuilder: Boolean = false,
     /** Conversa que cria Web APIs do hub. */

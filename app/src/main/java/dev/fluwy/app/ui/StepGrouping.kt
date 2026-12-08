@@ -14,7 +14,7 @@ object StepGrouping {
 
     /** Passos com card próprio (não entram em grupo). */
     val SPECIAL = setOf(dev.fluwy.app.agent.TEAM_MEMBER_STEP, dev.fluwy.app.agent.BuildSquad.STEP, "team_delegate", "team_status",
-        "reply_audio", "page", "login_needed", dev.fluwy.app.agent.HUMAN_VERIFY_STEP)
+        "reply_audio", "page", "login_needed", dev.fluwy.app.agent.INSTALL_CONNECTOR_STEP, dev.fluwy.app.agent.HUMAN_VERIFY_STEP)
 
     fun groupable(i: ChatItem): Boolean = i is ChatItem.Step && i.tool !in SPECIAL
 

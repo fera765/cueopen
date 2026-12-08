@@ -98,7 +98,8 @@ import dev.fluwy.app.agent.AgentRunner.LoopGuards.repeatToolThreshold
 import dev.fluwy.app.agent.AgentRunner.LoopGuards.similar
 
 internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean = true, builder: Boolean = false, connectorEditId: String? = null, sectionId: String? = null,
-                  scriptBuilder: Boolean = false, webApiBuilder: Boolean = false, fluwyApp: Boolean = false) = buildJsonArray {
+                  scriptBuilder: Boolean = false, webApiBuilder: Boolean = false, fluwyApp: Boolean = false,
+                  disabledConnectors: Set<String> = emptySet()) = buildJsonArray {
     if (fluwyApp) appToolSchemas().forEach { add(it) }
     if (webApiBuilder) {
         add(tool("webapi_probe",
@@ -357,6 +358,9 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
         put("allow_multiple", bool("true apenas para substituir todas as ocorrências; padrão false"))
     }, listOf("path", "old_text", "new_text")))
     add(tool("complete_step", "Marca a próxima fase do plano como concluída. Chame ao terminar cada fase, antes de começar a seguinte.", buildJsonObject { put("note", str("O que foi feito")) }))
+    add(tool("install_capability",
+        "Instala no Fluwy uma skill, um conector ou um servidor MCP pedido pelo usuário (ex.: \"set up https://.../SKILL.md\", \"instalar esse mcp https://mcp.site/v1\"). Resolve sozinho: URL de SKILL.md vira skill (e, se o arquivo citar um servidor MCP, instala o conector também); URL de servidor MCP vira conector MCP. A instalação vale no Fluwy inteiro (todos os chats), nunca só neste chat. Conector que peça login mostra um botão no chat para o usuário entrar.",
+        buildJsonObject { put("source", str("O pedido do usuário contendo a URL do SKILL.md ou do servidor MCP")) }, listOf("source")))
     nativeImageTool(stepModel(agentIn))?.let { add(it) }
     add(tool("show_file", "Mostra ao usuário, direto no chat, um arquivo gerado (imagem, SVG, HTML, PDF ou código).", buildJsonObject {
         put("path", str("Caminho do arquivo")); put("caption", str("Legenda curta"))
@@ -699,7 +703,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
     if ("device_accessibility_back" in deviceTools)
         add(tool("device_accessibility_back", "Aciona o Voltar do Android. O snapshot atual deixa de valer.", buildJsonObject {}))
     // Hub de conectores: sempre no chat normal; num Agent, só se ele estiver ativado (padrão: ligado).
-    if (allowMultiAgent) connectorTools().forEach { add(it) }
+    if (allowMultiAgent) dev.fluwy.app.connectors.Connectors.toolDefinitions(store, disabledConnectors).forEach { add(it) }
     // Conectores do hub: 3 ferramentas genéricas que servem para QUALQUER conexão feita no hub (nada por app).
     if (allowMultiAgent && agent?.useConnectorHub != false && dev.fluwy.app.connectors.HubConnectors.available(store)) {
         add(tool("conectores_listar", "Lista os conectores (contas conectadas no hub: Gmail, Notion, GitHub…) disponíveis agora, com o id de cada conexão. Chame quando o pedido envolver um app/serviço externo.", buildJsonObject {}))
