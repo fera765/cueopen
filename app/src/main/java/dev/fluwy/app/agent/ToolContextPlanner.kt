@@ -23,7 +23,7 @@ object ToolContextPlanner {
     val GROUPS: Map<String, Set<String>> = linkedMapOf(
         // Núcleo mínimo (sempre enviado). O resto vem por palavra-chave, uso, modo da sessão, tools_load ou tools_search.
         "core" to setOf("shell", "file_read", "file_write", "file_edit", "web_search", "web_fetch", "ask_user", "finish",
-            "skill_load", "update_plan", "tools_search", "tools_load", "install_capability"),
+            "skill_load", "update_plan", "tools_search", "tools_load"),
         "files_extra" to setOf("file_list", "file_search", "show_file"),
         "browser" to setOf("browser_navigate", "browser_sessions", "browser_read", "browser_snapshot", "browser_click", "browser_type",
             "browser_scroll", "browser_back", "browser_wait_for", "browser_new_tab", "browser_select_tab", "browser_close_tab"),
@@ -32,7 +32,7 @@ object ToolContextPlanner {
         "skills" to setOf("skill_create", "skill_edit"),
         "ui" to setOf("show_cards", "show_ui", "notify", "reply_audio", "image_generate", "agent_set_avatar"),
         "web_extra" to setOf("web_map", "web_crawl", "webapi_list", "webapi_get", "webapi_call"),
-        "connectors" to setOf("conectores_listar", "conector_acoes", "conector_executar"),
+        "connectors" to setOf("conectores_listar", "conector_acoes", "conector_executar", "install_capability"),
         "plan" to setOf("complete_step"),
         "team" to setOf("create_section", "team_delegate", "team_plan", "team_review", "section_done", "team_reassign",
             "team_status", "team_message", "team_peer_message", "team_stop"),
@@ -105,7 +105,7 @@ object ToolContextPlanner {
             "grafico", "tabela", "progresso", "painel", "dashboard", "kpi", "indicador", "metrica", "estatistica", "linha do tempo", "timeline",
             "checklist", "enquete", "votacao", "resumo visual", "relatorio visual", "diff", "contagem regressiva", "cronometro", "galeria", "mapa"),
         "web_extra" to listOf("mapear", "mapeie", "crawl", "rastrear", "todas as paginas", "web api", "webapi", "scraper", "raspar", "site inteiro"),
-        "connectors" to listOf("conector", "conectad", "integrac", "integracao", "app conectado"),
+        "connectors" to listOf("conector", "conectad", "integrac", "integracao", "app conectado", "instalar", "instale", "mcp", "set up", "setup", "skill.md"),
         "team" to listOf("secao", "seção", "equipe", "time de agentes", "squad"),
         // Só CRIAR/editar conector abre o construtor; "use o conector…" vai direto para as ferramentas do conector.
         "connector_builder" to listOf("crie um conector", "criar um conector", "criar conector", "crie o conector", "novo conector", "construa um conector", "construir um conector", "create a connector", "build a connector", "edite o conector", "editar o conector"),
