@@ -23,7 +23,7 @@ object ToolContextPlanner {
     val GROUPS: Map<String, Set<String>> = linkedMapOf(
         // Núcleo mínimo (sempre enviado). O resto vem por palavra-chave, uso, modo da sessão, tools_load ou tools_search.
         "core" to setOf("shell", "file_read", "file_write", "file_edit", "web_search", "web_fetch", "ask_user", "finish",
-            "skill_load", "update_plan", "tools_search", "tools_load"),
+            "skill_load", "update_plan", "tools_search", "tools_load", "install_capability"),
         "files_extra" to setOf("file_list", "file_search", "show_file"),
         "browser" to setOf("browser_navigate", "browser_sessions", "browser_read", "browser_snapshot", "browser_click", "browser_type",
             "browser_scroll", "browser_back", "browser_wait_for", "browser_new_tab", "browser_select_tab", "browser_close_tab"),

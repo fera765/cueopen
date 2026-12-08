@@ -42,9 +42,14 @@ object CompactionSummary {
         // Modelos variam o cabeçalho ("### 1)", "## **1.**", "**1. …**"); exigir o literal "## 1." descartava
         // resumos bons e caía no determinístico.
         val found = (1..8).count { n -> Regex("""(?m)^\s*(?:#+\s*\**|\*\*)\s*$n\s*[.)\-–:]""").containsMatchIn(summary) }
-        if (found < MIN_SECTIONS) return false
         val body = summary.lines().filterNot { it.trimStart().startsWith("#") || it.trimStart().startsWith("- http") }.joinToString(" ").trim()
         if (body.length < 120) return false
+        // Estrutura: idealmente 6 seções numeradas; mas um resumo com ALGUMAS seções (>=3) e corpo substancial
+        // (>=400 chars) também é aceito — modelos nem sempre numeram as 6, e descartá-lo caía no determinístico,
+        // perdendo a síntese do modelo (era o "Resumo inválido/vazio (646 chars)" do diagnóstico). Lista plana sem
+        // cabeçalho nenhum (found=0) continua rejeitada.
+        val enoughStructure = found >= MIN_SECTIONS || (found >= 3 && body.length >= 400)
+        if (!enoughStructure) return false
         return original == null || hasOriginal(summary, original)
     }
 

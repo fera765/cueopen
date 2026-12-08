@@ -162,6 +162,9 @@ class Sandbox(private val ctx: Context) {
         "PATH" to "/system/bin:/system/xbin",
         "CONNECTORS_ROOT" to connectorsDir.absolutePath,
         "SKILLS_ROOT" to File(ctx.filesDir, "skills").absolutePath,
+        // pip no Python do sandbox é "externally-managed" (PEP 668): sem isto, "pip install X" falha na 1ª vez e o
+        // agente precisa repetir com --break-system-packages. A variável faz valer o flag por padrão.
+        "PIP_BREAK_SYSTEM_PACKAGES" to "1",
     )
     private fun terminalProxyEnv(): Map<String, String> {
         val app = FluwyApp.instance
