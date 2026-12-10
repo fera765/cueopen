@@ -32,13 +32,24 @@ internal fun AgentRunner.learnToolResult(sessionId: String, call: ToolCall, raw:
     if (call.name == "skill_load" && !isError) runCatching {
         (lenient.parseToJsonElement(call.argsJson) as JsonObject)["name"]?.jsonPrimitive?.contentOrNull?.let { learning.skillLoaded(sessionId, it) }
     }
-    return hint
+    // Quebra-loop: a mesma ferramenta falhando com o mesmo erro repetidas vezes recebe uma nota forçando mudança de
+    // abordagem (Reflexion/CRITIC); um sucesso zera o contador da ferramenta.
+    val loopNote = runCatching {
+        if (isError) {
+            val n = dev.fluwy.app.agent.learning.LoopBreaker.recordFailure(sessionId, dev.fluwy.app.agent.learning.LoopBreaker.fingerprint(call.name, raw))
+            if (dev.fluwy.app.agent.learning.LoopBreaker.shouldBreak(n))
+                dev.fluwy.app.prompts.Prompts.render("learning.loop", mapOf("tool" to call.name, "count" to n.toString()))
+            else null
+        } else { dev.fluwy.app.agent.learning.LoopBreaker.recordSuccess(sessionId, call.name); null }
+    }.getOrNull()
+    return listOfNotNull(hint, loopNote).joinToString("\n\n").ifBlank { null }
 }
 
 /** Fim da tarefa: reflexão curta e assíncrona no modelo rápido; a lição passa pela guarda de segurança antes de ser gravada. */
 internal fun AgentRunner.learnTaskEnd(sessionId: String, success: Boolean) {
     val s = store.session(sessionId) ?: return
     val agent = store.agent(s.agentId)
+    runCatching { dev.fluwy.app.agent.learning.LoopBreaker.clear(sessionId) }
     runCatching { dev.fluwy.app.evolution.Evolution.onTaskEnd(sessionId, success, s.tokensIn + s.tokensOut) }.onFailure { dev.fluwy.app.diag.ErrorLog.log("evolution", it, "fim da tarefa") }
     val r0 = runCatching { learning.endTask(sessionId, lastUserText(s), success, stepModel(agent, sessionId)) }
     runCatching {
