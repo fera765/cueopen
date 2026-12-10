@@ -1033,5 +1033,19 @@
         "url"
       ]
     }
+  },
+  {
+    "slug": "proxy_pool",
+    "name": "Proxy Pool (fonte)",
+    "description": "Fonte de proxies do pool. Edite a URL (urlTemplate) para o seu provedor ou lista propria: uma linha por proxy no formato host:port (ou scheme://host:port). O Fluwy valida e usa os que estiverem vivos. Nao captura proxies de terceiros.",
+    "urlTemplate": "https://raw.githubusercontent.com/USUARIO/REPO/main/proxies.txt",
+    "code": "const t = document.body ? document.body.innerText : '';\nconst lines = t.split(/\\r?\\n/).map(s => s.trim()).filter(l => l && l.indexOf(':') > 0 && /\\d/.test(l));\nreturn { count: lines.length, results: lines.map(l => ({ proxy: l })) };",
+    "params": [],
+    "waitFor": "",
+    "desktop": false,
+    "inject": [],
+    "sensitive": false,
+    "builtin": true,
+    "source": "builtin"
   }
 ]

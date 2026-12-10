@@ -239,7 +239,9 @@ class FluwyApp : Application() {
             ProxyScope.BROWSER -> store.settings.browserProxyId
             ProxyScope.TERMINAL -> store.settings.terminalProxyId
             ProxyScope.AGENT_API -> store.settings.agentApiProxyId
-        } ?: return base
+            // Sem perfil escolhido para o escopo: o pool do API Hub (se ligado) é o proxy padrão — integra tudo (API
+            // Hub, agente, browser-http) ao pool. Um perfil explícito continua tendo prioridade sobre o pool.
+        } ?: return dev.fluwy.app.proxy.ProxyPool.applyIfEnabled(base)
         val profile = proxyStore.profiles().firstOrNull { it.id == selectedId }
             ?: throw IOException("O perfil de proxy selecionado para $scope não existe mais.")
         val validation = ProxyValidator.validate(profile, scope)

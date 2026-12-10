@@ -216,6 +216,7 @@ fun SettingsDeviceScreen(nav: NavController) = SettingsPage(nav, "Computador") {
 fun SettingsNetworkScreen(nav: NavController) = SettingsPage(nav, "Rede e proxy") {
     KitHeader("Rede")
     KitGroup { KitRow("Proxy", Icons.Rounded.SettingsEthernet, KitHue.Blue, "Perfis para Browser, Terminal e Agent/API", chevron = true) { nav.navigate("proxy") } }
+    KitGroup { KitRow("Proxy · Pool", Icons.Rounded.Dns, KitHue.Green, "Pool de proxies (via API Hub), validação, rotativo/estático", chevron = true) { nav.navigate("proxy/pool") } }
     KitHeader("Downloads do browser")
     dev.fluwy.app.ui.settings.BrowserDownloadSettings()
 }
