@@ -432,6 +432,10 @@ internal suspend fun AgentRunner.runTool(
             return ToolResult("Arquivo exibido no chat.")
         }
         "finish" -> {
+            // Fase 3: verificação antes de concluir (uma vez por tarefa, só quando houve trabalho verificável).
+            val usedTools = store.session(sessionId)?.items?.mapNotNull { (it as? ChatItem.Step)?.tool }.orEmpty()
+            if (dev.fluwy.app.agent.learning.PreFinishVerify.shouldNudge(sessionId, usedTools))
+                return ToolResult(dev.fluwy.app.prompts.Prompts.render("learning.pre_finish", emptyMap()))
             (store.session(sessionId)?.items?.lastOrNull { it is ChatItem.Plan } as? ChatItem.Plan)?.let { p ->
                 store.replaceItem(sessionId, p.copy(phases = p.phases.map { it.copy(done = true) }))
             }
