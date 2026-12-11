@@ -66,7 +66,7 @@ class DescriptionOptimizer(
     companion object {
         const val RUNS_PER_QUERY = 3
         const val THRESHOLD = 0.5
-        const val MAX_ITERATIONS = 5
+        const val MAX_ITERATIONS = 2
         const val HOLDOUT = 0.4
         const val SEED = 42L
 

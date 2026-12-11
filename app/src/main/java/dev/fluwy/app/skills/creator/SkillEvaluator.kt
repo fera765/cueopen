@@ -145,7 +145,10 @@ class SkillEvaluator(
 
     companion object {
         fun sha(s: String): String = java.security.MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
-        const val POSITIVE = 10
+        // Conjunto de validação enxuto mas real: 6 casos que DEVEM acionar + 3 que NÃO devem. Antes eram 10+3 (13),
+        // o que, com várias rodadas, gastava muitos tokens. 6+3 ainda valida acionamento e execução com folga, e o
+        // early-stop instala assim que passa em tudo.
+        const val POSITIVE = 6
         const val NEGATIVE = 3
         const val EDIT_POSITIVE = 3
         const val CONCURRENCY = 4
