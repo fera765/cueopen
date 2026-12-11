@@ -106,7 +106,13 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
     }
     // Teto explícito (fluxos, workers) vale mesmo acima do limite do chat; antes era cortado para o padrão (14) e os fluxos paravam sem entregar.
     val maxSteps0 = (maxStepsOverride ?: store.settings.maxSteps).coerceIn(1, maxOf(store.settings.maxSteps, maxStepsOverride ?: 0, 1))
-    val maxSteps = if (sessionId in finalDelivery) maxSteps0.coerceAtMost(15) else maxSteps0
+    // Fluxos de criação (API Hub, conector, script) precisam de muitos passos (pesquisar, montar, validar, paginar,
+    // testar) — não devem parar no teto do chat. Piso generoso para não cair no "Limite de N passos" no meio da criação.
+    val builderFlow = store.session(sessionId)?.let { it.webApiBuilder || it.connectorBuilder || it.scriptBuilder } == true
+    val maxSteps = run {
+        val base = if (sessionId in finalDelivery) maxSteps0.coerceAtMost(15) else maxSteps0
+        if (builderFlow) maxOf(base, 120) else base
+    }
     val sectionMember = store.session(sessionId)?.let { s -> s.sectionId != null && store.section(s.sectionId)?.sessionId != sessionId } == true
     val startingTokens = store.session(sessionId)?.let { it.tokensIn + it.tokensOut } ?: 0L
     val startingOut = store.session(sessionId)?.tokensOut ?: 0L

@@ -240,9 +240,13 @@ fun Composer(
                 onSend = {
                     engine.cancel()
                     val (next, piece) = dictation.send()
-                    dictation = next; voiceMessage = null
+                    dictation = next.close(); voiceMessage = null // enviar encerra o ditado e fecha a caixa
                     insertDictated(piece)
                     val msg = editor.text.trim()
+                    // Limpa a textarea ao enviar o ditado. Sem isto o texto ficava na caixa (o value do pai podia
+                    // seguir vazio, então o efeito de sincronização não disparava e o editor mantinha o texto ditado).
+                    editor = TextFieldValue("")
+                    onChange("")
                     if (msg.isNotEmpty() || files.isNotEmpty()) { onSend(msg.ifBlank { "Segue o conteúdo no arquivo anexado." }, files); files = emptyList() }
                 },
                 onLang = {
