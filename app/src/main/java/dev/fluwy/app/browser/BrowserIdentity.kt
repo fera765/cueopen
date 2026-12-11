@@ -75,7 +75,38 @@ object BrowserIdentity {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
                 WebViewCompat.addDocumentStartJavaScript(v, identityJs(chrome), setOf("*"))
         }
+        // Browser mudo por padrão: os agentes abrem vídeos/músicas e o som atrapalha o usuário. Só injeta quando a
+        // config estiver ligada (padrão). Se o usuário pedir áudio, basta desligar `browserMuted` e não injetamos.
+        runCatching {
+            val muted = runCatching { dev.fluwy.app.FluwyApp.instance.store.state.value.settings.browserMuted }.getOrDefault(true)
+            if (muted && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
+                WebViewCompat.addDocumentStartJavaScript(v, MUTE_JS, setOf("*"))
+        }
     }
+
+    /**
+     * Força volume 0 / muted em todo <video>/<audio> (inclusive os criados depois, via MutationObserver e hooks de
+     * play/volumechange) e suspende contextos Web Audio novos. Roda no início do documento, antes dos scripts da página.
+     * Reaplica se o site tentar desmutar. Leve e tolerante a erro.
+     */
+    private val MUTE_JS = """
+        (function(){
+          try {
+            function mute(el){ try { el.muted = true; el.volume = 0; el.setAttribute('muted',''); } catch(e){} }
+            function sweep(){ try { var l = document.querySelectorAll('video,audio'); for (var i=0;i<l.length;i++) mute(l[i]); } catch(e){} }
+            try { var op = HTMLMediaElement.prototype.play; HTMLMediaElement.prototype.play = function(){ mute(this); return op.apply(this, arguments); }; } catch(e){}
+            document.addEventListener('play', function(e){ if (e.target && e.target.muted === false) mute(e.target); }, true);
+            document.addEventListener('volumechange', function(e){ if (e.target && (e.target.volume > 0 || e.target.muted === false)) mute(e.target); }, true);
+            try { new MutationObserver(sweep).observe(document.documentElement || document, { childList:true, subtree:true }); } catch(e){}
+            document.addEventListener('DOMContentLoaded', sweep, true);
+            sweep();
+            try {
+              var AC = window.AudioContext || window.webkitAudioContext;
+              if (AC) { var or = AC.prototype.resume; AC.prototype.resume = function(){ try { this.suspend(); } catch(e){} return Promise.resolve(); }; }
+            } catch(e){}
+          } catch(e){}
+        })();
+    """.trimIndent()
 
     /**
      * Sec-CH-UA sem "Android WebView" via WebSettingsCompat.setUserAgentMetadata (androidx.webkit,

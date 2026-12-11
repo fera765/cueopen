@@ -467,6 +467,7 @@ class BrowserHost(internal val appCtx: Context, internal val sessionId: String =
         fun clearSessionData(context: Context, sessionId: String) {
             val persistence = BrowserSessionPersistence(context, sessionId)
             clearSessionData(context, persistence.profileName, persistence)
+            runCatching { BrowserLiveState.clear(context, sessionId) }
         }
 
         internal fun clearSessionData(context: Context, profileName: String, persistence: BrowserSessionPersistence) {
@@ -727,6 +728,20 @@ class BrowserHost(internal val appCtx: Context, internal val sessionId: String =
             val c = android.graphics.Canvas(bmp); c.scale(scale, scale); v.draw(c)
             java.io.ByteArrayOutputStream().use { out -> bmp.compress(Bitmap.CompressFormat.JPEG, 70, out); out.toByteArray() }
         }.getOrNull().also { bmp.recycle() }
+    }
+
+    @Volatile private var lastLiveMs = 0L
+    /** Atualiza o estado vivo do chat (URL + snapshot) para o card "Computador". Throttle p/ não capturar demais. */
+    internal fun refreshLiveState() {
+        val now = System.currentTimeMillis()
+        if (now - lastLiveMs < 1500) return
+        lastLiveMs = now
+        netScope.launch {
+            val url = runCatching { currentUrl() }.getOrNull().orEmpty()
+            if (!url.startsWith("http")) return@launch
+            val jpg = runCatching { captureJpeg(maxSide = 640) }.getOrNull()
+            runCatching { BrowserLiveState.update(appCtx, sessionId, url, jpg) }
+        }
     }
 
     suspend fun read(maxChars: Int = 9000, trackRepeat: Boolean = true): String {

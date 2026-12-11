@@ -306,8 +306,13 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
             // Chat da seção (coordenador): mostra o time trabalhando ao vivo no lugar do "computador".
             val teamSection = app.store.section(session.sectionId)?.takeIf { it.sessionId == sessionId }
             if (teamSection != null) TeamLiveStrip(teamSection, nav)
-            else AnimatedVisibility(running || act.kind != Activity.Kind.IDLE || (plan != null && plan.phases.any { !it.done })) {
-                LiveComputerCard(act, agent?.name ?: "Fluwy Bot", plan, active = running) { nav.navigate("computer/$sessionId") }
+            else {
+              // Mantém o card visível também quando há estado de browser salvo deste chat (snapshot persistido),
+              // mesmo com o agente ocioso ou após reiniciar o app — o dot só pulsa quando está trabalhando.
+              val hasBrowserState = dev.fluwy.app.browser.BrowserLiveState.states.collectAsState().value[sessionId] != null
+              AnimatedVisibility(running || act.kind != Activity.Kind.IDLE || hasBrowserState || (plan != null && plan.phases.any { !it.done })) {
+                LiveComputerCard(act, agent?.name ?: "Fluwy Bot", plan, active = running, sessionId = sessionId) { nav.navigate("computer/$sessionId") }
+              }
             }
             mediaOpen?.let { p -> MediaDialog(java.io.File(p)) { mediaOpen = null } }
             run {

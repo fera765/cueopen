@@ -686,6 +686,9 @@ data class Settings(
     val browserProxyId: String? = null,
     val terminalProxyId: String? = null,
     val agentApiProxyId: String? = null,
+    /** Browser do Fluwy mudo por padrão: vídeos/músicas que os agentes abrem não tocam som e não atrapalham o usuário.
+     *  Só sai do mudo quando o usuário pedir (desliga esta opção). */
+    val browserMuted: Boolean = true,
 )
 
 @Serializable

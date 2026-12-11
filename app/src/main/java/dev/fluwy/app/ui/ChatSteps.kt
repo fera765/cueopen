@@ -2,6 +2,12 @@ package dev.fluwy.app.ui
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.*
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -391,23 +397,41 @@ fun shareText(ctx: android.content.Context, text: String) {
  * sempre atualizadas (o agente marca cada fase com complete_step).
  */
 @Composable
-internal fun LiveComputerCard(a: Activity, name: String, plan: ChatItem.Plan?, active: Boolean, onClick: () -> Unit) {
+internal fun LiveComputerCard(a: Activity, name: String, plan: ChatItem.Plan?, active: Boolean, sessionId: String, onClick: () -> Unit) {
     val c = Fluwy.c
+    val ctx = LocalContext.current
     var expanded by remember { mutableStateOf(false) }
+    // Estado vivo do browser DESTE chat (persistido): site aberto + snapshot. Nunca reflete outro chat.
+    LaunchedEffect(sessionId) { dev.fluwy.app.browser.BrowserLiveState.prime(ctx, sessionId) }
+    val liveMap by dev.fluwy.app.browser.BrowserLiveState.states.collectAsState()
+    val live = liveMap[sessionId]
+    val browserMode = live != null && live.url.startsWith("http")
+    val snap = remember(live?.snapshotPath, live?.updatedAt) {
+        live?.snapshotPath?.let { p -> runCatching { android.graphics.BitmapFactory.decodeFile(p) }.getOrNull() }
+    }
     val label = when (a.kind) {
         Activity.Kind.TERMINAL -> "Usando Terminal"; Activity.Kind.BROWSER -> "Usando Browser"
         Activity.Kind.EDITOR -> "Usando Editor"; Activity.Kind.SEARCH -> "Pesquisando"
         Activity.Kind.IDLE -> if (active) "Pensando" else "Pausado"; else -> "Pensando"
     }
     val icon = when (a.kind) { Activity.Kind.TERMINAL -> Icons.Rounded.Terminal; Activity.Kind.BROWSER -> Icons.Rounded.Language; Activity.Kind.EDITOR -> Icons.Rounded.EditNote; else -> Icons.Rounded.Computer }
+    val title = if (browserMode) "Acessando ${live!!.host.ifBlank { "site" }}" else "Computador de $name"
+    // Dot pulsante quando o agente está trabalhando: verde no browser, laranja quando em espera/aguardando.
+    val working = active
+    val waiting = a.kind == Activity.Kind.IDLE || a.detail.contains("aguard", true) || a.detail.contains("espera", true)
+    val dotColor = if (waiting) Color(0xFFFF9800) else Color(0xFF22C55E)
+    val pulse = rememberInfiniteTransition(label = "pulse")
+    val dotAlpha by pulse.animateFloat(1f, 0.25f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "dotAlpha")
     Column(Modifier.padding(horizontal = 12.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.surface).border(1.dp, c.line, RoundedCornerShape(18.dp))) {
         Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(width = 56.dp, height = 40.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF0F1115)), contentAlignment = Alignment.Center) {
-                Icon(icon, null, tint = Color(0xFFFF8A63), modifier = Modifier.size(20.dp))
+                if (snap != null) Image(snap.asImageBitmap(), "Página aberta", Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                else Icon(icon, null, tint = Color(0xFFFF8A63), modifier = Modifier.size(20.dp))
+                if (working) Box(Modifier.align(Alignment.TopEnd).padding(3.dp).size(8.dp).alpha(dotAlpha).clip(androidx.compose.foundation.shape.CircleShape).background(dotColor))
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("Computador de $name", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text(title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("$label${if (a.detail.isNotBlank()) " · " + a.detail else ""}", fontSize = 12.sp, color = c.ink3, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Icon(Icons.Rounded.OpenInFull, null, tint = c.ink3, modifier = Modifier.size(18.dp))

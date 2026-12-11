@@ -222,6 +222,7 @@ internal fun BrowserHost.createView(ctx: Context, tab: BrowserTab): WebView {
             installSnapshotInstrumentation(view)
             installNetworkInstrumentation(view)
             persistWebViewState(tab, view)
+            runCatching { refreshLiveState() } // card "Computador": site + snapshot ao vivo deste chat (persistido)
             // grava o login no disco a cada página carregada: sobrevive a o app ser morto pelo Android
             runCatching { cookieManagerFor(view).flush() }
             // User Scripts do usuário (seção Browser) que valem para este domínio/agente.
@@ -234,6 +235,7 @@ internal fun BrowserHost.createView(ctx: Context, tab: BrowserTab): WebView {
             // SPA (pushState) muda a URL sem recarregar: scripts com filtro de caminho podem passar a valer.
             // O envelope evita injeção duplicada no mesmo documento.
             if (!isReload) runCatching { BrowserFeatures.applyUserScripts(view, url, sessionId) }
+            runCatching { refreshLiveState() } // SPA muda a URL sem recarregar: atualiza o card também
             checkGoogleRejected(view, url)
             // Desafio resolvido costuma só trocar a URL (sem onPageFinished): grava o cookie de liberação já.
             runCatching { cookieManagerFor(view).flush() }

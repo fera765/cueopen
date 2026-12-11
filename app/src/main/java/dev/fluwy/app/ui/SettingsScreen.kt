@@ -217,6 +217,21 @@ fun SettingsNetworkScreen(nav: NavController) = SettingsPage(nav, "Rede e proxy"
     KitHeader("Rede")
     KitGroup { KitRow("Proxy", Icons.Rounded.SettingsEthernet, KitHue.Blue, "Perfis para Browser, Terminal e Agent/API", chevron = true) { nav.navigate("proxy") } }
     KitGroup { KitRow("Proxy · Pool", Icons.Rounded.Dns, KitHue.Green, "Pool de proxies (via API Hub), validação, rotativo/estático", chevron = true) { nav.navigate("proxy/pool") } }
+    KitHeader("Browser")
+    run {
+        val app = FluwyApp.instance
+        val st by app.store.state.collectAsStateWithLifecycle()
+        val c = Fluwy.c
+        KitGroup {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Silenciar áudio do browser", fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = c.ink)
+                    Text("Vídeos e músicas que os agentes abrem não tocam som. Desligue só se quiser ouvir o áudio.", fontSize = 12.sp, color = c.ink2)
+                }
+                Switch(checked = st.settings.browserMuted, onCheckedChange = { on -> app.store.updateSettings { it.copy(browserMuted = on) } })
+            }
+        }
+    }
     KitHeader("Downloads do browser")
     dev.fluwy.app.ui.settings.BrowserDownloadSettings()
 }
