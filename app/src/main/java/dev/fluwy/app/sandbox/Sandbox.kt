@@ -126,6 +126,15 @@ class Sandbox(private val ctx: Context) {
         return when {
             // Skills: bind de filesDir/skills em /root/skills (ver init-sandbox.sh).
             p == "/root/skills" || p.startsWith("/root/skills/") -> File(ctx.filesDir, "skills/" + p.removePrefix("/root/skills").trimStart('/'))
+            // HyperFrames (motor do Fluwy Video) pré-provisionado: bind de filesDir/hyperframes em /root/hyperframes.
+            p == "/root/hyperframes" || p.startsWith("/root/hyperframes/") -> File(ctx.filesDir, "hyperframes/" + p.removePrefix("/root/hyperframes").trimStart('/'))
+            // Workspaces de TODOS os chats: /root/chats/<id>/... → chat-environments/<id>/public/...
+            // Dá ao agente principal (Fluwy) acesso aos arquivos gerados em qualquer sessão.
+            p == "/root/chats" || p.startsWith("/root/chats/") -> {
+                val rel = p.removePrefix("/root/chats").trimStart('/')
+                if (rel.isEmpty()) environmentsDir
+                else File(File(environmentsDir, safeId(rel.substringBefore('/'))), "public/" + rel.substringAfter('/', ""))
+            }
             p.startsWith("/root/") || p == "/root" -> File(publicFor(sessionId), p.removePrefix("/root").trimStart('/'))
             p.startsWith("/home/") -> File(publicFor(sessionId), p.removePrefix("/home").trimStart('/'))
             // /public, /home e /root são o MESMO bind no proot; tracebacks do Python mostram /public/workspace/...
@@ -161,7 +170,10 @@ class Sandbox(private val ctx: Context) {
         "ANDROID_TZ" to TimeZone.getDefault().id,
         "PATH" to "/system/bin:/system/xbin",
         "CONNECTORS_ROOT" to connectorsDir.absolutePath,
+        "CHATS_ROOT" to environmentsDir.absolutePath,
         "SKILLS_ROOT" to File(ctx.filesDir, "skills").absolutePath,
+        // Motor do Fluwy Video (HyperFrames) pré-provisionado: montado em /root/hyperframes em toda sessão.
+        "HYPERFRAMES_ROOT" to File(ctx.filesDir, "hyperframes").absolutePath,
         // pip no Python do sandbox é "externally-managed" (PEP 668): sem isto, "pip install X" falha na 1ª vez e o
         // agente precisa repetir com --break-system-packages. A variável faz valer o flag por padrão.
         "PIP_BREAK_SYSTEM_PACKAGES" to "1",
@@ -185,6 +197,9 @@ class Sandbox(private val ctx: Context) {
         // Monta os workspaces dos conectores (/root/connectors) só nas sessões de CHAT, para o agente
         // ler/copiar os arquivos. A própria sessão de um conector não precisa (já está dentro dela).
         "MOUNT_CONNECTORS" to (if (sessionId != null && isConnectorSession(sessionId)) "0" else "1"),
+        // /root/chats (todos os workspaces) só no chat principal (Fluwy), para o agente principal
+        // alcançar arquivos de qualquer sessão sem expor isso em todo chat.
+        "MOUNT_CHATS" to (if (sessionId != null && dev.fluwy.app.data.FluwyChat.isFluwy(sessionId)) "1" else "0"),
     ))
         .map { (k, v) -> "$k=$v" }.toTypedArray()
 

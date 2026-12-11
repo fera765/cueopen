@@ -142,6 +142,30 @@ class FluwyApp : Application() {
         dev.fluwy.app.skills.SkillRepository(dir, state)
     }
 
+    /** Copia o motor HyperFrames (assets/hyperframes) para filesDir/hyperframes; reprovisiona a cada versão do app. */
+    private fun provisionHyperFrames() {
+        val dst = java.io.File(filesDir, "hyperframes")
+        val marker = java.io.File(dst, ".v")
+        val ver = dev.fluwy.app.BuildConfig.VERSION_CODE.toString()
+        if (marker.isFile && marker.readText().trim() == ver) return
+        runCatching { dst.deleteRecursively() }
+        copyAssetTree("hyperframes", dst)
+        runCatching { marker.writeText(ver) }
+    }
+
+    /** Copia recursivamente uma pasta de assets para um destino no filesystem. Entrada sem filhos = arquivo. */
+    private fun copyAssetTree(path: String, dst: java.io.File) {
+        val children = runCatching { assets.list(path) }.getOrNull() ?: emptyArray()
+        if (children.isEmpty()) {
+            runCatching {
+                assets.open(path).use { i -> dst.apply { parentFile?.mkdirs() }.outputStream().use { o -> i.copyTo(o) } }
+            }
+            return
+        }
+        dst.mkdirs()
+        for (c in children) copyAssetTree("$path/$c", java.io.File(dst, c))
+    }
+
     override fun onCreate() {
         super.onCreate()
         // Voz do app: se instalada, carrega o motor em segundo plano (o 1º áudio já sai rápido).
@@ -188,6 +212,9 @@ class FluwyApp : Application() {
                     override fun read(path: String) = runCatching { assets.open(path).use { it.readBytes() } }.getOrNull()
                 }))
             }.onFailure { dev.fluwy.app.diag.ErrorLog.log("skill", "Falha ao instalar as skills nativas: ${it.message}") }
+            // Motor do Fluwy Video (HyperFrames) pré-provisionado em filesDir/hyperframes (montado em /root/hyperframes).
+            runCatching { provisionHyperFrames() }
+                .onFailure { dev.fluwy.app.diag.ErrorLog.log("hyperframes", "Falha ao provisionar o HyperFrames: ${it.message}") }
         }.start()
         connectorDebugLog
         applyBrowserProxy()

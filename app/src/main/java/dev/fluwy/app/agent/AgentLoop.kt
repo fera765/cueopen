@@ -109,9 +109,15 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
     // Fluxos de criação (API Hub, conector, script) precisam de muitos passos (pesquisar, montar, validar, paginar,
     // testar) — não devem parar no teto do chat. Piso generoso para não cair no "Limite de N passos" no meio da criação.
     val builderFlow = store.session(sessionId)?.let { it.webApiBuilder || it.connectorBuilder || it.scriptBuilder } == true
+    // Fluwy Video: a geração de vídeo é longa por natureza (preparar cena, renderizar quadros, montar o MP4). Nunca
+    // deve parar no "Limite de N passos" e pedir "continue". Teto ilimitado aqui; o LoopBreaker ainda protege loops.
+    val videoStudio = dev.fluwy.app.data.VideoChat.isVideo(sessionId)
     val maxSteps = run {
-        val base = if (sessionId in finalDelivery) maxSteps0.coerceAtMost(15) else maxSteps0
-        if (builderFlow) maxOf(base, 120) else base
+        if (videoStudio) Int.MAX_VALUE
+        else {
+            val base = if (sessionId in finalDelivery) maxSteps0.coerceAtMost(15) else maxSteps0
+            if (builderFlow) maxOf(base, 120) else base
+        }
     }
     val sectionMember = store.session(sessionId)?.let { s -> s.sectionId != null && store.section(s.sectionId)?.sessionId != sessionId } == true
     val startingTokens = store.session(sessionId)?.let { it.tokensIn + it.tokensOut } ?: 0L
