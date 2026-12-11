@@ -133,8 +133,8 @@ object ElementTracker {
                 .take(20)
             sb.append("\nElementos (amostra, ").append(minOf(20, elements.size)).append(" de ").append(elements.size).append("):\n")
             sample.forEach { o ->
-                val s = o["sel"]?.strOr("?")
-                val t = o["text"]?.strOr("")
+                val s = o["sel"]?.strOr("?") ?: "?"
+                val t = o["text"]?.strOr("") ?: ""
                 sb.append("- ").append(s)
                     .append(" @ ").append(o["x"]?.intOr(0) ?: 0).append(',').append(o["y"]?.intOr(0) ?: 0)
                     .append(' ').append(o["w"]?.intOr(0) ?: 0).append('x').append(o["h"]?.intOr(0) ?: 0)

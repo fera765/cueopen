@@ -205,7 +205,7 @@ internal suspend fun AgentRunner.browserTools(inv: ToolInvocation): String? = wi
             val br = browserFor(bsid)
             val url = SecretVault.resolve(sessionId, s("url")).trim()
             val navErr = if (url.isNotBlank()) {
-                val nav = br.navigate(dev.fluwy.app.browser.BrowserVisitLog.canonical(url))
+                val nav = br.navigate(BrowserVisitLog.canonical(url))
                 if (nav.startsWith("ERROR:")) nav else null
             } else null
             navErr ?: run {
