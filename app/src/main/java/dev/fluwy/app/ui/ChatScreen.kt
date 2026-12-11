@@ -178,10 +178,19 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
             if (uri.startsWith(p)) nav.navigate("skill/" + uri.removePrefix(p)) else baseUri.openUri(uri)
         }
     } }
-    // Estúdio de vídeo HyperFrames: header do estúdio + splash animada rápida só neste chat.
+    // Estúdio Fluwy Video: header do estúdio + splash animada. A splash aparece UMA única vez (persistida); nas
+    // próximas visitas ao chat de vídeo não reaparece.
     val isVideoChat = dev.fluwy.app.data.VideoChat.isVideo(sessionId)
-    var showVideoSplash by remember(sessionId) { mutableStateOf(isVideoChat) }
-    LaunchedEffect(sessionId) { if (isVideoChat) { kotlinx.coroutines.delay(1400); showVideoSplash = false } }
+    var showVideoSplash by remember(sessionId) { mutableStateOf(false) }
+    LaunchedEffect(sessionId) {
+        if (!isVideoChat) return@LaunchedEffect
+        val p = ctx.getSharedPreferences("fluwy_video", android.content.Context.MODE_PRIVATE)
+        if (p.getBoolean("splash_seen", false)) return@LaunchedEffect
+        p.edit().putBoolean("splash_seen", true).apply()
+        showVideoSplash = true
+        kotlinx.coroutines.delay(1400)
+        showVideoSplash = false
+    }
     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides chatUri) {
     Scaffold(containerColor = c.bg, topBar = {
         TopAppBar(

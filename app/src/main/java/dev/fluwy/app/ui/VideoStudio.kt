@@ -65,7 +65,7 @@ fun VideoStudioSplash(onDone: () -> Unit) {
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Rounded.Movie, null, tint = Color.White, modifier = Modifier.size(44.dp)) }
                 Spacer(Modifier.height(18.dp))
-                Text("HyperFrames", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 24.sp)
+                Text("Fluwy Video", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 24.sp)
                 Spacer(Modifier.height(4.dp))
                 Text("Estúdio de vídeo", color = Color(0xCCFFFFFF), fontSize = 13.sp)
                 Spacer(Modifier.height(22.dp))
@@ -91,7 +91,7 @@ fun VideoStudioHeader(sessionId: String, onExample: (String) -> Unit) {
             ) { Icon(Icons.Rounded.Movie, null, tint = Color.White, modifier = Modifier.size(22.dp)) }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text("Estúdio HyperFrames", fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = c.ink)
+                Text("Fluwy Video — estúdio HyperFrames", fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("Descreva o vídeo — eu componho em HTML/GSAP e renderizo.", fontSize = 12.sp, color = c.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }

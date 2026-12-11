@@ -7,7 +7,7 @@ package dev.fluwy.app.data
  */
 object VideoChat {
     const val ID = "hyperframes-video"
-    const val TITLE = "HyperFrames"
+    const val TITLE = "Fluwy Video"
 
     fun isVideo(id: String?): Boolean = id == ID
 

@@ -154,7 +154,7 @@ internal fun SessionDrawer(nav: NavController, sessions: List<Session>, agents: 
         Spacer(Modifier.height(12.dp))
         // Atalhos sempre visíveis em grade (antes ficavam escondidos num menu recolhido).
         val shortcuts = listOf(
-            DrawerShortcut(Icons.Rounded.Movie, "Vídeo", tint = 0xFFE11D48) { onClose(); openVideoChat(nav) },
+            DrawerShortcut(Icons.Rounded.Movie, "Fluwy Video", tint = 0xFFE11D48) { onClose(); openVideoChat(nav) },
             DrawerShortcut(Icons.Rounded.AutoAwesome, "Skills", skillCount.takeIf { it > 0 }?.toString(), 0xFF7C5CFF) { go("skills") },
             DrawerShortcut(Icons.Rounded.Cable, "Conectores", connectedConnectorCount.takeIf { it > 0 }?.toString(), 0xFF2F9E6E) { go("connectors") },
             DrawerShortcut(Icons.Rounded.Schedule, "Agenda", tint = 0xFF2D7FF9) { go("scheduled") },
