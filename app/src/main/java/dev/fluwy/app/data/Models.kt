@@ -691,6 +691,12 @@ data class Settings(
     /** Browser do Fluwy mudo por padrão: vídeos/músicas que os agentes abrem não tocam som e não atrapalham o usuário.
      *  Só sai do mudo quando o usuário pedir (desliga esta opção). */
     val browserMuted: Boolean = true,
+    /** Maestro proativo (estilo Duet + Grok Bot): a cada [proactiveBriefHours], o Fluwy revisa as sessões e monta um
+     *  brief do que concluiu, travou ou precisa da sua decisão, e te notifica. Opt-in (desligado por padrão). */
+    val proactiveBrief: Boolean = false,
+    val proactiveBriefHours: Int = 6,
+    /** Último brief proativo entregue (epoch ms); 0 = nunca. */
+    val lastProactiveBriefAt: Long = 0,
 )
 
 @Serializable

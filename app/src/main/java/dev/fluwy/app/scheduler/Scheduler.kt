@@ -129,6 +129,8 @@ class AutonomyWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
         dev.fluwy.app.scheduler.Heartbeat.rescheduleAll(applicationContext)
         runCatching { Scheduler.syncAll(applicationContext) }
         dev.fluwy.app.triggers.TriggerWatchdog.sweep(applicationContext, minGapMs = 0)
+        // Maestro proativo: revisa as sessões e entrega o brief quando está na hora (respeita opt-in e cadência).
+        runCatching { dev.fluwy.app.agent.ProactiveMaestro.tick(applicationContext as FluwyApp) }
         return Result.success()
     }
     companion object {

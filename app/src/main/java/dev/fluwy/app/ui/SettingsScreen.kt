@@ -231,6 +231,20 @@ fun SettingsNetworkScreen(nav: NavController) = SettingsPage(nav, "Rede e proxy"
                 Switch(checked = st.settings.browserMuted, onCheckedChange = { on -> app.store.updateSettings { it.copy(browserMuted = on) } })
             }
         }
+        KitGroup {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Brief proativo do Fluwy", fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = c.ink)
+                    Text("De tempos em tempos o Fluwy revisa suas conversas sozinho e te avisa o que concluiu, travou ou precisa da sua decisão.", fontSize = 12.sp, color = c.ink2)
+                }
+                Switch(checked = st.settings.proactiveBrief, onCheckedChange = { on -> app.store.updateSettings { it.copy(proactiveBrief = on) } })
+            }
+            if (st.settings.proactiveBrief) {
+                Spacer(Modifier.height(8.dp))
+                Text("A cada ${st.settings.proactiveBriefHours}h", fontSize = 13.sp, color = c.ink2)
+                Slider(st.settings.proactiveBriefHours.toFloat(), { v -> app.store.updateSettings { it.copy(proactiveBriefHours = v.toInt().coerceIn(1, 72)) } }, valueRange = 1f..24f)
+            }
+        }
     }
     KitHeader("Downloads do browser")
     dev.fluwy.app.ui.settings.BrowserDownloadSettings()

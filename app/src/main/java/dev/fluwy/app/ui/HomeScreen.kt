@@ -182,6 +182,10 @@ fun HomeScreen(nav: NavController, initialDraft: String? = null, initialAgent: S
         }) { pad ->
             Column(Modifier.fillMaxSize().padding(pad).imePadding()) {
                 Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                  if (initialVideo) {
+                    // Atalho de vídeo: mostra o estúdio Fluwy Video já de cara (a sessão nasce na 1ª mensagem).
+                    VideoHomeHero(onPick = { draft = it })
+                  } else {
                     Box(Modifier.size(88.dp).clip(CircleShape).background(c.accentSoft.copy(alpha = if (c.dark) 0.25f else 0.7f)), contentAlignment = Alignment.Center) {
                         AnimatedAgentFace(Color(general.color), general.face, 60.dp)
                     }
@@ -203,10 +207,11 @@ fun HomeScreen(nav: NavController, initialDraft: String? = null, initialAgent: S
                         Spacer(Modifier.height(14.dp))
                         HomeStatusChip(Icons.Rounded.Key, "Adicionar chave do modelo", warn = true) { nav.navigate("settings") { launchSingleTop = true } }
                     }
+                  }
                 }
                 Composer(
                     value = draft, onChange = { draft = it },
-                    placeholder = "Atribua uma tarefa ou pergunte qualquer coisa",
+                    placeholder = if (initialVideo) "Descreva o vídeo que você quer criar" else "Atribua uma tarefa ou pergunte qualquer coisa",
                     onSend = { text, files ->
                         if (text.isNotBlank() && !sendingTask) {
                             val selectedAgent = agentId

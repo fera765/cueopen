@@ -33,6 +33,41 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.fluwy.app.ui.theme.Fluwy
 
+/**
+ * Hero do estúdio mostrado NA HOME quando o atalho de vídeo é aberto (antes de existir sessão). Deixa claro, já de
+ * cara, que é o Fluwy Video — a página de vídeo aparece na hora, sem depender da 1ª mensagem. Tocar num exemplo
+ * preenche o campo de mensagem (onPick); a sessão de vídeo nasce quando o usuário envia.
+ */
+@Composable
+fun VideoHomeHero(onPick: (String) -> Unit) {
+    val c = Fluwy.c
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+        Box(
+            Modifier.size(96.dp).clip(RoundedCornerShape(28.dp))
+                .background(Brush.linearGradient(listOf(Color(0xFFE11D48), Color(0xFF7C3AED)))),
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Rounded.Movie, null, tint = Color.White, modifier = Modifier.size(48.dp)) }
+        Spacer(Modifier.height(16.dp))
+        Text("Fluwy Video", fontWeight = FontWeight.Bold, fontSize = 26.sp, color = c.ink)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "Descreva o vídeo — eu componho em HTML/GSAP e renderizo pelo browser.",
+            fontSize = 13.sp, color = c.ink2, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.widthIn(max = 300.dp),
+        )
+        Spacer(Modifier.height(18.dp))
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            VIDEO_EXAMPLES.forEach { ex ->
+                AssistChip(
+                    onClick = { onPick(ex.prompt) },
+                    label = { Text(ex.label, fontSize = 12.sp) },
+                    colors = AssistChipDefaults.assistChipColors(labelColor = c.ink, containerColor = c.surface),
+                )
+            }
+        }
+    }
+}
+
 /** Exemplos aceitos no estúdio (rótulo curto + prompt enviado ao tocar). */
 private data class VideoExample(val label: String, val prompt: String)
 
