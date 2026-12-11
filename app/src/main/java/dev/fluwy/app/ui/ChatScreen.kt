@@ -178,6 +178,10 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
             if (uri.startsWith(p)) nav.navigate("skill/" + uri.removePrefix(p)) else baseUri.openUri(uri)
         }
     } }
+    // Estúdio de vídeo HyperFrames: header do estúdio + splash animada rápida só neste chat.
+    val isVideoChat = dev.fluwy.app.data.VideoChat.isVideo(sessionId)
+    var showVideoSplash by remember(sessionId) { mutableStateOf(isVideoChat) }
+    LaunchedEffect(sessionId) { if (isVideoChat) { kotlinx.coroutines.delay(1400); showVideoSplash = false } }
     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides chatUri) {
     Scaffold(containerColor = c.bg, topBar = {
         TopAppBar(
@@ -233,6 +237,8 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
         )
     }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).imePadding()) {
+          if (isVideoChat) VideoStudioHeader(sessionId) { ex -> app.agent.sendOrQueue(sessionId, ex) }
+          if (showVideoSplash) VideoStudioSplash { showVideoSplash = false }
           run {
           Box(Modifier.weight(1f).fillMaxWidth()) {
             val openFile: (String) -> Unit = { p ->
