@@ -299,8 +299,10 @@ class AgentRunner(
                 try { loop(sessionId) } finally {
                     val st = store.session(sessionId)
                     // Só respostas produzidas NESTA execução: mensagens de UI anteriores (ex.: boas-vindas do "Ajustar com IA") não são resultado.
-                    ExecutionLedger.end(sessionId, st?.status?.name ?: "STOPPED",
-                        (st?.items?.lastOrNull { it is ChatItem.Assistant && it.time >= runStart } as? ChatItem.Assistant)?.text.orEmpty())
+                    val lastAns = (st?.items?.lastOrNull { it is ChatItem.Assistant && it.time >= runStart } as? ChatItem.Assistant)
+                    ExecutionLedger.end(sessionId, st?.status?.name ?: "STOPPED", lastAns?.text.orEmpty())
+                    // Feedback final concluído → notifica o usuário se ele NÃO estiver com este chat em foco.
+                    if (st != null && st.status == SessionStatus.DONE && !lastAns?.text.isNullOrBlank()) notifyFinalFeedback(sessionId, st, lastAns!!.text)
                 }
             } catch (c: kotlinx.coroutines.CancellationException) {
                 throw c
@@ -326,6 +328,29 @@ class AgentRunner(
         }
         jobs[sessionId] = job
         return job
+    }
+
+    /** Notifica o usuário quando um chat comum termina o feedback final. A central só mostra se ele não estiver
+     *  com este chat em foco (chat visível + app à frente = suprimido). Chat do Fluwy e sub-agentes não geram aviso. */
+    private fun notifyFinalFeedback(sessionId: String, s: dev.fluwy.app.data.Session, answer: String) {
+        if (dev.fluwy.app.data.FluwyChat.isFluwy(sessionId)) return
+        if (s.squadParentId != null || s.sectionId != null) return
+        if (s.connectorBuilder || s.scriptBuilder || s.webApiBuilder || s.skillEditName != null || s.connectorEditId != null) return
+        val agentName = s.agentId?.let { store.agent(it)?.name }
+        val title = (agentName ?: if (s.videoMode) "Fluwy Video" else "Fluwy") + " · tarefa concluída"
+        runCatching {
+            dev.fluwy.app.notify.NotificationCenter.post(
+                title = title,
+                text = answer,
+                priority = dev.fluwy.app.notify.NotificationCenter.Priority.NORMAL,
+                category = dev.fluwy.app.notify.NotificationCenter.Category.DONE,
+                sessionId = sessionId,
+                agent = agentName.orEmpty(),
+                route = "chat/$sessionId",
+                routeLabel = "Abrir conversa",
+                perChatFocus = true,
+            )
+        }
     }
 
     // ------------------------------------------------------------------ auto-estabilização e continuidade
@@ -1085,7 +1110,7 @@ class AgentRunner(
     fun toolSchemasForExport(): String = tools(null, allowMultiAgent = true).toString()
 
     internal val SQUAD_WORKER_TOOLS = setOf("file_read", "file_write", "file_edit", "file_list", "file_search", "shell", "web_search", "web_fetch", "web_map", "web_crawl",
-        "browser_navigate", "browser_read", "browser_snapshot", "browser_scroll", "browser_wait_for", "browser_console", "browser_js",
+        "browser_navigate", "browser_read", "browser_snapshot", "browser_scroll", "browser_wait_for", "browser_console", "browser_js", "element_tracker",
         "update_plan", "notes_write", "finish", "complete_step", "tools_load", "tools_search")
 
     /** Chat excluído: derruba o servidor de desenvolvimento do exército e esquece o estado dele. */

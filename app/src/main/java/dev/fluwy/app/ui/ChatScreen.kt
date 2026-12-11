@@ -180,7 +180,7 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
     } }
     // Estúdio Fluwy Video: header do estúdio + splash animada. A splash aparece UMA única vez (persistida); nas
     // próximas visitas ao chat de vídeo não reaparece.
-    val isVideoChat = dev.fluwy.app.data.VideoChat.isVideo(sessionId)
+    val isVideoChat = session.videoMode
     var showVideoSplash by remember(sessionId) { mutableStateOf(false) }
     LaunchedEffect(sessionId) {
         if (!isVideoChat) return@LaunchedEffect

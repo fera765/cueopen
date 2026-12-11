@@ -68,9 +68,9 @@ import java.util.Date
 import java.util.Locale
 
 /** Ponto de entrada de uma nova tarefa: cria a sessão, copia anexos e dispara o agente. */
-suspend fun startTask(nav: NavController, text: String, agentId: String?, attachments: List<Uri> = emptyList(), ctx: android.content.Context) {
+suspend fun startTask(nav: NavController, text: String, agentId: String?, attachments: List<Uri> = emptyList(), ctx: android.content.Context, videoMode: Boolean = false) {
     val app = FluwyApp.instance
-    val s = Session(agentId = agentId)
+    val s = Session(agentId = agentId, videoMode = videoMode, title = if (videoMode) "Novo vídeo" else "Nova tarefa")
     app.store.upsertSession(s)
     val names = if (attachments.isEmpty()) emptyList() else withContext(Dispatchers.IO) {
         val ws = app.sandbox.workspaceFor(s.id)
@@ -122,7 +122,7 @@ internal data class DrawerSnapshot(
 )
 
 @Composable
-fun HomeScreen(nav: NavController, initialDraft: String? = null, initialAgent: String? = null) {
+fun HomeScreen(nav: NavController, initialDraft: String? = null, initialAgent: String? = null, initialVideo: Boolean = false) {
     val app = FluwyApp.instance
     val headerFlow = remember(app) {
         app.store.state.map { state ->
@@ -213,7 +213,7 @@ fun HomeScreen(nav: NavController, initialDraft: String? = null, initialAgent: S
                             sendingTask = true
                             draft = ""
                             app.applicationScope.launch {
-                                try { startTask(nav, text, selectedAgent, files, ctx) }
+                                try { startTask(nav, text, selectedAgent, files, ctx, videoMode = initialVideo) }
                                 finally { sendingTask = false }
                             }
                         }

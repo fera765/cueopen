@@ -27,27 +27,30 @@ window.buildScene = function () {
 ```
 Para **site→vídeo**: baixe o HTML do site (`curl -sL <url> -o site.html`), extraia o que for útil (textos, cores, logo) e recomponha dentro do `#stage`. As fontes do site vêm nos próprios estilos; para texto novo use Inter/`system-ui`.
 
-## 3. Subir o servidor local
+## 3. Subir o servidor local (porta FIXA 8787) e confirmar que respondeu
 ```
-cd /root/workspace/video && (python3 /root/hyperframes/scripts/serve.py 8787 &)
+cd /root/workspace/video && HF_DIR=/root/workspace/video setsid nohup python3 /root/hyperframes/scripts/serve.py 8787 >/tmp/hf-serve.log 2>&1 < /dev/null &
+sleep 2; curl -s -m 4 -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8787/template.html
 ```
+Só navegue depois de receber `200`. Use SEMPRE a porta 8787 (não invente 8765). Se vier CONNECTION_REFUSED no browser, o servidor caiu/está em outra porta — suba de novo e confira o health acima antes de tentar outra vez.
 
 ## 4. Capturar os quadros pelo browser do app
 `browser_navigate` → `http://127.0.0.1:8787/template.html?w=1920&h=1080&fps=30&dur=12`
 
-Depois, com `browser_js`, capture em lotes pequenos (memória do aparelho) e **grave cada PNG** em `frames/` via a ponte de arquivos do browser. Nomeie `f_%05d.png` (f_00000.png, f_00001.png, …) para o ffmpeg ler em ordem:
+Depois, com `browser_js`, capture **UM quadro por chamada** e **grave o arquivo logo em seguida**, antes do próximo. NUNCA acumule muitos dataURLs em memória — é a causa de OutOfMemory/crash ao montar vídeos longos. Use JPEG (bem mais leve); PNG só se precisar de transparência. Nomeie `f_%05d.jpg` (f_00000.jpg, f_00001.jpg, …) para o ffmpeg ler em ordem:
 ```js
 const info = await window.__renderInfo();   // {W,H,FPS,DUR,frames}
-// capture, por ex., 20 quadros por vez e salve cada dataURL em frames/f_00000.png ...
+const png = await window.__frameAt(0);      // UM quadro (JPEG por padrão) → grave em frames/f_00000.jpg e siga
 ```
+Dicas de memória: capture 1 quadro por vez; para rascunho use 720p (1280x720) e suba para 1080p só no final; evite `__frames` com muitos quadros.
 Proporções: 16:9 → 1920x1080 · 9:16 (Reels) → 1080x1920 · 1:1 → 1080x1080.
 
 ## 5. Montar o MP4 com ffmpeg (já instalado)
 ```
 cd /root/workspace/video
-ffmpeg -y -framerate 30 -i frames/f_%05d.png -c:v libx264 -pix_fmt yuv420p -crf 18 out.mp4
+ffmpeg -y -framerate 30 -i frames/f_%05d.jpg -c:v libx264 -pix_fmt yuv420p -crf 18 out.mp4
 ```
-Com locução/música: `ffmpeg -y -framerate 30 -i frames/f_%05d.png -i audio.mp3 -c:v libx264 -pix_fmt yuv420p -crf 18 -c:a aac -shortest out.mp4`.
+Com locução/música: `ffmpeg -y -framerate 30 -i frames/f_%05d.jpg -i audio.mp3 -c:v libx264 -pix_fmt yuv420p -crf 18 -c:a aac -shortest out.mp4`.
 
 ## 6. Conferir e entregar
 Abra 2–3 quadros-chave para conferência visual antes de montar. Entregue `out.mp4` com pico-fim: resultado primeiro, próximo passo concreto no fim.

@@ -45,9 +45,8 @@ internal fun openFluwyChat(nav: androidx.navigation.NavController) {
     nav.navigate("chat/${FluwyChat.ID}")
 }
 
-/** Abre o estúdio de vídeo HyperFrames (garante que o chat fixo existe). */
+/** Abre um chat NOVO do estúdio de vídeo (Fluwy Video). Vai para a home em modo vídeo; a conversa nasce, como
+ *  qualquer chat comum, na primeira mensagem — e aí aparece normalmente na sidebar. */
 internal fun openVideoChat(nav: androidx.navigation.NavController) {
-    FluwyApp.instance.store.update { dev.fluwy.app.data.VideoChat.ensure(it) }
-    if (nav.currentBackStackEntry?.arguments?.getString("id") == dev.fluwy.app.data.VideoChat.ID) return
-    nav.navigate("chat/${dev.fluwy.app.data.VideoChat.ID}")
+    nav.navigate("home?video=1")
 }

@@ -50,16 +50,24 @@
     return Math.max(1, Math.round(m.DUR * m.FPS));
   };
 
-  window.__frameAt = async function (i) {
+  // Captura UM quadro. Padrão JPEG (bem mais leve que PNG — evita OutOfMemory ao montar vídeos longos).
+  // Use PNG só se precisar de transparência. Sempre capture 1 por chamada e grave o arquivo logo em seguida.
+  window.__frameAt = async function (i, mime, quality) {
     seek(i);
     await new Promise(requestAnimationFrame);
     const canvas = await rasterize();
-    return canvas.toDataURL('image/png');
+    const url = canvas.toDataURL(mime || 'image/jpeg', quality || 0.92);
+    // Libera o canvas imediatamente para não acumular memória entre os quadros.
+    canvas.width = 0; canvas.height = 0;
+    return url;
   };
 
+  // NÃO use para muitos quadros: acumula tudo em memória (risco de OutOfMemory). Prefira __frameAt um a um,
+  // gravando cada arquivo antes do próximo. Mantido só para lotes pequenos (<= 8 quadros).
   window.__frames = async function (from, to) {
     const out = [];
-    for (let i = from; i < to; i++) out.push({ i, png: await window.__frameAt(i) });
+    const end = Math.min(to, from + 8);
+    for (let i = from; i < end; i++) out.push({ i, png: await window.__frameAt(i) });
     return out;
   };
 

@@ -386,6 +386,8 @@ data class Session(
     val editTarget: EditTarget? = null,
     /** Falhas/sucessos de ferramentas (bloqueio de chamada idêntica, hosts bloqueados, args preservados na compactação). */
     val toolLedger: ToolLedger = ToolLedger(),
+    /** Chat do estúdio de vídeo (Fluwy Video): recebe a persona do HyperFrames, header e splash. Chat comum no mais. */
+    val videoMode: Boolean = false,
 )
 
 /** Alvo único de um chat de "edição com IA": [kind] = webapi|skill|workflow|connector; [id] = slug/nome/id. */

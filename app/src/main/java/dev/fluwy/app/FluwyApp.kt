@@ -95,7 +95,6 @@ class FluwyApp : Application() {
      */
     fun deleteChat(sessionId: String) {
         if (dev.fluwy.app.data.FluwyChat.isFluwy(sessionId)) return  // o chat do Fluwy só pode ser limpo
-        if (dev.fluwy.app.data.VideoChat.isVideo(sessionId)) return  // o estúdio de vídeo só pode ser limpo
         val squadKids = store.state.value.sessions.filter { it.squadParentId == sessionId }.map { it.id }
         val deletion = store.deleteSessionAndLinkedWork(sessionId)
         store.dropSessions(squadKids.toSet())
@@ -124,7 +123,7 @@ class FluwyApp : Application() {
     fun deleteMany(chatIds: Collection<String>, sectionIds: Collection<String>) {
         sectionIds.distinct().forEach { deleteSection(it) }
         val alive = store.state.value.sessions.map { it.id }.toSet()
-        dev.fluwy.app.data.FluwyChat.deletable(chatIds).filterNot { dev.fluwy.app.data.VideoChat.isVideo(it) }.filter { it in alive }.forEach { deleteChat(it) }
+        dev.fluwy.app.data.FluwyChat.deletable(chatIds).filter { it in alive }.forEach { deleteChat(it) }
     }
 
     val browser: BrowserHost get() = browserFor("__legacy__")
@@ -204,7 +203,6 @@ class FluwyApp : Application() {
         if (!isMainAppProcess()) return
         store = Store(this)
         store.update { dev.fluwy.app.data.FluwyChat.ensure(it) }  // chat fixo do Fluwy sempre existe
-        store.update { dev.fluwy.app.data.VideoChat.ensure(it) }  // chat fixo do estúdio de vídeo (HyperFrames)
         proxyStore = ProxyStore(this)
         Thread {
             runCatching {

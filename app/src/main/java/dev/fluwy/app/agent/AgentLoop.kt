@@ -111,7 +111,7 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
     val builderFlow = store.session(sessionId)?.let { it.webApiBuilder || it.connectorBuilder || it.scriptBuilder } == true
     // Fluwy Video: a geração de vídeo é longa por natureza (preparar cena, renderizar quadros, montar o MP4). Nunca
     // deve parar no "Limite de N passos" e pedir "continue". Teto ilimitado aqui; o LoopBreaker ainda protege loops.
-    val videoStudio = dev.fluwy.app.data.VideoChat.isVideo(sessionId)
+    val videoStudio = store.session(sessionId)?.videoMode == true
     val maxSteps = run {
         if (videoStudio) Int.MAX_VALUE
         else {

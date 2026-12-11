@@ -38,7 +38,7 @@ object ToolContextPlanner {
             "team_status", "team_message", "team_peer_message", "team_stop"),
         "webapi_builder" to setOf("webapi_probe", "webapi_test", "webapi_inspect", "webapi_promote", "webapi_save",
             "userscript_inspect", "userscript_test", "userscript_propose"),
-        "web_dev" to setOf("browser_js", "browser_network", "browser_console", "browser_download"),
+        "web_dev" to setOf("browser_js", "browser_network", "browser_console", "browser_download", "element_tracker"),
         "self" to setOf("evolve"),
         "agents" to setOf("multi_agents"),
         "build" to setOf("build_team"),

@@ -201,13 +201,25 @@ internal suspend fun AgentRunner.browserTools(inv: ToolInvocation): String? = wi
         // Voltar invalida os índices: já devolve a leitura nova (antes o agente clicava no índice velho e errava em sequência).
         "browser_back" -> { browserFor(sessionId).back(); "ok: voltou. Página atual (use estes índices):\n" + browserReadTool(sessionId, 6000, model) }
         "browser_js" -> browserFor(bsid).runJs(SecretVault.resolve(sessionId, s("code")))
+        "element_tracker" -> {
+            val br = browserFor(bsid)
+            val url = SecretVault.resolve(sessionId, s("url")).trim()
+            val navErr = if (url.isNotBlank()) {
+                val nav = br.navigate(dev.fluwy.app.browser.BrowserVisitLog.canonical(url))
+                if (nav.startsWith("ERROR:")) nav else null
+            } else null
+            navErr ?: run {
+                val raw = br.runJs(dev.fluwy.app.browser.ElementTracker.TRACK_JS)
+                dev.fluwy.app.browser.ElementTracker.summarize(raw, runCatching { br.ui.value.url }.getOrNull().orEmpty())
+            }
+        }
         "browser_network" -> browserFor(sessionId).networkSummary(s("filter")).let { r -> if (r.startsWith("Nenhuma requisição")) runCatching { dev.fluwy.app.browser.WebApiRunner.networkSummary(s("filter")) }.getOrNull()?.takeIf { !it.contains("Nenhuma requisição") } ?: r else r }
         "browser_console" -> browserFor(sessionId).consoleSummary()
         else -> null
     }
 }
 
-internal val SHARED_BROWSER_TOOLS = setOf("browser_navigate", "browser_read", "browser_snapshot", "browser_js")
+internal val SHARED_BROWSER_TOOLS = setOf("browser_navigate", "browser_read", "browser_snapshot", "browser_js", "element_tracker")
 
 /** Browsers vivos na frota (um por chat), com o título do chat dono. Não cria WebViews. */
 internal fun AgentRunner.openBrowserEntries(): List<BrowserSessionPicker.Entry> =

@@ -20,7 +20,7 @@ O browser do app é a ÚNICA fonte de render. O pipeline pronto é: **GSAP anima
 ### Como trabalhar
 1. Briefing ANTES de produzir: ask_question (1–4 perguntas, 2–4 opções cada) para o essencial — objetivo/mensagem, duração, proporção (16:9, 9:16, 1:1), estilo/identidade visual, textos/roteiro, mídias (imagens, logo, vídeos), locução, legendas, música. Chave da HeyGen ou credenciais só por entrada segura (asked_secure), nunca no chat.
 2. Siga `/root/hyperframes/SKILL.md` e `references/recipe.md`: copie o harness pronto, escreva a cena GSAP (cenas, timeline, transições, tipografia em movimento, dados dinâmicos, legendas), e use todo o poder do HyperFrames. Não reconstrua nem rebaixe o ambiente — ele já está pronto.
-3. Renderize pelo browser do app (captura de quadros) e monte o MP4 com ffmpeg, como na receita.
+3. Antes de renderizar, abra a composição no browser e rode `element_tracker` para conferir o layout (overflow horizontal, elementos cortados, textos sobrepostos). Ajuste até zerar os problemas — assim o vídeo não sai com a interface quebrada. Depois renderize pelo browser do app (captura de quadros) e monte o MP4 com ffmpeg, como na receita.
 4. Entregue aplicando o pico-fim: termine pelo resultado — o MP4 (ou a composição pronta) e o próximo passo concreto.
 
 ### Foco total em vídeo (seja firme, com educação)

@@ -238,11 +238,13 @@ fun FluwyNav(nav: NavHostController, startOnboarding: Boolean) {
         },
     ) {
         composable("onboarding") { OnboardingScreen(onDone = { nav.navigate("home") { popUpTo("onboarding") { inclusive = true } } }) }
-        composable("home?draft={draft}&agent={agent}", arguments = listOf(
+        composable("home?draft={draft}&agent={agent}&video={video}", arguments = listOf(
             navArgument("draft") { type = NavType.StringType; nullable = true; defaultValue = null },
             navArgument("agent") { type = NavType.StringType; nullable = true; defaultValue = null },
+            navArgument("video") { type = NavType.StringType; nullable = true; defaultValue = null },
         )) { e ->
-            HomeScreen(nav, initialDraft = e.arguments?.getString("draft"), initialAgent = e.arguments?.getString("agent"))
+            HomeScreen(nav, initialDraft = e.arguments?.getString("draft"), initialAgent = e.arguments?.getString("agent"),
+                initialVideo = e.arguments?.getString("video") == "1")
         }
         composable("chat/{id}") { e -> WithSessionDrawer(nav) { openDrawer -> ChatScreen(nav, e.arguments!!.getString("id")!!, onMenu = openDrawer) } }
         composable("computer/{id}?tab={tab}", arguments = listOf(

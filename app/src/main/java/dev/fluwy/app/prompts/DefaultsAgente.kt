@@ -536,7 +536,7 @@ O agente já terminou e está parado: não há nada a aguardar. Chame team_revie
             group = "Agente",
             title = "Prompt de sistema do agente · Este projeto (…) é construído pelo exército de a…",
             description = "Trecho do prompt \"Prompt de sistema do agente\" montado conforme o contexto.",
-            default = """- Este projeto ({{proj}}) é construído pelo exército de agentes. TODA alteração no código — nova seção, correção, ajuste de estilo, até uma linha — é feita com build_team (preview="{{proj_2}}"), com tarefas pequenas e específicas (1 a 3 agentes para ajustes; mais para features grandes).""",
+            default = """- Este projeto ({{proj}}) é construído pelo exército de agentes. TODA alteração no código — nova seção, correção, ajuste de estilo, até uma linha — é feita com build_team (preview="{{proj_2}}"), com tarefas pequenas e específicas (1 a 3 agentes para ajustes; mais para features grandes). Ao mexer em layout, abra o preview e rode element_tracker para conferir o posicionamento real (overflow, elementos cortados, sobreposições) e ajustar sem quebrar a interface; rode de novo após o ajuste para confirmar.""",
         ),
         PromptDef(
             id = "agent_system.16",

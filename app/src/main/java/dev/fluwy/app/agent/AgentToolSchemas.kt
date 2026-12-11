@@ -407,6 +407,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
         add(browserWaitForTool())
         add(tool("browser_back", "Volta para a página anterior da aba ativa (como o botão voltar). Use depois de seguir um link errado; confira o resultado com browser_read.", buildJsonObject {}))
         add(tool("browser_js", "Executa JavaScript na página atual e devolve o resultado da expressão.", buildJsonObject { put("code", str("Código JS (uma expressão)")); put("session", str(SESSION_ARG)) }, listOf("code")))
+        add(tool("element_tracker", "Element Tracker AI: lê a página REAL renderizada no WebView e devolve o layout — viewport, se há overflow horizontal, a posição/tamanho (x,y,w,h) dos elementos e os PROBLEMAS detectados (elementos cortados pela largura, sobreposições/colisões de texto). Use ao montar páginas (exército de agentes) ou vídeos (HyperFrames) para posicionar e ajustar elementos sem quebrar a interface; depois do ajuste, rode de novo para confirmar que zerou os problemas. Passe 'url' (pública ou file:///root/...) para carregar antes de rastrear, ou deixe vazio para rastrear a página já aberta.", buildJsonObject { put("url", str("Opcional: URL/arquivo a abrir antes de rastrear; vazio = página atual")); put("session", str(SESSION_ARG)) }))
     }
     // Busca, leitura HTTP e Web APIs não usam o browser da sessão: valem também para workers e fluxos
     // (sem elas, os nós de fluxo tentavam raspar sites com curl e estouravam o limite de passos).
