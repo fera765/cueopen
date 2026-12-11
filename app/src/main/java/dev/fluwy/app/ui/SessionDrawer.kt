@@ -75,7 +75,7 @@ internal fun SessionDrawer(nav: NavController, sessions: List<Session>, agents: 
     var query by remember { mutableStateOf("") }
     // Sessões de subagentes são detalhes internos da tarefa pai, nunca chats independentes na navegação.
     val filtered = remember(sessions, query) {
-        sessions.filterNot { dev.fluwy.app.data.FluwyChat.isFluwy(it.id) || it.title.startsWith("[Worker ", ignoreCase = true) || it.title.startsWith("[Workflow]") || it.sectionId != null || it.squadParentId != null }
+        sessions.filterNot { dev.fluwy.app.data.FluwyChat.isFluwy(it.id) || dev.fluwy.app.data.VideoChat.isVideo(it.id) || it.title.startsWith("[Worker ", ignoreCase = true) || it.title.startsWith("[Workflow]") || it.sectionId != null || it.squadParentId != null }
             .filter { query.isBlank() || it.title.contains(query, true) }
             .sortedByDescending { it.updatedAt }
     }
@@ -154,6 +154,7 @@ internal fun SessionDrawer(nav: NavController, sessions: List<Session>, agents: 
         Spacer(Modifier.height(12.dp))
         // Atalhos sempre visíveis em grade (antes ficavam escondidos num menu recolhido).
         val shortcuts = listOf(
+            DrawerShortcut(Icons.Rounded.Movie, "Vídeo", tint = 0xFFE11D48) { onClose(); openVideoChat(nav) },
             DrawerShortcut(Icons.Rounded.AutoAwesome, "Skills", skillCount.takeIf { it > 0 }?.toString(), 0xFF7C5CFF) { go("skills") },
             DrawerShortcut(Icons.Rounded.Cable, "Conectores", connectedConnectorCount.takeIf { it > 0 }?.toString(), 0xFF2F9E6E) { go("connectors") },
             DrawerShortcut(Icons.Rounded.Schedule, "Agenda", tint = 0xFF2D7FF9) { go("scheduled") },

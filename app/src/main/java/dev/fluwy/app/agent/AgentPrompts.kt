@@ -411,6 +411,9 @@ internal fun AgentRunner.systemPrompt(
     }).let { base ->
         // Persona do Fluwy: só no chat fixo do app (não infla o prompt dos outros chats).
         if (dev.fluwy.app.data.FluwyChat.isFluwy(session.id)) base + "\n\n" + dev.fluwy.app.prompts.Prompts.render("fluwy.persona") else base
+    }.let { base ->
+        // Persona HyperFrames: só no chat fixo de vídeo — agente 100% focado em criar vídeo.
+        if (dev.fluwy.app.data.VideoChat.isVideo(session.id)) base + "\n\n" + dev.fluwy.app.prompts.Prompts.render("hyperframes.persona") else base
     }
 }
 

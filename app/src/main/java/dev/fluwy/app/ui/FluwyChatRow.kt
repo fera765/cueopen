@@ -44,3 +44,10 @@ internal fun openFluwyChat(nav: androidx.navigation.NavController) {
     if (nav.currentBackStackEntry?.arguments?.getString("id") == FluwyChat.ID) return
     nav.navigate("chat/${FluwyChat.ID}")
 }
+
+/** Abre o estúdio de vídeo HyperFrames (garante que o chat fixo existe). */
+internal fun openVideoChat(nav: androidx.navigation.NavController) {
+    FluwyApp.instance.store.update { dev.fluwy.app.data.VideoChat.ensure(it) }
+    if (nav.currentBackStackEntry?.arguments?.getString("id") == dev.fluwy.app.data.VideoChat.ID) return
+    nav.navigate("chat/${dev.fluwy.app.data.VideoChat.ID}")
+}
