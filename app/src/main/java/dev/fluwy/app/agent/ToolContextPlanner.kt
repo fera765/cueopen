@@ -31,7 +31,7 @@ object ToolContextPlanner {
         "memory" to setOf("notes_write", "notes_read", "exploration_note", "knowledge_search", "memory_save", "memory_search", "memory"),
         "skills" to setOf("skill_create", "skill_edit"),
         "ui" to setOf("show_cards", "show_ui", "notify", "reply_audio", "image_generate", "agent_set_avatar"),
-        "web_extra" to setOf("web_map", "web_crawl", "webapi_list", "webapi_get", "webapi_call"),
+        "web_extra" to setOf("web_map", "web_crawl", "webapi_list", "webapi_get", "webapi_call", "transcribe_audio"),
         "connectors" to setOf("conectores_listar", "conector_acoes", "conector_executar", "install_capability"),
         "plan" to setOf("complete_step"),
         "team" to setOf("create_section", "team_delegate", "team_plan", "team_review", "section_done", "team_reassign",

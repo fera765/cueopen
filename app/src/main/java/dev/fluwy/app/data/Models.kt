@@ -697,6 +697,9 @@ data class Settings(
     val proactiveBriefHours: Int = 6,
     /** Último brief proativo entregue (epoch ms); 0 = nunca. */
     val lastProactiveBriefAt: Long = 0,
+    /** Modelo de transcrição de áudio (endpoint OpenAI-compatível /audio/transcriptions). Ex.: "whisper-1" (OpenAI),
+     *  "whisper-large-v3" (Groq). Usado pela ferramenta transcribe_audio do agente. */
+    val sttModel: String = "whisper-1",
 )
 
 @Serializable

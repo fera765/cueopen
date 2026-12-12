@@ -428,6 +428,8 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
         add(tool("web_crawl", dev.fluwy.app.prompts.Prompts.render("lince.schema_crawl"),
             buildJsonObject { put("url", str("Página inicial")); put("max_pages", int("Páginas (padrão 10, máx. 25)"))
                 put("include_paths", str("Opcional: caminhos separados por vírgula, ex.: /blog/*,/docs/*")); put("max_chars", int("Caracteres devolvidos no resumo (padrão 14000)")) }, listOf("url")))
+        add(tool("transcribe_audio", "Transcreve um áudio em texto. Aceita uma URL http(s) de áudio OU o caminho de um arquivo de áudio no workspace (mp3, m4a, wav, ogg, flac, webm, aac, opus). Use para converter gravações, podcasts, mensagens de voz ou a trilha de um vídeo já baixado em texto.",
+            buildJsonObject { put("source", str("URL http(s) do áudio ou caminho do arquivo no workspace")); put("language", str("Opcional: idioma do áudio em ISO-639-1, ex.: pt, en (melhora a precisão)")) }, listOf("source")))
     }
     if (web) {
         add(tool("browser_network", "Mostra as requisições da página: método, URL, status, tempo, headers e os payloads fetch/XHR capturados (com limite de tamanho). Útil para descobrir de qual API um dado vem.", buildJsonObject { put("filter", str("Filtro opcional: texto contido na URL")) }))

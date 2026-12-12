@@ -104,21 +104,10 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
         if (AccessibilityToolHistory.sanitizePersistedSession(existing) != existing)
             store.editSession(sessionId) { AccessibilityToolHistory.sanitizePersistedSession(it) }
     }
-    // Teto explícito (fluxos, workers) vale mesmo acima do limite do chat; antes era cortado para o padrão (14) e os fluxos paravam sem entregar.
-    val maxSteps0 = (maxStepsOverride ?: store.settings.maxSteps).coerceIn(1, maxOf(store.settings.maxSteps, maxStepsOverride ?: 0, 1))
-    // Fluxos de criação (API Hub, conector, script) precisam de muitos passos (pesquisar, montar, validar, paginar,
-    // testar) — não devem parar no teto do chat. Piso generoso para não cair no "Limite de N passos" no meio da criação.
-    val builderFlow = store.session(sessionId)?.let { it.webApiBuilder || it.connectorBuilder || it.scriptBuilder } == true
-    // Fluwy Video: a geração de vídeo é longa por natureza (preparar cena, renderizar quadros, montar o MP4). Nunca
-    // deve parar no "Limite de N passos" e pedir "continue". Teto ilimitado aqui; o LoopBreaker ainda protege loops.
-    val videoStudio = store.session(sessionId)?.videoMode == true
-    val maxSteps = run {
-        if (videoStudio) Int.MAX_VALUE
-        else {
-            val base = if (sessionId in finalDelivery) maxSteps0.coerceAtMost(15) else maxSteps0
-            if (builderFlow) maxOf(base, 120) else base
-        }
-    }
+    // SEM limite de passos em nenhum chat/fluxo/worker: o agente vai até concluir a tarefa (pedido do usuário).
+    // O que ainda protege contra desperdício NÃO é um teto de passos: o LoopBreaker (repetição sem progresso), o
+    // guarda de "anúncio sem ação", o orçamento de tokens do worker e o idle dos workers continuam valendo.
+    val maxSteps = Int.MAX_VALUE
     val sectionMember = store.session(sessionId)?.let { s -> s.sectionId != null && store.section(s.sectionId)?.sessionId != sessionId } == true
     val startingTokens = store.session(sessionId)?.let { it.tokensIn + it.tokensOut } ?: 0L
     val startingOut = store.session(sessionId)?.tokensOut ?: 0L

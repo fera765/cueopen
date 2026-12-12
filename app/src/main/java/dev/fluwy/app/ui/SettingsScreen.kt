@@ -84,7 +84,7 @@ fun SettingsScreen(nav: NavController) {
                     KitRow("Sobre você", Icons.Rounded.Person, KitHue.Blue, s.userName.ifBlank { "Defina como o agente te chama" }) { nav.navigate("settings/about") }
                     KitRow("Avatar do agente", Icons.Rounded.Face, KitHue.Pink, "Mascote e cor de ${agent.name}") { nav.navigate("settings/avatar") }
                     KitRow("Agente", Icons.Rounded.SmartToy, KitHue.Teal, agent.name + " · instruções, modelo e autonomia") { nav.navigate("settings/agent") }
-                    KitRow("IA e uso", Icons.Rounded.Insights, KitHue.Indigo, "$providerName · ${s.maxSteps} passos por execução") { nav.navigate("settings/ai") }
+                    KitRow("IA e uso", Icons.Rounded.Insights, KitHue.Indigo, "$providerName · passos ilimitados") { nav.navigate("settings/ai") }
                 }
             }
             item { KitHeader("Ferramentas dos agentes") }
@@ -173,9 +173,8 @@ fun SettingsAiScreen(nav: NavController) = SettingsPage(nav, "IA e uso") {
     KitHeader("Execução")
     KitGroup {
         KitBlock {
-            Row { Text("Passos por execução", Modifier.weight(1f), fontWeight = FontWeight.Medium); Text("${s.maxSteps}", color = c.ink3) }
-            Slider(s.maxSteps.toFloat(), { v -> app.store.updateSettings { it.copy(maxSteps = v.toInt()) } }, valueRange = 10f..1000f,
-                colors = SliderDefaults.colors(thumbColor = c.ink, activeTrackColor = c.ink))
+            Row { Text("Passos por execução", Modifier.weight(1f), fontWeight = FontWeight.Medium); Text("Ilimitado", color = c.ink3) }
+            Text("Sem teto de passos: o agente vai até concluir a tarefa. O que evita desperdício são os guardas de loop (repetição sem progresso) e o orçamento de tokens, não um limite de passos.", fontSize = 12.sp, color = c.ink2)
         }
         KitBlock {
             Row { Text("Contexto antes de compactar", Modifier.weight(1f), fontWeight = FontWeight.Medium); Text("${s.contextBudget / 1000}k tokens", color = c.ink3) }

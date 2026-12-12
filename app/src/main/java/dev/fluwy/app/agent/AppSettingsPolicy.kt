@@ -33,7 +33,7 @@ object AppSettingsPolicy {
         Spec("fastModel", "Modelo rápido (títulos, resumos)", false, { it.fastModel }) { s, v -> model(v, false).map { s.copy(fastModel = it) } },
         Spec("fallbackModel", "Modelo alternativo em limite de requisições (vazio = desligado)", false, { it.fallbackModel }) { s, v -> model(v, true).map { s.copy(fallbackModel = it) } },
         Spec("disableThinking", "Desliga o raciocínio estendido do modelo", false, { it.disableThinking.toString() }) { s, v -> bool(v).map { s.copy(disableThinking = it) } },
-        Spec("maxSteps", "Máximo de passos por tarefa (1-5000)", true, { it.maxSteps.toString() }) { s, v -> intIn(v, 1, 5000).map { s.copy(maxSteps = it) } },
+        Spec("sttModel", "Modelo de transcrição de áudio (ex.: whisper-1, whisper-large-v3)", false, { it.sttModel }) { s, v -> Result.success(s.copy(sttModel = v.trim().ifBlank { "whisper-1" })) },
         Spec("theme", "Tema: SYSTEM, LIGHT ou DARK", false, { it.theme.name }) { s, v ->
             ThemeMode.entries.firstOrNull { it.name.equals(v.trim(), true) }?.let { Result.success(s.copy(theme = it)) }
                 ?: Result.failure(IllegalArgumentException("use SYSTEM, LIGHT ou DARK"))

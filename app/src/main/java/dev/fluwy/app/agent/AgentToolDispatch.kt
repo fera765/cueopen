@@ -550,7 +550,7 @@ internal suspend fun AgentRunner.executeTool(
         SolanaNetwork.valueOf(stored)
     }.getOrNull()
     val inv = ToolInvocation(sessionId, call, a, cwd, step, title, kind, executionId, model, visualInspectionUsed, accessibilityReadScreenCompleted)
-    (walletTools(inv) ?: nativeImageTools(inv) ?: linceTools(inv) ?: workspaceTools(inv) ?: browserTools(inv) ?: deviceTools(inv))?.let { return it }
+    (walletTools(inv) ?: nativeImageTools(inv) ?: linceTools(inv) ?: audioTools(inv) ?: workspaceTools(inv) ?: browserTools(inv) ?: deviceTools(inv))?.let { return it }
     return when (call.name) {
         "build_team", "multi_agents" -> WorkerToolAccess.recursiveRefusal(call.name, WorkerApprovals.isWorker(sessionId))
             ?: if (call.name == "build_team") runBuildTeam(sessionId, call.argsJson) else runMultiAgents(sessionId, s("tasks_json"), s("repo_path"), i("max_workers") ?: 3, i("budget_tokens") ?: 0)

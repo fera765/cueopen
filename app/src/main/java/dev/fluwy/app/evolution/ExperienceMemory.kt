@@ -25,6 +25,8 @@ data class Experience(
     val recalled: Int = 0,
     /** Vezes em que a correção lembrada foi seguida de sucesso (aprendizado que funcionou). */
     val recallWins: Int = 0,
+    /** Vezes em que a correção foi lembrada mas a tarefa terminou sem sucesso (aprendizado que falhou). */
+    val recallLosses: Int = 0,
     val firstTs: Long = 0,
     val lastTs: Long = 0,
 )
@@ -68,7 +70,11 @@ class ExperienceMemory(private val file: File?) {
     fun onFailure(sessionId: String, tool: String, error: String, now: Long = System.currentTimeMillis()): String? = synchronized(this) {
         val sig = signature(tool, error) ?: return null
         val prev = book[sig]
-        val hint = prev?.takeIf { it.fix.isNotBlank() }?.let { e ->
+        // Fonte da dica: a própria assinatura, se já tem uma correção confiável; senão, se esta ainda não tem correção,
+        // uma experiência bem parecida da MESMA ferramenta (recall mais amplo — aplica a lição a erros semelhantes).
+        val source: Experience? = prev?.takeIf { trustworthy(it) }
+            ?: (if (prev == null || prev.fix.isBlank()) fuzzyFind(tool, sig) else null)
+        val hint = source?.let { e ->
             runCatching { dev.fluwy.app.prompts.Prompts.render("learning.experience_hint",
                 mapOf("seen" to e.seen, "resolved" to e.resolved, "tool" to tool, "fix" to e.fix)) }.getOrNull()
         }
@@ -78,6 +84,20 @@ class ExperienceMemory(private val file: File?) {
         pending[key(sessionId, tool)] = Pending(sig, hint != null)
         save()
         hint
+    }
+
+    /** Correção confiável: existe e não vem falhando mais do que acertando. */
+    private fun trustworthy(e: Experience): Boolean = e.fix.isNotBlank() && e.recallWins >= e.recallLosses
+
+    /** Procura, na mesma ferramenta, uma correção confiável de um erro bem parecido (sobreposição de termos ≥ 0.6). */
+    private fun fuzzyFind(tool: String, sig: String): Experience? {
+        val target = msgTokens(sig)
+        if (target.size < 3) return null
+        return book.values.asSequence()
+            .filter { it.tool == tool && trustworthy(it) && it.sig != sig }
+            .map { it to jaccard(target, msgTokens(it.sig)) }
+            .filter { it.second >= 0.6 }
+            .maxByOrNull { it.second }?.first
     }
 
     /** Sucesso logo depois de uma falha da mesma ferramenta: a chamada que funcionou vira a correção. */
@@ -99,13 +119,35 @@ class ExperienceMemory(private val file: File?) {
      */
     fun consolidate(now: Long = System.currentTimeMillis()): Int = synchronized(this) {
         val before = book.size
-        book.values.removeIf { it.fix.isBlank() && it.seen < 3 && now - it.lastTs > FORGET_MS }
+        book.values.removeIf {
+            (it.fix.isBlank() && it.seen < 3 && now - it.lastTs > FORGET_MS) ||  // erro raro antigo sem correção
+                (it.recallLosses - it.recallWins >= 3)                           // correção que só atrapalha
+        }
         val dropped = before - book.size
         if (dropped > 0) { note(now, "Consolidei a memória: esqueci $dropped erro(s) raro(s) que não voltaram."); save() }
         dropped
     }
 
-    fun endTask(sessionId: String) { pending.keys.removeIf { it.startsWith("$sessionId\u0000") } }
+    /**
+     * Fim da tarefa: toda correção que foi LEMBRADA mas não levou a sucesso nesta tarefa conta como uma falha de
+     * recall. Se uma correção passa a falhar mais do que acerta, ela é desaprendida para o agente reaprender uma
+     * melhor da próxima vez (auto-correção). Depois limpa os pendentes da sessão.
+     */
+    fun endTask(sessionId: String, now: Long = System.currentTimeMillis()) = synchronized(this) {
+        val prefix = "$sessionId\u0000"
+        var changed = false
+        pending.keys.filter { it.startsWith(prefix) }.forEach { k ->
+            val p = pending.remove(k) ?: return@forEach
+            if (!p.hinted) return@forEach
+            val e = book[p.sig] ?: return@forEach
+            val losses = e.recallLosses + 1
+            val unlearn = losses > e.recallWins   // a correção falha mais do que acerta → desaprende para reaprender
+            book[p.sig] = e.copy(recallLosses = losses, fix = if (unlearn) "" else e.fix)
+            changed = true
+            if (unlearn) note(now, "Desaprendi uma correção de ${e.tool} que parou de funcionar; vou reaprender.")
+        }
+        if (changed) save()
+    }
 
     private fun key(sessionId: String, tool: String) = "$sessionId\u0000$tool"
 
@@ -129,6 +171,19 @@ class ExperienceMemory(private val file: File?) {
                 .replace(Regex("\\s+"), " ")
                 .take(120).trim()
             return if (norm.isBlank()) null else "$tool|$norm"
+        }
+
+        /** Termos significativos da mensagem normalizada da assinatura (depois de "tool|"), para comparar erros parecidos. */
+        fun msgTokens(sig: String): Set<String> =
+            sig.substringAfter('|', sig).split(Regex("[^a-z0-9]+"))
+                .filter { it.length >= 3 && it != "the" && it != "and" && it != "for" }
+                .toSet()
+
+        /** Similaridade de Jaccard entre dois conjuntos de termos (0..1). */
+        fun jaccard(a: Set<String>, b: Set<String>): Double {
+            if (a.isEmpty() || b.isEmpty()) return 0.0
+            val inter = a.count { it in b }.toDouble()
+            return inter / (a.size + b.size - inter)
         }
 
         /** Resumo curto dos argumentos que funcionaram (sem segredos longos nem conteúdo de arquivo). */
