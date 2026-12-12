@@ -53,37 +53,55 @@ private fun AgentRunner.loadAudio(sessionId: String, src: String): Pair<ByteArra
 internal object AudioTranscription {
     private val json = Json { ignoreUnknownKeys = true }
 
-    suspend fun transcribe(s: Settings, bytes: ByteArray, name: String, language: String): String {
-        val base = s.baseUrl.trim().trimEnd('/')
-        val key = s.apiKey
-        if (base.isBlank()) return "ERRO: configure o provedor/Base URL nas Configurações para transcrever."
-        if (key.isBlank()) return "ERRO: configure a chave do modelo nas Configurações para transcrever."
-        val model = s.sttModel.ifBlank { "whisper-1" }
-        val fileName = name.ifBlank { "audio" }.let { if (it.contains('.')) it else "$it.mp3" }
+    /** Um destino de transcrição (endpoint OpenAI-compatível): base, chave e modelo Whisper. */
+    private data class Stt(val base: String, val key: String, val model: String)
 
-        val body = MultipartBody.Builder().setType(MultipartBody.FORM)
-            .addFormDataPart("file", fileName, bytes.toRequestBody(mimeFor(fileName).toMediaType()))
-            .addFormDataPart("model", model)
-            .apply { if (language.isNotBlank()) addFormDataPart("language", language) }
-            .build()
-        val req = Request.Builder().url("$base/audio/transcriptions")
-            .addHeader("Authorization", "Bearer $key").post(body).build()
+    /**
+     * Destinos de transcrição, em ordem: o provedor ativo (se tiver chave) e, automaticamente, qualquer provedor com
+     * Whisper que o usuário já tenha configurado (Groq → whisper-large-v3, OpenAI → whisper-1). Assim a transcrição
+     * "só funciona" sem instalar nada nem configurar à mão, desde que exista um provedor com Whisper.
+     */
+    private fun candidates(s: Settings): List<Stt> {
+        val out = LinkedHashMap<String, Stt>()
+        if (s.apiKey.isNotBlank() && s.baseUrl.isNotBlank())
+            out[s.baseUrl.trim().trimEnd('/')] = Stt(s.baseUrl.trim().trimEnd('/'), s.apiKey, s.sttModel.ifBlank { "whisper-1" })
+        fun addSaved(id: String, model: String) {
+            val key = s.savedProviders[id]?.getOrNull(0)?.takeIf { it.isNotBlank() } ?: return
+            val base = (dev.fluwy.app.llm.ProviderCatalog.byId(id)?.baseUrl ?: return).trimEnd('/')
+            out.putIfAbsent(base, Stt(base, key, model))
+        }
+        addSaved("groq", "whisper-large-v3")
+        addSaved("chatgpt", "whisper-1")
+        return out.values.toList()
+    }
+
+    suspend fun transcribe(s: Settings, bytes: ByteArray, name: String, language: String): String {
+        val targets = candidates(s)
+        if (targets.isEmpty()) return "ERRO: configure um provedor com chave nas Configurações para transcrever."
+        val fileName = name.ifBlank { "audio" }.let { if (it.contains('.')) it else "$it.mp3" }
         val client = FluwyApp.instance.proxyHttpClient(ProxyScope.AGENT_API,
             OkHttpClient.Builder().connectTimeout(30, TimeUnit.SECONDS).readTimeout(5, TimeUnit.MINUTES).build())
-
-        return runCatching {
-            client.newCall(req).execute().use { r ->
-                val raw = r.body?.string().orEmpty()
-                if (!r.isSuccessful) {
-                    val hint = if (r.code == 404 || r.code == 400 || r.code == 405)
-                        " Este provedor pode não oferecer transcrição de áudio; use um provedor com Whisper (ex.: OpenAI com \"whisper-1\" ou Groq com \"whisper-large-v3\") e ajuste o modelo de transcrição nas Configurações." else ""
-                    "ERRO: transcrição falhou (HTTP ${r.code}).$hint${if (raw.isNotBlank()) " Detalhe: ${raw.take(300)}" else ""}"
-                } else {
-                    val text = parse(raw)
-                    if (text.isBlank()) "ERRO: transcrição vazia." else "Transcrição ($model):\n\n$text"
+        var lastErr = ""
+        for (t in targets) {
+            val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+                .addFormDataPart("file", fileName, bytes.toRequestBody(mimeFor(fileName).toMediaType()))
+                .addFormDataPart("model", t.model)
+                .apply { if (language.isNotBlank()) addFormDataPart("language", language) }
+                .build()
+            val req = Request.Builder().url("${t.base}/audio/transcriptions")
+                .addHeader("Authorization", "Bearer ${t.key}").post(body).build()
+            val r = runCatching {
+                client.newCall(req).execute().use { resp ->
+                    val raw = resp.body?.string().orEmpty()
+                    if (resp.isSuccessful) parse(raw).let { if (it.isBlank()) null else "Transcrição (${t.model}):\n\n$it" }
+                    else { lastErr = "HTTP ${resp.code}${if (raw.isNotBlank()) " — ${raw.take(200)}" else ""}"; null }
                 }
-            }
-        }.getOrElse { "ERRO: transcrição falhou: ${it.message}" }
+            }.getOrElse { lastErr = it.message ?: it.javaClass.simpleName; null }
+            if (r != null) return r  // primeiro destino que transcrever vence
+        }
+        return "ERRO: transcrição falhou em todos os provedores com Whisper configurados ($lastErr). " +
+            "Configure um provedor com Whisper (Groq grátis com \"whisper-large-v3\", ou OpenAI com \"whisper-1\") nas Configurações; " +
+            "NÃO instale faster-whisper/ffmpeg localmente para isso."
     }
 
     /** Resposta pode ser JSON {"text": "..."} ou texto puro. */

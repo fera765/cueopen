@@ -627,8 +627,8 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
 /** Pacotes da instalação base do sandbox; migra apenas o default antigo, sem tocar em listas personalizadas. */
 object SandboxPackageDefaults {
-    const val DEFAULT = "bash curl wget git grep ripgrep python3 py3-pip py3-yaml nodejs npm"
-    private val PREVIOUS_DEFAULTS = listOf("bash curl wget git python3 py3-pip nodejs npm", "bash curl wget git python3 py3-pip py3-yaml nodejs npm")
+    const val DEFAULT = "bash curl wget git grep ripgrep python3 py3-pip py3-yaml nodejs npm ffmpeg yt-dlp"
+    private val PREVIOUS_DEFAULTS = listOf("bash curl wget git python3 py3-pip nodejs npm", "bash curl wget git python3 py3-pip py3-yaml nodejs npm", "bash curl wget git grep ripgrep python3 py3-pip py3-yaml nodejs npm")
 
     fun migrate(packages: String): String {
         fun normalized(value: String) = value.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.sorted()
