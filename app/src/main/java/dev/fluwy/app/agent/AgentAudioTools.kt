@@ -15,7 +15,7 @@ internal suspend fun AgentRunner.audioTools(inv: ToolInvocation): String? = with
     if (call.name !in AUDIO_TOOLS) return null
     val src = SecretVault.resolve(sessionId, s("source")).trim()
     if (src.isBlank()) return@with "ERRO: informe 'source' — uma URL http(s) de áudio ou o caminho de um arquivo de áudio."
-    transcribeLocally(sessionId, src)
+    transcribeLocally(sessionId, src, s("language").trim())
 }
 
 /**
@@ -25,7 +25,7 @@ internal suspend fun AgentRunner.audioTools(inv: ToolInvocation): String? = with
  *  3) decodifica o áudio para WAV 16 kHz mono com o ffmpeg já instalado no sandbox;
  *  4) reconhece com o OfflineRecognizer do sherpa. Sem Groq/OpenAI/Whisper-API.
  */
-private suspend fun AgentRunner.transcribeLocally(sessionId: String, src: String): String {
+private suspend fun AgentRunner.transcribeLocally(sessionId: String, src: String, language: String): String {
     val work = File(sandbox.workspaceFor(sessionId), ".stt").apply { mkdirs() }
 
     // 1) Áudio de entrada → caminho guest para o ffmpeg.
@@ -64,7 +64,7 @@ private suspend fun AgentRunner.transcribeLocally(sessionId: String, src: String
     return try {
         val samples = LocalStt.readWavMono16k(wavHost.readBytes())
         if (samples.isEmpty()) return "ERRO: áudio vazio após decodificar."
-        val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { LocalStt.transcribe(ctx, samples) }
+        val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { LocalStt.transcribe(ctx, samples, language) }
         runCatching { wavHost.delete() }
         if (text.isBlank()) "Transcrição vazia (o áudio pode não ter fala reconhecível)." else "Transcrição (local):\n\n$text"
     } catch (e: Throwable) {

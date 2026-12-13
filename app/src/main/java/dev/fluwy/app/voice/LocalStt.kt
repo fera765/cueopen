@@ -16,51 +16,78 @@ import java.io.File
  * ffmpeg já instalados) em [dev.fluwy.app.agent.AudioTranscription]; aqui ficam só o modelo e a inferência.
  */
 object LocalStt {
-    const val MODEL = "whisper-tiny"
+    // Whisper BASE (multilíngue): testado contra tiny/small em pt e en — tiny falha em português ("português do
+    // Brasil" sai "ponto de ex-du"), base corrige; small é melhor ainda mas pesa 359MB e é mais lento no celular.
+    // base int8 ≈ 153MB é o melhor custo/benefício para mobile.
+    const val MODEL = "whisper-base"
+    private const val PREFIX = "base"
     /** Release oficial do k2-fsa (open-source). Baixado uma única vez; depois é tudo local. */
-    const val MODEL_URL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-tiny.tar.bz2"
+    const val MODEL_URL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-base.tar.bz2"
     /** Nome da pasta dentro do .tar.bz2. */
-    const val ARCHIVE_DIR = "sherpa-onnx-whisper-tiny"
-    val FILES = listOf("tiny-encoder.int8.onnx", "tiny-decoder.int8.onnx", "tiny-tokens.txt")
+    const val ARCHIVE_DIR = "sherpa-onnx-whisper-base"
+    val FILES = listOf("$PREFIX-encoder.int8.onnx", "$PREFIX-decoder.int8.onnx", "$PREFIX-tokens.txt")
+
+    /** Whisper só processa ~30s por vez; dividimos em janelas de 28s e juntamos (senão áudio longo é truncado). */
+    private const val CHUNK_SEC = 28
+    private const val SAMPLE_RATE = 16000
 
     fun modelDir(ctx: Context) = File(ctx.filesDir, "stt/$MODEL")
     fun isInstalled(ctx: Context): Boolean = modelDir(ctx).let { d -> FILES.all { File(d, it).isFile } }
 
     private val lock = Any()
-    @Volatile private var rec: OfflineRecognizer? = null
+    // Um reconhecedor por idioma (vazio = detecção automática). Trocar idioma é raro, então cachear é barato.
+    private val recs = HashMap<String, OfflineRecognizer>()
 
-    private fun recognizer(ctx: Context): OfflineRecognizer = synchronized(lock) {
-        rec?.let { return it }
+    private fun recognizer(ctx: Context, language: String): OfflineRecognizer = synchronized(lock) {
+        recs[language]?.let { return it }
         val d = modelDir(ctx)
         val cfg = OfflineRecognizerConfig(
-            featConfig = FeatureConfig(sampleRate = 16000, featureDim = 80),
+            featConfig = FeatureConfig(sampleRate = SAMPLE_RATE, featureDim = 80),
             modelConfig = OfflineModelConfig(
                 whisper = OfflineWhisperModelConfig(
-                    encoder = File(d, "tiny-encoder.int8.onnx").absolutePath,
-                    decoder = File(d, "tiny-decoder.int8.onnx").absolutePath,
-                    language = "",      // vazio = detecta o idioma (pt/en) automaticamente
+                    encoder = File(d, "$PREFIX-encoder.int8.onnx").absolutePath,
+                    decoder = File(d, "$PREFIX-decoder.int8.onnx").absolutePath,
+                    language = language,   // "pt"/"en" melhora a precisão; vazio = detecta sozinho
                     task = "transcribe",
                 ),
-                tokens = File(d, "tiny-tokens.txt").absolutePath,
+                tokens = File(d, "$PREFIX-tokens.txt").absolutePath,
                 numThreads = 2, debug = false, provider = "cpu", modelType = "whisper",
             ),
             decodingMethod = "greedy_search",
         )
-        OfflineRecognizer(assetManager = null, config = cfg).also { rec = it }
+        OfflineRecognizer(assetManager = null, config = cfg).also { recs[language] = it }
     }
 
-    /** Transcreve amostras PCM float mono a 16 kHz (−1..1). Deve rodar fora da main thread. */
-    fun transcribe(ctx: Context, samples: FloatArray): String = synchronized(lock) {
-        val r = recognizer(ctx)
+    private fun recognizeOne(r: OfflineRecognizer, samples: FloatArray): String {
         val stream = r.createStream()
-        stream.acceptWaveform(samples, sampleRate = 16000)
+        stream.acceptWaveform(samples, sampleRate = SAMPLE_RATE)
         r.decode(stream)
         val text = r.getResult(stream).text
         stream.release()
-        text.trim()
+        return text.trim()
     }
 
-    fun release() = synchronized(lock) { runCatching { rec?.release() }; rec = null }
+    /**
+     * Transcreve amostras PCM float mono a 16 kHz (−1..1), em janelas de 28s para não truncar áudio longo.
+     * [language] em ISO-639-1 ("pt", "en") melhora a precisão; vazio detecta automaticamente. Fora da main thread.
+     */
+    fun transcribe(ctx: Context, samples: FloatArray, language: String = ""): String = synchronized(lock) {
+        val r = recognizer(ctx, language.trim().lowercase())
+        if (samples.size <= CHUNK_SEC * SAMPLE_RATE) return recognizeOne(r, samples)
+        val win = CHUNK_SEC * SAMPLE_RATE
+        val out = StringBuilder()
+        var i = 0
+        while (i < samples.size) {
+            val end = minOf(i + win, samples.size)
+            if (end - i < (0.3 * SAMPLE_RATE)) break
+            val part = recognizeOne(r, samples.copyOfRange(i, end))
+            if (part.isNotBlank()) { if (out.isNotEmpty()) out.append(' '); out.append(part) }
+            i += win
+        }
+        out.toString().trim()
+    }
+
+    fun release() = synchronized(lock) { recs.values.forEach { runCatching { it.release() } }; recs.clear() }
 
     /** Lê um WAV PCM 16-bit mono (como o ffmpeg gera com -ar 16000 -ac 1) em amostras float. */
     fun readWavMono16k(bytes: ByteArray): FloatArray {
