@@ -37,7 +37,7 @@ object ToolContextPlanner {
         "connectors" to setOf("conectores_listar", "conector_acoes", "conector_executar", "install_capability"),
         "plan" to setOf("complete_step"),
         "team" to setOf("create_section", "team_delegate", "team_plan", "team_review", "section_done", "team_reassign",
-            "team_status", "team_message", "team_peer_message", "team_stop"),
+            "team_status", "team_message", "team_peer_message", "team_stop", "request_tools"),
         "webapi_builder" to setOf("webapi_probe", "webapi_test", "webapi_inspect", "webapi_promote", "webapi_save",
             "userscript_inspect", "userscript_test", "userscript_propose"),
         "web_dev" to setOf("browser_js", "browser_network", "browser_console", "browser_download", "element_tracker"),
