@@ -61,6 +61,8 @@ object WebApiRunner {
         if (changed) host(key).let { it.busyCalls.decrementAndGet(); it.touchActive() }
     }
     private val cache = WebApiCallCache()
+    /** Coalescência de leituras idênticas simultâneas (single-flight): a 1ª vai à rede, as outras reusam o resultado. */
+    private val coalescer = WebApiCoalescer()
     /** Abas que já rodaram um script com sucesso (aquecidas): a 1ª chamada de cada uma ganha mais tempo. */
     private val warmed = java.util.concurrent.ConcurrentHashMap.newKeySet<BrowserHost>()
     /** Última API (inclusive rascunho do webapi_test) bloqueada em cada aba: o Concluir refaz exatamente ela. */
@@ -86,7 +88,9 @@ object WebApiRunner {
         var landed = ""
         val ck = cache.key(a.slug, args).takeIf { cache.cacheable(a.slug, a.name, a.sensitive, args) && onChunk == null }
         ck?.let { cache.get(it) }?.let { return cache.mark(it) }
-        try { return lockFor(key).withLock {
+        // Caminho real da chamada (rede + gravação no cache). Cacheável → passa pelo coalescer com a MESMA key do cache,
+        // para que chamadas idênticas em voo reusem este resultado; não-cacheável/escrita roda direto, sem coalescer.
+        val runReal: suspend () -> String = { lockFor(key).withLock {
             WebApiLitePolicy.activate(key, lite)
             // Arquivos (api.saveFile…) e stream (api.emit): na área de trabalho do chat que chamou, com token de uso único.
             val fsTok = WebApiFs.begin(workspace ?: defaultWorkspace(), onChunk)
@@ -114,7 +118,10 @@ object WebApiRunner {
                 // Aba oculta: Page Lifecycle "freeze" + mídia pausada até a próxima chamada.
                 if (key != WA_KEY) { landed = runCatching { WebApiPool.origin(h.currentUrl()) }.getOrDefault(""); runCatching { h.runJsQuiet(WebApiLitePolicy.FREEZE_JS) } }
             }
-        } } finally { if (key != WA_KEY) release(key, landed); runCatching { WebViewMemory.maybeLog(ctx) } }
+        } }
+        try {
+            return if (ck != null) coalescer.run(ck) { runReal() } else runReal()
+        } finally { if (key != WA_KEY) release(key, landed); runCatching { WebViewMemory.maybeLog(ctx) } }
     }
 
     /** Falta de memória: acrescenta retry_after_s para quem chama (fluxo, HTTP local, agente) saber quando tentar. */

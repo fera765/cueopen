@@ -26,7 +26,16 @@ object WebApiHttpRunner {
     const val MAX_BYTES = 2L * 1024 * 1024
     const val MAX_REDIRECTS = 5
     private const val UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
-    private val base by lazy { OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).dns(SafeDns()).connectTimeout(15, TimeUnit.SECONDS).build() }
+    // Pool generoso + reuso de conexão: o hub faz muitas chamadas aos mesmos hosts, então keep-alive/HTTP2 (default do
+    // OkHttp) rende mais se mantivermos conexões ociosas vivas por mais tempo (16 por 5 min). retryOnConnectionFailure
+    // reaproveita uma conexão morta do pool tentando outra, sem repetir a lógica de negócio. gzip já é transparente.
+    private val base by lazy {
+        OkHttpClient.Builder()
+            .followRedirects(false).followSslRedirects(false).dns(SafeDns()).connectTimeout(15, TimeUnit.SECONDS)
+            .connectionPool(okhttp3.ConnectionPool(16, 5, java.util.concurrent.TimeUnit.MINUTES))
+            .retryOnConnectionFailure(true)
+            .build()
+    }
 
     private fun fail(slug: String, msg: String, status: Int? = null, needsHuman: Boolean = false, url: String? = null, retryAfterS: Long? = null) = buildJsonObject {
         put("api", slug); put("ok", false); put("mode", "http"); status?.let { put("status", it) }; put("error", msg)
