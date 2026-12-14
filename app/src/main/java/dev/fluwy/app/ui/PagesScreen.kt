@@ -273,7 +273,7 @@ private fun HtmlPageView(p: FluwyPage) {
             settings.domStorageEnabled = true
             settings.allowFileAccess = false
             settings.allowContentAccess = false
-            webViewClient = WebViewClient()
+            webViewClient = ExternalLinks.webViewClient()  // links do usuário abrem no navegador/app externo
             addJavascriptInterface(FluwyBridge(p.id), "FluwyBridge")
         }
     }, update = { wv ->

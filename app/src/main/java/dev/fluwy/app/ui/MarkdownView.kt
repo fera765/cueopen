@@ -228,6 +228,7 @@ private fun GithubMarkdown(src: String) {
                 settings.javaScriptEnabled = true
                 settings.allowFileAccess = true
                 setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                webViewClient = ExternalLinks.webViewClient(ExternalLinks::localInternal)  // links externos abrem fora
                 addJavascriptInterface(object {
                     @android.webkit.JavascriptInterface fun source() = src
                     @android.webkit.JavascriptInterface fun dark() = dark
@@ -299,6 +300,7 @@ fun MarkdownDocView(source: String, modifier: Modifier = Modifier) {
             settings.javaScriptEnabled = true
             settings.allowFileAccess = true
             setBackgroundColor(if (dark) 0xFF0D1117.toInt() else android.graphics.Color.WHITE)
+            webViewClient = ExternalLinks.webViewClient(ExternalLinks::localInternal)  // links do doc abrem fora
             addJavascriptInterface(object {
                 @JavascriptInterface fun source(): String = source
                 @JavascriptInterface fun dark(): Boolean = dark

@@ -294,11 +294,8 @@ private fun HtmlPreview(f: File) {
             settings.builtInZoomControls = true
             settings.displayZoomControls = false
             settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-            webViewClient = object : android.webkit.WebViewClient() {
-                // links para fora do workspace não saem do preview
-                override fun shouldOverrideUrlLoading(view: android.webkit.WebView, request: android.webkit.WebResourceRequest) =
-                    request.url.scheme !in setOf("file", "http", "https", "data", "about")
-            }
+            // Navegação local (file/data/about) fica no preview; links externos (http(s), whatsapp:, tel:…) abrem fora.
+            webViewClient = ExternalLinks.webViewClient(ExternalLinks::localInternal)
             setBackgroundColor(android.graphics.Color.WHITE)
             loadUrl("file://" + f.absolutePath)
         }

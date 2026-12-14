@@ -175,7 +175,8 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
     val chatUri = remember(baseUri) { object : androidx.compose.ui.platform.UriHandler {
         override fun openUri(uri: String) {
             val p = dev.fluwy.app.skills.creator.SkillCreatorRunner.LINK_PREFIX
-            if (uri.startsWith(p)) nav.navigate("skill/" + uri.removePrefix(p)) else baseUri.openUri(uri)
+            if (uri.startsWith(p)) nav.navigate("skill/" + uri.removePrefix(p))
+            else ExternalLinks.open(ctx, uri)  // links do chat abrem no navegador/app externo (http, whatsapp:, tel:…)
         }
     } }
     // Estúdio Fluwy Video: header do estúdio + splash animada. A splash aparece UMA única vez (persistida); nas
