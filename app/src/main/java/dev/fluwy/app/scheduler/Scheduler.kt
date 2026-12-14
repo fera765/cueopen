@@ -102,6 +102,102 @@ object Scheduler {
     }
 }
 
+/**
+ * Candidatas proativas levantadas deterministicamente da revisão de sessões (sem chamada ao modelo,
+ * custo zero de tokens). Só duas, ambas reversíveis e de baixo risco:
+ * - decisão esperando há mais de 12 h → lembrete (notificação);
+ * - tarefa travada em erro → rascunho de investigação (nota desativada na base de conhecimento).
+ * O id carrega sessão + updatedAt: a mesma situação não é tratada duas vezes, e uma mudança
+ * nova na sessão gera candidata nova. Quem decide executar/propor é a política do maestro.
+ */
+private fun proactiveCandidates(app: FluwyApp, now: Long = now()): List<dev.fluwy.app.agent.ProactiveMaestro.Candidate> {
+    val maestro = dev.fluwy.app.agent.ProactiveMaestro
+    val sessions = app.store.state.value.sessions.filter { s ->
+        !dev.fluwy.app.data.FluwyChat.isFluwy(s.id) && s.sectionId == null && s.squadParentId == null &&
+            !s.webApiBuilder && !s.connectorBuilder && !s.scriptBuilder &&
+            !s.title.startsWith("[Worker ", ignoreCase = true) && !s.title.startsWith("[Workflow]")
+    }
+    val waiting = sessions
+        .filter { it.status == dev.fluwy.app.data.SessionStatus.WAITING_USER && now - it.updatedAt >= 12 * 3_600_000L }
+        .sortedBy { it.updatedAt }
+        .map { s ->
+            maestro.Candidate(
+                id = "lembrete:${s.id}:${s.updatedAt}",
+                category = maestro.Category.LEMBRETE.id,
+                title = "Lembrar da decisão pendente em “${s.title.ifBlank { "Sem título" }}”",
+                reason = "A conversa está esperando a sua decisão há mais de 12 horas.",
+            )
+        }
+    val stuck = sessions
+        .filter { it.status == dev.fluwy.app.data.SessionStatus.ERROR }
+        .sortedBy { it.updatedAt }
+        .map { s ->
+            maestro.Candidate(
+                id = "rascunho:${s.id}:${s.updatedAt}",
+                category = maestro.Category.RASCUNHO.id,
+                title = "Rascunho de investigação de “${s.title.ifBlank { "Sem título" }}”",
+                reason = "A tarefa travou em erro; deixo um rascunho desativado com o contexto para você revisar.",
+            )
+        }
+    return (waiting + stuck).take(10)
+}
+
+/**
+ * Executor conservador do maestro: só as duas ações reversíveis de [proactiveCandidates], e só
+ * se a categoria estiver de fato liberada (defesa em profundidade além da política). Qualquer
+ * outra categoria não tem executor seguro aqui e falha sem fingir execução — vira proposta.
+ * Nenhuma ação chama o modelo nem sai do aparelho.
+ */
+private fun executeProactive(
+    app: FluwyApp,
+    permission: dev.fluwy.app.agent.ProactiveMaestro.Permission,
+    candidate: dev.fluwy.app.agent.ProactiveMaestro.Candidate,
+): dev.fluwy.app.agent.ProactiveMaestro.Outcome {
+    val maestro = dev.fluwy.app.agent.ProactiveMaestro
+    val category = maestro.Category.of(candidate.category)
+    if (category == null || category !in permission.allowed)
+        return maestro.Outcome(false, summary = "Categoria não liberada nas suas permissões proativas.")
+    val sessionId = candidate.id.split(":").getOrNull(1)
+    val session = app.store.state.value.sessions.firstOrNull { it.id == sessionId }
+        ?: return maestro.Outcome(false, summary = "A conversa dessa ação não existe mais.")
+    return when (category) {
+        maestro.Category.LEMBRETE -> {
+            dev.fluwy.app.notify.NotificationCenter.post(
+                title = "Decisão pendente no Fluwy",
+                text = "“${session.title.ifBlank { "Sem título" }}” está esperando a sua decisão.",
+                priority = dev.fluwy.app.notify.NotificationCenter.Priority.NORMAL,
+                category = dev.fluwy.app.notify.NotificationCenter.Category.QUESTION,
+                sessionId = session.id,
+                route = "chat/${session.id}",
+                routeLabel = "Abrir a conversa",
+                perChatFocus = true,
+            )
+            maestro.Outcome(true, summary = "Lembrete enviado.")
+        }
+        maestro.Category.RASCUNHO -> {
+            val title = "Rascunho de investigação — ${session.title.ifBlank { "Sem título" }}"
+            if (app.store.state.value.knowledge.any { it.title == title })
+                return maestro.Outcome(true, summary = "Rascunho já existia; não dupliquei.")
+            val lastError = session.items.filterIsInstance<dev.fluwy.app.data.ChatItem.Error>()
+                .lastOrNull()?.text?.take(600).orEmpty()
+            app.store.upsertKnowledge(
+                dev.fluwy.app.data.KnowledgeItem(
+                    title = title,
+                    content = buildString {
+                        append("Rascunho criado pelo Fluwy proativo (desativado: não entra no contexto até você ativar).\n\n")
+                        append("Conversa: ").append(session.title.ifBlank { "Sem título" }).append('\n')
+                        if (lastError.isNotBlank()) append("Último erro: ").append(lastError).append('\n')
+                        append("\nPróximos passos sugeridos: abrir a conversa, conferir o erro e pedir para continuar ou ajustar a abordagem.")
+                    },
+                    enabled = false,
+                )
+            )
+            maestro.Outcome(true, summary = "Rascunho salvo desativado na base de conhecimento.")
+        }
+        else -> maestro.Outcome(false, summary = "Ainda não tenho um executor seguro para essa categoria; fica como proposta.")
+    }
+}
+
 /** Alarme da agenda: enfileira a execução (dedup) e arma o próximo disparo imediatamente. */
 class ScheduleAlarmReceiver : android.content.BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -130,7 +226,29 @@ class AutonomyWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
         runCatching { Scheduler.syncAll(applicationContext) }
         dev.fluwy.app.triggers.TriggerWatchdog.sweep(applicationContext, minGapMs = 0)
         // Maestro proativo: revisa as sessões e entrega o brief quando está na hora (respeita opt-in e cadência).
-        runCatching { dev.fluwy.app.agent.ProactiveMaestro.tick(applicationContext as FluwyApp) }
+        // Sem categorias liberadas nas configurações, comportamento idêntico ao anterior: só relata.
+        // Com permissão registrada, age apenas nas candidatas reversíveis de baixo risco abaixo,
+        // dentro do orçamento diário; o resto vira proposta no brief.
+        runCatching {
+            val app = applicationContext as FluwyApp
+            val cfg = app.store.state.value.settings
+            if (cfg.proactiveAllowedCategories.isEmpty()) {
+                dev.fluwy.app.agent.ProactiveMaestro.tick(app)
+            } else {
+                val permission = dev.fluwy.app.agent.ProactiveMaestro.Permission.fromIds(
+                    enabled = cfg.proactiveBrief,
+                    ids = cfg.proactiveAllowedCategories,
+                    maxActionsPerDay = cfg.proactiveMaxActionsPerDay,
+                    maxTokensPerDay = cfg.proactiveMaxTokensPerDay,
+                )
+                dev.fluwy.app.agent.ProactiveMaestro.tick(
+                    app,
+                    candidates = proactiveCandidates(app),
+                    permission = permission,
+                    executor = { candidate -> executeProactive(app, permission, candidate) },
+                )
+            }
+        }
         return Result.success()
     }
     companion object {

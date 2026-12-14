@@ -12,8 +12,10 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * O orquestrador decide, a cada passo, o que entra no contexto:
  *  - FERRAMENTAS por grupos: núcleo sempre; grupos especializados só quando o pedido indica, quando já
- *    foram usados na tarefa (fixos dali em diante — mantém o prefixo estável para o cache de prompt) ou
- *    quando o modelo pede com `tools_load`. Grupos ocultos aparecem num índice de 1 linha.
+ *    foram usados na tarefa ou quando o modelo pede com `tools_load`. Grupos ocultos aparecem num índice
+ *    de 1 linha. Teto LRU: no máximo [MAX_GROUPS] grupos além do núcleo — o grupo sticky menos usado
+ *    recentemente é despejado (volta ao índice e pode ser recarregado); grupo do pedido atual ou de
+ *    ferramenta já usada neste passo nunca é despejado.
  *  - CONECTORES (uic_*) e servidores MCP (mcp_*): só os relevantes ao pedido/já usados; o resto no índice.
  *  - SKILLS: o índice mostra as mais relevantes primeiro, com teto.
  *  - ORÇAMENTOS de knowledge/memória encolhem conforme o histórico cresce (o total cabe no orçamento).
@@ -161,18 +163,31 @@ object ToolContextPlanner {
         }
     }
 
-    /** Grupos/conectores pedidos pelo modelo via tools_load — fixos até o fim da tarefa. */
+    /** Teto de grupos carregados além do núcleo (LRU despeja o sticky menos usado recentemente). */
+    const val MAX_GROUPS = 8
+
+    /** Grupos/conectores pedidos pelo modelo via tools_load (sticky, com teto LRU em [plan]). */
     private val loaded = ConcurrentHashMap<String, MutableSet<String>>()
+
+    /** Ordem de uso recente por sessão (mais antigo → mais recente), p/ o despejo LRU. */
+    private val loadedOrder = ConcurrentHashMap<String, MutableList<String>>()
+
+    private fun touch(sessionId: String, names: Collection<String>) {
+        if (names.isEmpty()) return
+        val order = loadedOrder.getOrPut(sessionId) { ArrayList() }
+        synchronized(order) { names.forEach { order.remove(it); order.add(it) } }
+    }
 
     fun load(sessionId: String, names: List<String>): List<String> {
         val set = loaded.getOrPut(sessionId) { ConcurrentHashMap.newKeySet() }
         val ok = names.map { it.trim().lowercase() }.filter { it.isNotEmpty() }
         set += ok
+        touch(sessionId, ok)
         return ok
     }
 
     fun loadedFor(sessionId: String): Set<String> = loaded[sessionId].orEmpty()
-    fun forget(sessionId: String) { loaded.remove(sessionId); catalogs.remove(sessionId) }
+    fun forget(sessionId: String) { loaded.remove(sessionId); loadedOrder.remove(sessionId); catalogs.remove(sessionId) }
 
     /** Catálogo completo (esquemas) que o agente pode usar nesta sessão — base de tools_search e da autocorreção. */
     private val catalogs = ConcurrentHashMap<String, kotlinx.serialization.json.JsonArray>()
@@ -238,6 +253,31 @@ object ToolContextPlanner {
         }.keys
         // Pedido cita um app conectado (ou pede um conector): as ferramentas genéricas de conector também entram.
         if ("connectors" in allowed && (useConnector || conns.isNotEmpty())) groups.add("connectors")
+        // Teto LRU: grupos do pedido atual (gatilho/modo/plano) e de ferramentas já usadas neste passo
+        // são protegidos; o excedente sticky menos usado recentemente volta ao índice (recarregável).
+        val protectedGroups = HashSet<String>().apply {
+            add("core")
+            for (g in groups) {
+                val byWord = TRIGGERS[g].orEmpty().any { hit(q, it) } &&
+                    !(g == "wallet" && publicMarketResearch && !solanaWalletAction)
+                val byUse = i.usedTools.any { GROUP_OF[it] == g }
+                if (byWord || byUse || (g == "connector_builder" && i.builder) || (g == "plan" && "update_plan" in i.usedTools)) add(g)
+            }
+            if (useConnector || conns.isNotEmpty()) add("connectors")
+        }
+        touch(i.sessionId, protectedGroups.filter { it in sticky })
+        if (groups.size - 1 > MAX_GROUPS) {
+            val order = loadedOrder[i.sessionId].orEmpty()
+            val evictable = groups.filter { it !in protectedGroups }
+                .sortedBy { g -> order.indexOf(g).let { if (it < 0) -1 else it } }
+            val stickySet = loaded[i.sessionId]
+            for (g in evictable) {
+                if (groups.size - 1 <= MAX_GROUPS) break
+                groups.remove(g)
+                stickySet?.remove(g)
+                loadedOrder[i.sessionId]?.let { synchronized(it) { it.remove(g) } }
+            }
+        }
         val usedMcp = i.usedTools.filter { it.startsWith("mcp_") }
         val mcp = i.mcpServers.filter { (pfx, name) ->
             useConnector || q.contains(norm(name)) || i.mcpKeywords[pfx].orEmpty().any { hit(q, it) } ||

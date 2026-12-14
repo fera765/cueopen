@@ -13,12 +13,14 @@ internal object MemoryRecallPolicy {
         sharedGroupId: String? = null,
     ): List<MemoryItem> {
         if (k <= 0 || maxChars <= 0) return emptyList()
-        val queryWords = MemoryCurator.terms(query)
         val pool = memories.filter { LinceContext.visible(it, agentId, sharedGroupId) }
-        val ranked = pool.map { it to MemoryCurator.memoryScore(queryWords, it) }
-            .sortedByDescending { it.second }
-            .filter { it.second > 0 }
-            .map { it.first }
+        // Recall híbrido (BM25 + TF-IDF + n-gramas + sinônimos): entende paráfrase e
+        // erro de digitação sem embeddings; abaixo do limiar, não injeta no prompt.
+        val byId = pool.associateBy { it.id }
+        val ranked = HybridRecall.rank(
+            query,
+            pool.map { HybridRecall.Doc(it.id, it.text, it.title, it.tags, it.uses) },
+        ).mapNotNull { byId[it.id] }
         // Memórias recentes do escopo próprio continuam recuperáveis sem correspondência lexical.
         val recentAgent = if (agentId == null) emptyList() else pool
             .filter { it.agentId == agentId && it.shareGroupId == null }

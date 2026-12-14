@@ -64,3 +64,31 @@ object ToolSchemaDoc {
     fun error(target: String, errors: List<String>, schema: JsonObject): String =
         "ERRO: $target não foi executada — " + errors.take(6).joinToString("; ") + ".\nUse exatamente: " + compact(schema)
 }
+
+/** Parâmetro string com valores fechados (enum): guia o modelo e o JsonArgsCoercer normaliza caixa/acento. */
+internal fun enumStr(desc: String, vararg values: String): JsonObject = buildJsonObject {
+    put("type", "string")
+    put("enum", buildJsonArray { values.forEach { add(JsonPrimitive(it)) } })
+    if (desc.isNotBlank()) put("description", desc)
+}
+
+/** Idem, com a lista de valores vinda de uma constante do código (ex.: MemoryGraph.KINDS). */
+internal fun enumStr(desc: String, values: List<String>): JsonObject = enumStr(desc, *values.toTypedArray())
+
+/**
+ * Fecha o objeto de parâmetros de cada ferramenta (additionalProperties=false): o modelo para de
+ * inventar campos e as wires (OpenAI/Anthropic/Responses/Codex) recebem JSON Schema padrão.
+ * Sem strict nas wires e com o validador em modo leve, campo extra/sinônimo continua sendo
+ * corrigido ou ignorado na execução — o fechamento guia, não quebra.
+ */
+internal fun closeToolSchemas(tools: JsonArray): JsonArray = buildJsonArray {
+    tools.forEach { el ->
+        val o = el as? JsonObject
+        val fn = o?.get("function") as? JsonObject
+        val params = fn?.get("parameters") as? JsonObject
+        if (o == null || fn == null || params == null || "additionalProperties" in params) { add(el); return@forEach }
+        val closedParams = JsonObject(params + ("additionalProperties" to JsonPrimitive(false)))
+        val closedFn = JsonObject(fn + ("parameters" to closedParams))
+        add(JsonObject(o + ("function" to closedFn)))
+    }
+}

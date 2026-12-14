@@ -697,6 +697,13 @@ data class Settings(
     val proactiveBriefHours: Int = 6,
     /** Último brief proativo entregue (epoch ms); 0 = nunca. */
     val lastProactiveBriefAt: Long = 0,
+    /** Categorias que o usuário liberou para o maestro proativo AGIR sozinho (ids de
+     *  ProactiveMaestro.Category: organizar, lembrete, rascunho, pesquisa, arquivo, agenda).
+     *  Vazio (padrão) = o maestro só relata, nunca executa. Id desconhecido é descartado. */
+    val proactiveAllowedCategories: List<String> = emptyList(),
+    /** Orçamento diário do maestro proativo: ações executadas e tokens gastos por dia. */
+    val proactiveMaxActionsPerDay: Int = 3,
+    val proactiveMaxTokensPerDay: Long = 50_000,
     /** Modelo de transcrição de áudio (endpoint OpenAI-compatível /audio/transcriptions). Ex.: "whisper-1" (OpenAI),
      *  "whisper-large-v3" (Groq). Usado pela ferramenta transcribe_audio do agente. */
     val sttModel: String = "whisper-1",
