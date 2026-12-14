@@ -202,14 +202,20 @@ internal suspend fun AgentRunner.runTool(
         "team_message" -> return ToolResult(teamMessage(sessionId, s("agent"), s("message")))
         "team_stop" -> return ToolResult(teamStop(sessionId, s("agent"), s("reason")))
         "update_plan" -> {
-            val phases = a["phases"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty()
+            val phaseEls = a["phases"]?.jsonArray.orEmpty()
             val done = i("done_count") ?: 0
             val prev = (store.session(sessionId)?.items?.lastOrNull { it is ChatItem.Plan } as? ChatItem.Plan)?.phases.orEmpty()
-            val plan = ChatItem.Plan(goal = s("goal"), phases = phases.mapIndexed { idx, t ->
-                PlanPhase(t, idx < done || prev.any { it.title == t && it.done }) })
+            val plan = ChatItem.Plan(goal = s("goal"), phases = phaseEls.mapIndexed { idx, el ->
+                val obj = el as? JsonObject
+                val title = (obj?.get("title") ?: el).let { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
+                val criterion = (obj?.get("criterion") as? JsonPrimitive)?.contentOrNull.orEmpty()
+                val deps = obj?.get("dependsOn")?.jsonArray?.mapNotNull { it.jsonPrimitive.intOrNull }.orEmpty()
+                PlanPhase(title, idx < done || prev.any { it.title == title && it.done }, criterion = criterion, dependsOn = deps)
+            })
             val existing = store.session(sessionId)?.items?.lastOrNull { it is ChatItem.Plan }
             if (existing != null) store.replaceItem(sessionId, plan.copy(id = existing.id)) else store.addItem(sessionId, plan)
-            return ToolResult("Plano atualizado.")
+            val warnings = PlanValidator.validate(plan)
+            return ToolResult("Plano atualizado." + if (warnings.isNotEmpty()) " Avisos (não bloqueiam): " + warnings.joinToString("; ") else "")
         }
         "trigger_create", "trigger_list", "trigger_delete" -> {
             if (call.name == "trigger_create") intentConflict(sessionId, dev.fluwy.app.triggers.guided.GuidedSetup.Kind.TRIGGER)?.let { return it }
@@ -419,9 +425,14 @@ internal suspend fun AgentRunner.runTool(
                 ?: return ToolResult("ERRO: não há plano. Mude: chame update_plan primeiro.")
             val idx = plan.phases.indexOfFirst { !it.done }
             if (idx < 0) return ToolResult("Todas as fases já estão concluídas.")
-            store.replaceItem(sessionId, plan.copy(phases = plan.phases.mapIndexed { i, p -> if (i == idx) p.copy(done = true) else p }))
+            val evidence = s("evidence")
+            val phase = plan.phases[idx]
+            store.replaceItem(sessionId, plan.copy(phases = plan.phases.mapIndexed { i, p ->
+                if (i == idx) p.copy(done = true, evidence = evidence.ifBlank { p.evidence }) else p }))
             val next = plan.phases.getOrNull(idx + 1)?.title
-            return ToolResult("Fase ${idx + 1}/${plan.phases.size} concluída." + (next?.let { " Próxima: $it" } ?: " Plano completo."))
+            val warn = if (phase.criterion.isNotBlank() && evidence.isBlank())
+                " Aviso: esta fase tinha um critério de pronto (\"${phase.criterion}\") e você a concluiu sem registrar evidência — na próxima vez passe o argumento evidence com o arquivo, link ou resultado que comprova." else ""
+            return ToolResult("Fase ${idx + 1}/${plan.phases.size} concluída." + (next?.let { " Próxima: $it" } ?: " Plano completo.") + warn)
         }
         "show_file" -> {
             val path = s("path").trim()

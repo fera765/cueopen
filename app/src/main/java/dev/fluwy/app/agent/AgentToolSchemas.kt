@@ -290,23 +290,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
         put("budget_tokens", int("Opcional; omita = sem limite"))
         put("specialist_skills", bool(dev.fluwy.app.prompts.Prompts.render("army.param_specialist_skills")))
     }, listOf("goal", "tasks_json")))
-    if (allowMultiAgent) add(tool("workflow_manage", "Fluxos (automação estilo n8n; página Fluxos). Use SÓ quando o usuário pedir claramente criar/alterar fluxo ou automação recorrente. " +
-        "Roteiro: 1) descubra conectores ativos (conectores_listar; ações/campos com conector_acoes); 2) action=create salva RASCUNHO e valida; 3) corrija com update até validar; " +
-        "4) action=test lê de verdade mas SIMULA envios externos (e-mail/POST/webhook/escrita) e valida o conteúdo; 5) action=publish roda o teste ponta a ponta e só ativa se passar. Nunca diga que publicou sem publish OK. Título/texto vazio, {{…}} sem valor ou JSON cru reprovam o teste e bloqueiam a publicação. " +
-        "workflow_json={name,nodes:[{id,type,label,config}],edges:[{from,to,port}]}; ids curtos (t1,h1,a1), layout automático, valores de config em texto. " +
-        "Gatilhos: trigger_manual; trigger_schedule (mode=interval|daily|weekly, minutes, time HH:mm, weekday 1-7, ou when=frase do usuário ex. \"todo dia às 8h\" — resposta de ask_question vai em when; \"só quando eu mandar\"=trigger_manual); " +
-        "trigger_whatsapp (chat=nome/número/id ou vazio p/ todos, scope=all|private|groups, keyword=palavras|separadas, from_me=true só p/ si mesmo; dados {{t1.payload.text/.chat/.chat_name/.sender_name/.id}}); trigger_webhook {repo dono/repo, issue N, secret ≥12 — comentário na issue: 1ª linha=segredo, resto=payload JSON em {{trigger.payload.campo}}}. Fluxo com trigger_whatsapp/webhook fica ATIVO ao salvar válido — não peça execução manual e NUNCA monitore WhatsApp com trigger_schedule+agent lendo mensagens a cada minuto. " +
-        "Nós: ai (prompt,maxTokens; sem ferramentas — resumir/classificar/extrair); agent (prompt, agent=nome ou vazio, timeout min; só p/ agir/pesquisar); ai_decide (criteria, input={{id}}; ports true/false; saída {decision,reason,category}); " +
-        "review (title,item={{id}},draft={{a1}},mode=ask|auto,hours; rascunho editável, aprovado→true com {{id.draft}} — use antes de ação externa sensível sem autonomia explícita; em test segue por false); " +
-        "if_new (key={{id.campo}}, first=skip|new; lembra entre execuções); if (left, op=contains|not_contains|equals|not_equals|gt|lt|empty|not_empty|regex, right; port true/false); delay (seconds); approval (question; port true/false); " +
-        "connector (source=hub|mcp|app, conector=id, acao=nome técnico, campos=objeto JSON, conexao opcional; saída {status,connector,action,summary,data,text}); webapi (api=slug do hub ex. whatsapp_send_text, args=JSON com {{…}}; ação externa só envia publicado, no teste valida sem enviar); " +
-        "http (method,url,headers,body,onError=continue→porta error); shell (command); set (values: linhas nome=valor); notify (title, text curto, detail=conteúdo completo, open=modal|page|flow|none); " +
-        "atendente (persona, knowledge=base, objective=atendimento|vendas|recuperar_pagamento|recuperar_cliente|suporte, history=nº, reply=auto|draft, session=título de conversa p/ repassar, handoff=palavras que pedem humano — responde no próprio chat do gatilho; saída {reply,sent,chat,handoff}). " +
-        "Dados: {{prev}}, {{<id>}}, {{<id>.campo.sub}}, {{trigger.time}}; filtros |email|name|text|oneline|lower|upper|default:x; expressões {{ \$json.campo }}, {{ \$node[\"Nome\"].json.campo }}, {{ \$now }}; cada nó recebe/devolve lista de itens. " +
-        "Notify: usuário nunca vê JSON bruto — text curto, detail completo (vazio ou {{id}} monta cartões automáticos; modelo {\"blocks\":[…]} p/ visual próprio: header,text,card,list,image,gallery,kv,stats,table,chips,quote,alert,button,section,progress,divider; layout=markdown p/ texto simples). Nunca escreva \"abra o fluxo para ver\". " +
-        "Recorrente sem quando definido: antes do create, ask_question UMA vez (máx. 2 perguntas, allow_other) sobre frequência/horário. E-mail: corpo em Markdown limpo (app converte p/ HTML); só aceita com destinatário real, assunto e corpo. RSS/Atom via http GET devolve {{id.items}} e {{id.text}} — use {{id.text}} no nó ai, nunca {{id.body}} cru. Nó agent: última mensagem é a saída, peça resultado pronto. Id errado: erro lista os ids existentes. " +
-        "Fluxo ligado a conversa/agente: action=list traz títulos e agentes — pergunte com ask_question usando nomes reais, nunca invente. E-mail de destino: nunca invente/exemplo — pergunte (conta conectada se souber). " +
-        "Ex.: trigger_schedule(interval 30) → http GET → ai \"Resuma: {{h1.text}}\" → connector gmail send_email. Depois do test, use os caminhos do relatório p/ acertar {{id.campo}}; campo vazio = corrija e teste de novo.", buildJsonObject {
+    if (allowMultiAgent) add(tool("workflow_manage", "Fluxos: cria e altera automações recorrentes estilo n8n (página Fluxos), com gatilhos, nós e publicação. Use SÓ quando o usuário pedir claramente criar ou alterar um fluxo ou automação recorrente. O manual completo é carregado no prompt junto com o grupo de fluxos.", buildJsonObject {
         put("action", enumStr("Ação sobre o fluxo", "list", "get", "create", "update", "validate", "test", "status", "publish", "run", "disable", "delete"))
         put("id", str("Id ou nome do fluxo"))
         put("workflow_json", str("JSON do fluxo para create/update"))
@@ -318,7 +302,19 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
     val pagesEnabled = allowMultiAgent
     add(tool("update_plan", dev.fluwy.app.prompts.Prompts.render("tool.update_plan"), buildJsonObject {
         put("goal", str("Objetivo em uma frase"))
-        put("phases", strArray("Fases em ordem"))
+        put("phases", buildJsonObject {
+            put("type", "array")
+            put("description", "Fases em ordem. Cada item pode ser só o título (string) ou um objeto {title, criterion, dependsOn}. criterion = como comprovar que a fase terminou; dependsOn = índices base 0 das fases que precisam estar prontas antes.")
+            put("items", buildJsonObject {
+                put("type", "object")
+                put("properties", buildJsonObject {
+                    put("title", str("Título da fase"))
+                    put("criterion", str("Opcional: critério objetivo de pronto (o que comprova a conclusão)"))
+                    put("dependsOn", buildJsonObject { put("type", "array"); put("description", "Opcional: índices base 0 das fases anteriores das quais esta depende"); put("items", buildJsonObject { put("type", "integer") }) })
+                })
+                put("required", buildJsonArray { add(JsonPrimitive("title")) })
+            })
+        })
         put("done_count", int("Quantas fases já estão concluídas"))
     }, listOf("goal", "phases")))
     if (term) {
@@ -337,7 +333,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
         put("new_text", str("Texto de substituição; pode ser vazio para remover o trecho"))
         put("allow_multiple", bool("true apenas para substituir todas as ocorrências; padrão false"))
     }, listOf("path", "old_text", "new_text")))
-    add(tool("complete_step", "Marca a próxima fase do plano como concluída. Chame ao terminar cada fase, antes de começar a seguinte.", buildJsonObject { put("note", str("O que foi feito")) }))
+    add(tool("complete_step", "Marca a próxima fase do plano como concluída. Chame ao terminar cada fase, antes de começar a seguinte.", buildJsonObject { put("note", str("O que foi feito")); put("evidence", str("Opcional: evidência objetiva da conclusão (arquivo gerado, link ou resultado do teste) — registre quando a fase tinha um critério de pronto")) }))
     add(tool("install_capability",
         "Instala no Fluwy uma skill, um conector ou um servidor MCP pedido pelo usuário (ex.: \"set up https://.../SKILL.md\", \"instalar esse mcp https://mcp.site/v1\"). Resolve sozinho: URL de SKILL.md vira skill (e, se o arquivo citar um servidor MCP, instala o conector também); URL de servidor MCP vira conector MCP. A instalação vale no Fluwy inteiro (todos os chats), nunca só neste chat. Conector que peça login mostra um botão no chat para o usuário entrar.",
         buildJsonObject { put("source", str("O pedido do usuário contendo a URL do SKILL.md ou do servidor MCP")) }, listOf("source")))
@@ -424,7 +420,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
     }, listOf("target", "text")))
     if (allowMultiAgent) add(tool("memory_save", "Guarda um fato duradouro (até ${ContextManager.MEMORY_MAX_CHARS} caracteres). Escolha explicitamente scope: global (todos os chats), agent (somente este Agent) ou project (somente a mesma seção/projeto/time vinculado). Use o escopo mais restrito que permita o trabalho; project só funciona quando o vínculo é explícito. Fatos parecidos do mesmo escopo são fundidos. Nunca salve senhas, tokens, documentos ou dados pontuais.", buildJsonObject {
         put("fact", str("O fato, em uma frase autossuficiente. Pode citar notas relacionadas como [[Título]]"))
-        put("scope", buildJsonObject { put("type", "string"); put("enum", buildJsonArray { listOf("global", "agent", "project").forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }); put("description", "global = todos; agent = Agent atual; project = seção/projeto/time explicitamente relacionado") })
+        put("scope", enumStr("global = todos; agent = Agent atual; project = seção/projeto/time explicitamente relacionado", "global", "agent", "project"))
         put("tags", strArray("Palavras-chave"))
         put("title", str("Título curto da nota (2 a 5 palavras), ex.: Tom · design")); put("kind", enumStr("Categoria da nota", MemoryGraph.KINDS)); put("links", strArray("Notas relacionadas já existentes: título ou id (de memory_search)"))
     }, listOf("fact")))
@@ -434,7 +430,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
         put("limit", int("Quantos documentos devolver (1 a 8; padrão 4)"))
     }, listOf("query")))
     add(tool("memory", dev.fluwy.app.prompts.Prompts.render("memory_files.tool"), buildJsonObject {
-        put("command", buildJsonObject { put("type", "string"); put("enum", buildJsonArray { listOf("view", "create", "str_replace", "insert", "delete", "rename").forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }) })
+        put("command", enumStr("", "view", "create", "str_replace", "insert", "delete", "rename"))
         put("path", str("Caminho dentro de /memories (ex.: /memories/preferencias.md ou /memories para listar)"))
         put("file_text", str("create: conteúdo completo do arquivo")); put("old_str", str("str_replace: trecho exato (único)")); put("new_str", str("str_replace: novo trecho"))
         put("insert_line", int("insert: inserir depois desta linha (0 = topo)")); put("insert_text", str("insert: texto a inserir"))
@@ -487,7 +483,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
         add(tool("trigger_create", "Cria um GATILHO que acorda ESTA conversa quando algo novo acontecer (\"quando chegar e-mail…\", \"sempre que mudar o site…\"). Fonte 'connector': uma ação de LEITURA de um conector do hub (ex.: buscar e-mails recentes, listar mensagens), checada periodicamente; só itens novos acordam você. Fonte 'site': mudança no texto de uma página. Teste a ação com conector_executar antes.",
             buildJsonObject {
                 put("nome", str("Nome curto do gatilho"))
-                put("fonte", buildJsonObject { put("type", "string"); put("enum", buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive("connector")); add(kotlinx.serialization.json.JsonPrimitive("site")) }) })
+                put("fonte", enumStr("", "connector", "site"))
                 put("conector", str("Conector (fonte connector), ex.: gmail")); put("acao", str("Ação de leitura do conector"))
                 put("campos", buildJsonObject { put("type", "object"); put("description", "Campos da ação de leitura (ex.: filtro, limite 10)") })
                 put("conexao", str("Id da conexão (opcional se houver só uma)")); put("url", str("Página a vigiar (fonte site)"))
@@ -709,7 +705,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
     add(tool("notify", "Avisa o usuário fora do chat. Use com critério: 'silent' só registra no histórico (rotina sem novidade), 'low' aviso discreto, 'normal' conclusão importante ou falha moderada, 'high' precisa da atenção dele, 'critical' falha grave que exige intervenção. Nunca repita o mesmo aviso.",
         buildJsonObject {
             put("title", str("Título curto")); put("text", str("Mensagem objetiva (o que houve e o que fazer)"))
-            put("priority", buildJsonObject { put("type", "string"); put("enum", buildJsonArray { listOf("silent", "low", "normal", "high", "critical").forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }) })
+            put("priority", enumStr("", "silent", "low", "normal", "high", "critical"))
         }, listOf("title", "text", "priority")))
     add(tool("show_ui", "Mostra no chat um painel nativo feito de blocos tipados (UI kit). Cada bloco: {type, id?, campos}. Tipos e campos: heading{text,level} text{text(markdown)} divider{label} progress{label,percent,tone} steps{title,items[{label,state:done|current|pending|error,note}]} " +
         "checklist{title,items[{id,label,checked}],submit} stat{label,value,delta} stats_grid{items[stat]} table{title,columns[],rows[[]]} key_value{items{chave:valor}} callout{tone:info|success|warning|error,title,text} quote{text,author} code{language,code} diff{title,text(unified)} " +
@@ -718,7 +714,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
         buildJsonObject { put("title", str("Título curto (opcional)")); put("blocks", buildJsonObject { put("type", "array"); put("description", "Lista de blocos (máx. 40)"); put("items", buildJsonObject { put("type", "object") }) }) }, listOf("blocks")))
     add(tool("show_cards", "Mostra resultados como cards no chat (produtos, notícias, sites, buscas, serviços), com dados reais coletados : nunca invente preço, nota, imagem ou link. SEMPRE mande 'image' (URL da foto; src via browser_js) e 'url'. 'badge' só se comprovado entre os itens. Toque num produto chega como [Seleção]. Mais de 12 itens: salve num arquivo do workspace (JSON/JSONL/CSV ou .fluwy/out) e mande 'source' (caminho), 'items_path' (se a lista estiver dentro do JSON), 'mapping' (campo → {{ ${'$'}json.campo }}) e 'items' com 1 exemplo.",
         buildJsonObject {
-            put("kind", buildJsonObject { put("type", "string"); put("enum", buildJsonArray { listOf("product", "news", "website", "search", "service").forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }); put("description", "Tipo dos cards") })
+            put("kind", enumStr("Tipo dos cards", "product", "news", "website", "search", "service"))
             put("title", str("Título curto acima dos cards (opcional)"))
             put("items", buildJsonObject {
                 put("type", "array"); put("description", "De 1 a 12 itens")
@@ -791,7 +787,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
             put("fields", objArr("Campos (1 a 8)", buildJsonObject {
                 put("name", str("Nome snake_case usado no marcador {{secret:name}}, ex.: api_key"))
                 put("label", str("Rótulo mostrado ao usuário"))
-                put("type", buildJsonObject { put("type", "string"); put("enum", buildJsonArray { AskTools.SECURE_TYPES.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }); put("description", "password/token/api_key ficam mascarados") })
+                put("type", enumStr("password/token/api_key ficam mascarados", AskTools.SECURE_TYPES.toList()))
                 put("required", boolP("Obrigatório (padrão true)"))
                 put("hint", str("Dica ou placeholder opcional, ex.: começa com sk_"))
             }, listOf("name", "label")))

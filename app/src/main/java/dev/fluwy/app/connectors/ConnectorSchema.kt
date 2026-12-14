@@ -46,7 +46,7 @@ object ConnectorSchema {
         val hasDefault = o["defaultValue"]?.let { it !is JsonNull } == true
         ToolSchemaDoc.Field(k, type(t), o.s("required") == "true" && !hasDefault, enum,
             (o["defaultValue"] as? JsonPrimitive)?.contentOrNull.orEmpty())
-    })
+    }, closed = true)
 
     /** Campos corrigidos ou erro curto com schema e exemplo (nada é executado). */
     fun check(piece: String, action: String, schema: JsonObject, campos: JsonObject): Pair<JsonObject, String?> {

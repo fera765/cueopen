@@ -357,6 +357,8 @@ internal fun AgentRunner.systemPrompt(
             }
     }.removeSuffix("\n")),
                 "append_line_3" to (buildString {
+    // Manual completo de Fluxos: sai do schema da tool e entra aqui só quando o grupo workflow está no contexto.
+    if (contextPlan == null || "workflow" in contextPlan.groups) { appendLine(); appendLine(dev.fluwy.app.prompts.Prompts.render("workflow.manual")) }
     contextPlan?.let { p ->
                 val names = runCatching { dev.fluwy.app.FluwyApp.instance.uiConnectors.connectors.associate { it.spec.id to it.spec.name } }.getOrDefault(emptyMap())
                 val mcpNames = store.state.value.connectors.associate { connector ->

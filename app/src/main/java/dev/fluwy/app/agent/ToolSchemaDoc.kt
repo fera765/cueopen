@@ -15,8 +15,12 @@ object ToolSchemaDoc {
     data class Field(val name: String, val type: String, val required: Boolean = false, val enum: List<String> = emptyList(),
                      val default: String = "", val description: String = "")
 
-    /** JSON Schema {type:object, properties, required} a partir dos campos. */
-    fun schema(fields: List<Field>): JsonObject = buildJsonObject {
+    /**
+     * JSON Schema {type:object, properties, required} a partir dos campos.
+     * [closed] = true acrescenta additionalProperties:false (fecha o objeto); use só quando o dispatch
+     * já rejeita campos extras (ex.: conector_executar). Deixe aberto onde a execução aceita extras (ex.: Web APIs).
+     */
+    fun schema(fields: List<Field>, closed: Boolean = false): JsonObject = buildJsonObject {
         put("type", "object")
         put("properties", buildJsonObject {
             fields.forEach { f -> put(f.name, buildJsonObject {
@@ -26,6 +30,7 @@ object ToolSchemaDoc {
             }) }
         })
         put("required", buildJsonArray { fields.filter { it.required }.forEach { add(JsonPrimitive(it.name)) } })
+        if (closed) put("additionalProperties", false)
     }
 
     fun props(schema: JsonObject) = schema["properties"] as? JsonObject ?: JsonObject(emptyMap())

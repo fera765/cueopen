@@ -54,7 +54,7 @@ class ToolSchemaTypingTest {
     @Test fun nativeSchemasUseEnumForClosedParameters() {
         val src = File("src/main/java/dev/fluwy/app/agent/AgentToolSchemas.kt").readText()
         val enums = Regex("""enumStr\(""").findAll(src).count()
-        assertTrue("conversões enum de alto valor sumiram: $enums", enums >= 18)
+        assertTrue("conversões enum de alto valor sumiram: $enums", enums >= 24)
         assertTrue(src.contains("closeToolSchemas(buildJsonArray"))
     }
 
@@ -64,6 +64,29 @@ class ToolSchemaTypingTest {
         val end = src.indexOf("put(\"action\", enumStr(\"Ação sobre o fluxo\"", start)
         assertTrue(start >= 0 && end > start)
         val chars = end - start
-        assertTrue("descrição do workflow_manage voltou a inchar: $chars chars", chars < 6_000)
+        assertTrue("descrição do workflow_manage voltou a inchar: $chars chars", chars < 1_200)
+    }
+
+    @Test fun workflowManualLivesInPromptEntry() {
+        val manual = dev.fluwy.app.prompts.Prompts.render("workflow.manual")
+        assertTrue("manual de fluxos deve citar publish", manual.contains("publish"))
+        assertTrue("manual de fluxos deve citar trigger", manual.contains("trigger"))
+    }
+
+    @Test fun connectorSchemaFechaExtras() {
+        val props = buildJsonObject {
+            put("destino", buildJsonObject { put("type", "SHORT_TEXT"); put("required", "true") })
+        }
+        val sc = dev.fluwy.app.connectors.ConnectorSchema.fromProps(props)
+        assertEquals(false, sc["additionalProperties"]!!.jsonPrimitive.content.toBoolean())
+    }
+
+    @Test fun webapiSchemaFicaAberta() {
+        val api = dev.fluwy.app.data.WebApi(
+            slug = "x", name = "X", urlTemplate = "https://x.example", code = "return {}",
+            params = listOf(dev.fluwy.app.data.WebApiParam("query", required = true)),
+        )
+        val sc = dev.fluwy.app.browser.WebApiSchema.schema(api)
+        assertFalse("Web API deve permanecer aberta (aceita campos EXTRA)", sc.containsKey("additionalProperties"))
     }
 }

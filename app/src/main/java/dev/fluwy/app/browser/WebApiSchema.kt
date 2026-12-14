@@ -24,6 +24,11 @@ object WebApiSchema {
         Regex("(?:op[çc][õo]es|valores|enum)\\s*:?\\s*([\\w.-]+(?:\\s*\\|\\s*[\\w.-]+)+)", RegexOption.IGNORE_CASE).find(desc)
             ?.groupValues?.get(1)?.split('|')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
 
+    /**
+     * Schema ABERTO de propósito (sem additionalProperties:false): toda Web API aceita, além dos
+     * parâmetros dela, os campos de [EXTRA] (confirmed, file_path, page, attach…). O validador roda com
+     * ignore = EXTRA, então fechar o objeto reprovaria esses campos legítimos. Mantenha aberto.
+     */
     fun schema(a: WebApi): JsonObject = ToolSchemaDoc.schema(a.params.filter { it.name != "confirmed" }.map { p ->
         ToolSchemaDoc.Field(p.name, type(p.type), p.required, enumOf(p.description), p.default, p.description)
     })
