@@ -13,9 +13,13 @@ data class SkillPackage(
     val allowedTools: List<String> = emptyList(),
     val metadata: Map<String, String> = emptyMap(),
     val errors: List<String> = emptyList(),
+    val sessionId: String? = null,
 ) {
     val skillMd: File get() = File(dir, SKILL_MD)
     val valid get() = errors.isEmpty()
+
+    /** Skill "de sessão": criada dentro de um chat; não aparece na página de Skills. */
+    val sessionScoped: Boolean get() = !sessionId.isNullOrBlank()
 
     /** Caminho visto de dentro do sandbox do agente. */
     val guestPath: String get() = "$GUEST_ROOT/$name"
@@ -36,7 +40,7 @@ data class SkillPackage(
             val p = SkillFrontmatter.parse(md.readText())
             val errs = p.errors.toMutableList()
             if (p.name.isNotEmpty() && p.name != dir.name) errs += "O nome no frontmatter (${p.name}) difere da pasta (${dir.name})."
-            return SkillPackage(dir.name, p.description, dir, builtIn, enabled, p.license, p.allowedTools, p.metadata, errs)
+            return SkillPackage(dir.name, p.description, dir, builtIn, enabled, p.license, p.allowedTools, p.metadata, errs, p.sessionId)
         }
     }
 }

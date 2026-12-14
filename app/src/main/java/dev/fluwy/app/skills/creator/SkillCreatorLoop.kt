@@ -40,6 +40,7 @@ class SkillCreatorLoop(
     private val repo: SkillRepository,
     private val draftDir: File,
     private val agentSystem: String,
+    private val sessionId: String? = null,
     private val maxRounds: Int = 3,
     tokenBudget: Long = 600_000,
     private val concurrency: Int = SkillEvaluator.CONCURRENCY,
@@ -104,7 +105,7 @@ class SkillCreatorLoop(
             SkillWorkspace.saveIteration(draftDir, round, name, score)
             onProgress(CreatorProgress.Scored(score))
             if (score.allPassed) {
-                val installed = repo.installGenerated(files, enabled = true) ?: return CreatorOutcome.Failed("Não consegui gravar a skill na biblioteca.", rounds)
+                val installed = repo.installGenerated(files, enabled = true, sessionId = sessionId) ?: return CreatorOutcome.Failed("Não consegui gravar a skill na biblioteca.", rounds)
                 return CreatorOutcome.Installed(installed, rounds)
             }
             if (round == maxRounds) break
@@ -134,7 +135,7 @@ class SkillCreatorLoop(
         ).run(files, cases).best.files
 
     private fun saveDraft(files: Map<String, String>, rounds: List<RoundScore>, failures: List<CaseResult>, reason: String): CreatorOutcome =
-        CreatorOutcome.Draft(repo.installGenerated(files, enabled = false), rounds, failures, reason)
+        CreatorOutcome.Draft(repo.installGenerated(files, enabled = false, sessionId = sessionId), rounds, failures, reason)
 
     companion object {
         fun withEvals(files: Map<String, String>, name: String, cases: List<TestCase>): Map<String, String> =

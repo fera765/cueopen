@@ -87,11 +87,12 @@ class SkillRepository(val root: File, private val stateFile: File) {
      * Instala uma skill gerada pelo skill-creator. Nome repetido ganha sufixo (-2, -3…) e o frontmatter é ajustado.
      * [enabled] = false guarda como rascunho desativado. Devolve o nome final, ou null se a pasta não pôde ser gravada.
      */
-    @Synchronized fun installGenerated(files: Map<String, String>, enabled: Boolean): String? {
+    @Synchronized fun installGenerated(files: Map<String, String>, enabled: Boolean, sessionId: String? = null): String? {
         val md = files["SKILL.md"] ?: return null
         val base = SkillFrontmatter.parse(md).name.takeIf { SkillFrontmatter.isValidName(it) } ?: return null
         val name = uniqueName(base)
-        val fixed = if (name == base) md else md.replaceFirst(Regex("(?m)^name:[ \\t]*.*$"), "name: $name")
+        val renamed = if (name == base) md else md.replaceFirst(Regex("(?m)^name:[ \\t]*.*$"), "name: $name")
+        val fixed = if (sessionId.isNullOrBlank()) renamed else withSessionKey(renamed, sessionId)
         val tmp = File(root, ".gen-${System.nanoTime()}")
         try {
             tmp.mkdirs()
@@ -138,6 +139,37 @@ class SkillRepository(val root: File, private val stateFile: File) {
             false
         } finally { bak.deleteRecursively(); refresh() }
     }
+
+    /** Skills "de sessão" cujo sessionId pertence a [sessionIds] (chat atual + filhos do exército). */
+    fun sessionSkills(sessionIds: Set<String>): List<SkillPackage> =
+        skills.value.filter { it.sessionScoped && it.sessionId in sessionIds }
+
+    /** Promove uma skill de sessão a skill do app: remove a chave `session` do frontmatter do SKILL.md. */
+    @Synchronized
+    fun promote(name: String) {
+        val sk = find(name) ?: return
+        val md = sk.skillMd.takeIf { it.isFile } ?: return
+        md.writeText(withoutSessionKey(md.readText()))
+        refresh()
+    }
+
+    /** Apaga as skills de sessão desses chats que NÃO foram promovidas (as promovidas já não têm a marca `session`). */
+    @Synchronized
+    fun deleteSessionSkills(sessionIds: Set<String>) {
+        sessionSkills(sessionIds).map { it.name }.forEach { delete(it) }
+    }
+
+    /** Garante a linha `session: <id>` no frontmatter YAML do SKILL.md (insere ou substitui). */
+    private fun withSessionKey(md: String, sessionId: String): String {
+        val cleaned = withoutSessionKey(md)
+        val fm = Regex("^\\uFEFF?---[ \\t]*\\r?\\n").find(cleaned)
+            ?: return "---\nsession: $sessionId\n---\n\n" + cleaned.trimStart()
+        return cleaned.replaceFirst(fm.value, fm.value + "session: $sessionId\n")
+    }
+
+    /** Remove a linha `session: ...` do frontmatter (promoção). */
+    private fun withoutSessionKey(md: String): String =
+        md.replaceFirst(Regex("(?m)^session:[ \\t]*.*\\r?\\n"), "")
 
     fun uniqueName(base: String): String {
         fun taken(n: String) = find(n) != null || File(root, n).exists()

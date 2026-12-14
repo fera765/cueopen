@@ -54,8 +54,10 @@ fun SkillsScreen(nav: NavController) {
     val contents by produceState(emptyMap<String, String>(), skills) {
         value = withContext(Dispatchers.IO) { skills.associate { it.name to runCatching { it.skillMd.readText().take(40_000) }.getOrDefault("") } }
     }
-    val categories = remember(skills) { SkillCatalog.presentCategories(skills) }
-    val sections = remember(skills, query, category, contents) { SkillCatalog.sections(skills, query, category) { contents[it.name] } }
+    // Skills "de sessão" (criadas dentro de um chat) não aparecem aqui; só na opção "Skills" do menu do chat.
+    val appSkills = remember(skills) { skills.filter { !it.sessionScoped } }
+    val categories = remember(appSkills) { SkillCatalog.presentCategories(appSkills) }
+    val sections = remember(appSkills, query, category, contents) { SkillCatalog.sections(appSkills, query, category) { contents[it.name] } }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             report = withContext(Dispatchers.IO) {

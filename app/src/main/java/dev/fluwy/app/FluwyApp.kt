@@ -102,6 +102,7 @@ class FluwyApp : Application() {
         deletion.cancelledScheduledTaskIds.forEach { dev.fluwy.app.scheduler.Scheduler.cancel(this, it) }
         deletion.cancelledHeartbeatAgentIds.forEach { dev.fluwy.app.scheduler.Heartbeat.cancel(this, it) }
         val gone = ids.toSet()
+        runCatching { skills.deleteSessionSkills(gone) }  // skills de sessão não promovidas somem com o chat; as instaladas ficam
         applicationScope.launch(kotlinx.coroutines.Dispatchers.IO) { dev.fluwy.app.triggers.SessionLinkCleaner.run(this@FluwyApp, gone) }  // gatilhos/agendas ligados ao chat
         val nm = getSystemService(NotificationManager::class.java)
         ids.forEach { id -> runCatching { nm.cancel(SessionNotificationRouting.stableId(id)) } }

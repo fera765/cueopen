@@ -14,7 +14,7 @@ object SkillFrontmatter {
     const val NAME_MAX = 64
     const val DESCRIPTION_MAX = 1024
     const val COMPATIBILITY_MAX = 500
-    val ALLOWED_KEYS = setOf("name", "description", "license", "allowed-tools", "metadata", "compatibility")
+    val ALLOWED_KEYS = setOf("name", "description", "license", "allowed-tools", "metadata", "compatibility", "session")
     private val NAME_RX = Regex("^[a-z0-9]+(-[a-z0-9]+)*$")
     private val XML_RX = Regex("<[A-Za-z/!?][^>]*>")
     private val FM_RX = Regex("^\\uFEFF?---[ \\t]*\\r?\\n([\\s\\S]*?)\\r?\\n---[ \\t]*(?:\\r?\\n|$)")
@@ -28,6 +28,7 @@ object SkillFrontmatter {
         val metadata: Map<String, String>,
         val body: String,
         val errors: List<String>,
+        val sessionId: String? = null,
     ) {
         val ok get() = errors.isEmpty()
     }
@@ -76,7 +77,8 @@ object SkillFrontmatter {
             else -> { errors += "'metadata' deve ser um mapa (chave: valor)."; emptyMap() }
         }
         val license = (raw["license"] as? String)?.trim()?.ifBlank { null }
-        return Parsed(name, description, license, tools, metadata, body, errors)
+        val sessionId = (raw["session"] as? String)?.trim()?.ifBlank { null }
+        return Parsed(name, description, license, tools, metadata, body, errors, sessionId)
     }
 
     /** Valores: String, List<String> ou Map<String,String>. */

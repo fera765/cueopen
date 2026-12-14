@@ -17,7 +17,7 @@ internal suspend fun AgentRunner.ensureSpecialistSkills(sessionId: String, roles
     if (roles.isEmpty()) return emptyMap()
     val app = dev.fluwy.app.FluwyApp.instance
     val cfg = store.settings
-    val factory = QuickSkillFactory(OpenRouterCreatorModel(app.llm, sessionId), app.skills, tokenBudget = 120_000L * SpecialistScope.concurrency(cfg.armyConcurrency))
+    val factory = QuickSkillFactory(OpenRouterCreatorModel(app.llm, sessionId), app.skills, tokenBudget = 120_000L * SpecialistScope.concurrency(cfg.armyConcurrency), sessionId = sessionId)
     val cap = maxNew ?: SpecialistScope.maxNewSkills(cfg.armyMaxNewSkills)
     val created = java.util.concurrent.atomic.AtomicInteger(0)
     val unique = roles.filter { it.first.isNotBlank() }.distinctBy { it.first }

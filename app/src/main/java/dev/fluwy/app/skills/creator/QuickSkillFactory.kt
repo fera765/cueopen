@@ -8,7 +8,7 @@ import dev.fluwy.app.skills.SkillRepository
  * [SkillGenerator]: validação de frontmatter, caminhos e tamanho, com até 2 correções) e instala ativa — sem as
  * rodadas de avaliação. Sem Android: testável com um [CreatorModel] fake.
  */
-class QuickSkillFactory(private val model: CreatorModel, private val repo: SkillRepository, tokenBudget: Long = 120_000) {
+class QuickSkillFactory(private val model: CreatorModel, private val repo: SkillRepository, tokenBudget: Long = 120_000, private val sessionId: String? = null) {
     sealed class Result {
         abstract val name: String?
         data class Reused(override val name: String) : Result()
@@ -46,7 +46,7 @@ class QuickSkillFactory(private val model: CreatorModel, private val repo: Skill
                 errs = SkillGenerator.validate(files, plan.name) + SpecialistSkillSpec.check(files, scripts)
             }
             if (errs.isNotEmpty()) return Result.Failed("skill incompleta: " + errs.take(3).joinToString("; "))
-            val name = repo.installGenerated(files, enabled = true) ?: return Result.Failed("não consegui gravar a skill")
+            val name = repo.installGenerated(files, enabled = true, sessionId = sessionId) ?: return Result.Failed("não consegui gravar a skill")
             Result.Created(name, files.keys.sorted())
         }.getOrElse { Result.Failed(it.message ?: it.javaClass.simpleName) }
     }

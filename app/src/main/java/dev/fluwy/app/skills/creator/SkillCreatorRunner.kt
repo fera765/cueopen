@@ -127,7 +127,7 @@ object SkillCreatorRunner {
     private suspend fun runCreate(sessionId: String, request: String, seed: Map<String, String>?, allowQuestions: Boolean, draftDir: File, slug: String, card: ProgressCard, onInstalled: (String) -> Unit) {
         val app = FluwyApp.instance
         val store = app.store
-        val loop = SkillCreatorLoop(OpenRouterCreatorModel(app.llm, sessionId), app.skills, draftDir, agentSystem()) { card.onProgress(it, " em /root/workspace/skill-rascunhos/$slug") }
+        val loop = SkillCreatorLoop(OpenRouterCreatorModel(app.llm, sessionId), app.skills, draftDir, agentSystem(), sessionId = sessionId) { card.onProgress(it, " em /root/workspace/skill-rascunhos/$slug") }
         when (val out = loop.run(request, seed, allowQuestions)) {
             is CreatorOutcome.NeedsInfo -> {
                 card.update("aguardando respostas", "Faltam ${out.questions.size} informação(ões) essenciais.", StepStatus.OK)

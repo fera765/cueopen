@@ -105,6 +105,7 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
     var usage by remember { mutableStateOf(false) }
     var runsOpen by remember { mutableStateOf(false) }
     var connectorsDialog by remember { mutableStateOf(false) }
+    var skillsDialog by remember { mutableStateOf(false) }
     var mediaOpen by remember { mutableStateOf<String?>(null) }
     val cmdScope = rememberCoroutineScope()
     val ctx = LocalContext.current
@@ -230,6 +231,7 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
                     DropdownMenuItem({ Text("Uso e contexto") }, { menu = false; usage = true }, leadingIcon = { Icon(Icons.Rounded.DataUsage, null) })
                     if (!fluwyChat) DropdownMenuItem({ Text("Execuções") }, { menu = false; runsOpen = true }, leadingIcon = { Icon(Icons.Rounded.Timeline, null) })
                     if (!fluwyChat) DropdownMenuItem({ Text("Conectores") }, { menu = false; connectorsDialog = true }, leadingIcon = { Icon(Icons.Rounded.SettingsEthernet, null) })
+                    if (!fluwyChat) DropdownMenuItem({ Text("Skills") }, { menu = false; skillsDialog = true }, leadingIcon = { Icon(Icons.Rounded.AutoAwesome, null) })
                     if (!fluwyChat) DropdownMenuItem({ Text(if (session.voiceReplies) "Respostas em áudio: ligado" else "Respostas em áudio") }, {
                         menu = false; app.store.editSession(sessionId) { it.copy(voiceReplies = !it.voiceReplies) }
                     }, leadingIcon = { Icon(if (session.voiceReplies) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff, null) })
@@ -546,6 +548,38 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
             dismissButton = {
                 TextButton({ connectorsDialog = false; nav.navigate("connectors") }) { Text("Gerenciar") }
             },
+        )
+    }
+    if (skillsDialog) {
+        val allSkills by app.skills.skills.collectAsStateWithLifecycle()
+        val chatIds = remember(st.sessions, sessionId) {
+            (setOf(sessionId) + st.sessions.filter { it.squadParentId == sessionId }.map { it.id }).toSet()
+        }
+        val sessionSkills = remember(allSkills, chatIds) { allSkills.filter { it.sessionScoped && it.sessionId in chatIds } }
+        AlertDialog(
+            onDismissRequest = { skillsDialog = false },
+            title = { Text("Skills deste chat") },
+            text = {
+                Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Skills criadas neste chat. Elas ficam disponíveis para o agente aqui, mas não aparecem na página de Skills. Instale para promover a skill do app.", fontSize = 12.sp, color = c.ink2)
+                    if (sessionSkills.isEmpty()) {
+                        Text("Nenhuma skill criada neste chat.", fontSize = 13.sp, color = c.ink2, modifier = Modifier.padding(vertical = 8.dp))
+                    } else sessionSkills.forEach { sk ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.surface2).padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(sk.name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                Text(if (sk.valid) sk.description else "Inválida: " + sk.errors.first(), fontSize = 11.sp, color = c.ink2)
+                            }
+                            TextButton({ app.skills.promote(sk.name) }) { Text("Instalar") }
+                            TextButton({ app.skills.delete(sk.name) }) { Text("Remover", color = c.err) }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton({ skillsDialog = false }) { Text("Fechar") } },
         )
     }
     if (usage) {
