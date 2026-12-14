@@ -70,7 +70,7 @@ class ToolContextPlannerTest {
         assertEquals(listOf("web_dev", "connector:eduzz", "mcp:github"), ok)
         assertEquals(listOf("xyz"), bad)
         ToolContextPlanner.load(s, ok)
-        val p = ToolContextPlanner.plan(input("ok continue", sid = s))
+        val p = ToolContextPlanner.plan(input("ok", sid = s))
         assertTrue(p.groups.contains("web_dev"))
         assertTrue(p.keepTool("uic_eduzz_vendas", connOf, mcpOf))
         assertTrue(p.keepTool("mcp_github__create_issue", connOf, mcpOf))
@@ -95,5 +95,31 @@ class ToolContextPlannerTest {
         val small = ToolContextPlanner.plan(input("x", hist = 1_000))
         val big = ToolContextPlanner.plan(input("x", hist = 20_000))
         assertTrue(big.knowledgeChars < small.knowledgeChars && big.memoryChars < small.memoryChars)
+    }
+
+    @Test fun loadedGroupsHaveLruCap() {
+        val s = sid()
+        val many = listOf("files_extra", "browser", "ask", "memory", "skills", "ui", "web_extra",
+            "connectors", "plan", "team", "web_dev", "workflow")
+        ToolContextPlanner.load(s, many)
+        val p = ToolContextPlanner.plan(input("ok", sid = s))
+        // Núcleo + no máximo MAX_GROUPS; os mais antigos despejados voltam ao índice.
+        assertEquals(ToolContextPlanner.MAX_GROUPS + 1, p.groups.size)
+        assertTrue(p.groups.containsAll(listOf("core", "workflow", "web_dev", "team", "plan")))
+        assertFalse(p.groups.contains("files_extra"))
+        assertTrue(p.hiddenGroups.contains("files_extra"))
+        assertEquals(ToolContextPlanner.MAX_GROUPS, ToolContextPlanner.loadedFor(s).size)
+        ToolContextPlanner.forget(s)
+    }
+
+    @Test fun groupInUseThisStepIsNeverEvicted() {
+        val s = sid()
+        // device é o mais antigo, mas está em uso neste passo: quem sai é o próximo mais antigo.
+        ToolContextPlanner.load(s, listOf("device", "files_extra", "browser", "ask", "memory",
+            "skills", "ui", "web_extra", "connectors", "plan", "team", "workflow"))
+        val p = ToolContextPlanner.plan(input("ok", used = setOf("device_screenshot"), sid = s))
+        assertTrue(p.groups.contains("device"))
+        assertEquals(ToolContextPlanner.MAX_GROUPS + 1, p.groups.size)
+        ToolContextPlanner.forget(s)
     }
 }

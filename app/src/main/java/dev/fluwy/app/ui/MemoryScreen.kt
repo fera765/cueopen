@@ -52,11 +52,21 @@ fun MemoryScreen(nav: NavController) {
     var q by remember { mutableStateOf("") }
     var new by remember { mutableStateOf("") }
     var memoryError by remember { mutableStateOf<String?>(null) }
-    // Busca: mesmo ranking do agente (sem acento, título/tags pesam mais) + correspondência literal.
-    val list = if (q.isBlank()) st.memories.sortedByDescending { it.lastUsedAt } else {
-        val terms = dev.fluwy.app.agent.MemoryCurator.terms(q)
-        st.memories.map { it to dev.fluwy.app.agent.MemoryCurator.memoryScore(terms, it) + (if (it.text.contains(q, true) || it.title.contains(q, true)) 0.5 else 0.0) }
-            .filter { it.second > 0 }.sortedByDescending { it.second }.map { it.first }
+    // Busca: mesmo recall híbrido do agente (BM25 + TF-IDF + n-gramas + sinônimos, título/tags
+    // pesam mais) + bônus de correspondência literal, que também fura o limiar de relevância.
+    val list = remember(q, st.memories) {
+        if (q.isBlank()) st.memories.sortedByDescending { it.lastUsedAt } else {
+            val byId = st.memories.associateBy { it.id }
+            dev.fluwy.app.agent.HybridRecall.scoreAll(
+                q,
+                st.memories.map { dev.fluwy.app.agent.HybridRecall.Doc(it.id, it.text, it.title, it.tags, it.uses) },
+            ).mapNotNull { scored ->
+                val item = byId[scored.id] ?: return@mapNotNull null
+                val literal = item.text.contains(q, true) || item.title.contains(q, true)
+                if (scored.score.total < dev.fluwy.app.agent.HybridRecall.MIN_SCORE && !literal) null
+                else item to scored.score.total + if (literal) 0.5 else 0.0
+            }.sortedByDescending { it.second }.map { it.first }
+        }
     }
     var editing by remember { mutableStateOf<MemoryItem?>(null) }
     editing?.let { m -> MemoryEditDialog(m, onDismiss = { editing = null }, onSave = { app.store.upsertMemory(it); editing = null },

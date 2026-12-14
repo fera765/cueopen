@@ -242,6 +242,42 @@ fun SettingsNetworkScreen(nav: NavController) = SettingsPage(nav, "Rede e proxy"
                 Spacer(Modifier.height(8.dp))
                 Text("A cada ${st.settings.proactiveBriefHours}h", fontSize = 13.sp, color = c.ink2)
                 Slider(st.settings.proactiveBriefHours.toFloat(), { v -> app.store.updateSettings { it.copy(proactiveBriefHours = v.toInt().coerceIn(1, 72)) } }, valueRange = 1f..24f)
+                Spacer(Modifier.height(8.dp))
+                Text("Agir sozinho (só o que você liberar)", fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = c.ink)
+                Text(
+                    "Sem nenhuma categoria ligada, o Fluwy só relata. Ligando, ele executa apenas ações de baixo risco e reversíveis da categoria, dentro do orçamento do dia, e registra o que fez. O resto vira proposta para a sua aprovação — ação irreversível nunca é executada sozinha.",
+                    fontSize = 12.sp, color = c.ink2
+                )
+                dev.fluwy.app.agent.ProactiveMaestro.Category.entries.forEach { category ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(category.label, Modifier.weight(1f), fontSize = 14.sp, color = c.ink)
+                        Switch(
+                            checked = category.id in st.settings.proactiveAllowedCategories,
+                            onCheckedChange = { on ->
+                                app.store.updateSettings { s ->
+                                    s.copy(proactiveAllowedCategories =
+                                        if (on) (s.proactiveAllowedCategories + category.id).distinct()
+                                        else s.proactiveAllowedCategories - category.id)
+                                }
+                            }
+                        )
+                    }
+                }
+                if (st.settings.proactiveAllowedCategories.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("Até ${st.settings.proactiveMaxActionsPerDay} ação(ões) por dia", fontSize = 13.sp, color = c.ink2)
+                    Slider(
+                        st.settings.proactiveMaxActionsPerDay.toFloat(),
+                        { v -> app.store.updateSettings { it.copy(proactiveMaxActionsPerDay = v.toInt().coerceIn(1, 10)) } },
+                        valueRange = 1f..10f, steps = 8
+                    )
+                    Text("Até ${st.settings.proactiveMaxTokensPerDay / 1000} mil tokens por dia", fontSize = 13.sp, color = c.ink2)
+                    Slider(
+                        (st.settings.proactiveMaxTokensPerDay / 1000).toFloat(),
+                        { v -> app.store.updateSettings { it.copy(proactiveMaxTokensPerDay = (v.toInt().coerceIn(10, 200)) * 1000L) } },
+                        valueRange = 10f..200f, steps = 18
+                    )
+                }
             }
         }
     }

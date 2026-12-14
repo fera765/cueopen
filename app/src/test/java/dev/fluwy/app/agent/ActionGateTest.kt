@@ -47,9 +47,11 @@ class ActionGateTest {
 
     @Test
     fun policyModes() {
-        assertFalse(ActionGate.requiresConfirmation("auto", null, Category.PURCHASE))
+        // Alto risco não desliga nem no "auto": compra/pagamento sempre pede aprovação humana.
+        assertTrue(ActionGate.requiresConfirmation("auto", null, Category.PURCHASE))
         assertTrue(ActionGate.requiresConfirmation("ask", null, Category.PURCHASE))
         assertFalse(ActionGate.requiresConfirmation("ask", listOf("delete"), Category.SEND))
+        assertFalse(ActionGate.requiresConfirmation("auto", null, Category.SEND))
     }
 
     @Test
@@ -59,11 +61,54 @@ class ActionGateTest {
         assertEquals(a.replace("  ", " "), b.replace("  ", " "))
     }
 
+    @Test fun autoNaoDesligaAltoRisco() {
+        // Transferência, pagamento/compra, exclusão e conta pedem aprovação humana mesmo no modo auto,
+        // mesmo se a categoria tiver sido tirada da lista de confirmação.
+        for (cat in listOf(Category.TRANSFER, Category.PURCHASE, Category.DELETE, Category.ACCOUNT)) {
+            assertTrue(ActionGate.requiresConfirmation("auto", null, cat))
+            assertTrue(ActionGate.requiresConfirmation("auto", emptyList(), cat))
+            assertEquals(ActionGate.Policy.ASK, ActionGate.policy("auto", emptyList(), null, cat))
+            // Bloqueio continua vencendo.
+            assertEquals(ActionGate.Policy.BLOCK, ActionGate.policy("auto", null, listOf(cat.id), cat))
+        }
+        // Envio comum continua automatizável no auto; envio em massa, não.
+        assertFalse(ActionGate.requiresConfirmation("auto", null, Category.SEND))
+        assertTrue(ActionGate.requiresConfirmation("auto", null, Category.SEND, bulk = true))
+        assertEquals(ActionGate.Policy.ASK, ActionGate.policy("auto", null, null, Category.SEND, bulk = true))
+    }
+
+    @Test fun envioEmMassaDetectado() {
+        assertTrue(ActionGate.isBulkSend("Enviar para todos os contatos"))
+        assertTrue(ActionGate.isBulkSend("Disparo em massa"))
+        assertTrue(ActionGate.isBulkSend("Olá", recipientCount = 25))
+        assertFalse(ActionGate.isBulkSend("Enviar para Maria"))
+        assertFalse(ActionGate.isBulkSend(null, recipientCount = 1))
+    }
+
+    @Test fun confirmedDoModeloNaoEhAprovacao() {
+        assertFalse(ActionGate.approvalCounts(ActionGate.ApprovalSource.MODEL_CONFIRMED))
+        assertFalse(ActionGate.approvalCounts(ActionGate.ApprovalSource.NONE))
+        assertTrue(ActionGate.approvalCounts(ActionGate.ApprovalSource.HUMAN_CARD))
+        val now = 1_000_000L
+        assertTrue(ActionGate.humanApprovalValid("approved", now - 1_000, now))
+        assertFalse(ActionGate.humanApprovalValid("approved", now - ActionGate.DECISION_TTL_MS - 1, now))
+        assertFalse(ActionGate.humanApprovalValid("pending", now - 1_000, now))
+        assertFalse(ActionGate.humanApprovalValid("denied", now - 1_000, now))
+        assertFalse(ActionGate.humanApprovalValid(null, now - 1_000, now))
+    }
+
+    @Test fun exclusaoNativaClassificada() {
+        assertEquals(Category.DELETE, ActionGate.classify("trigger_delete", null))
+        assertEquals(Category.DELETE, ActionGate.classify("cron_remove", null))
+        assertEquals(Category.SEND, ActionGate.classify("device_share_file", null))
+    }
+
     @Test fun policyBlockWinsEvenInAutoMode() {
         val cat = ActionGate.Category.PURCHASE
         org.junit.Assert.assertEquals(ActionGate.Policy.BLOCK, ActionGate.policy("auto", emptyList(), listOf("purchase"), cat))
         org.junit.Assert.assertEquals(ActionGate.Policy.ASK, ActionGate.policy("ask", listOf("purchase"), emptyList(), cat))
-        org.junit.Assert.assertEquals(ActionGate.Policy.AUTO, ActionGate.policy("ask", listOf("send"), null, cat))
-        org.junit.Assert.assertEquals(ActionGate.Policy.AUTO, ActionGate.policy("auto", listOf("purchase"), null, cat))
+        // Alto risco pergunta mesmo fora da lista de confirmação e mesmo no "auto".
+        org.junit.Assert.assertEquals(ActionGate.Policy.ASK, ActionGate.policy("ask", listOf("send"), null, cat))
+        org.junit.Assert.assertEquals(ActionGate.Policy.ASK, ActionGate.policy("auto", listOf("purchase"), null, cat))
     }
 }

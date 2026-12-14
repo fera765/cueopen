@@ -43,4 +43,17 @@ class MemoryRecallPolicyTest {
         )
         assertTrue(oversizedTag.isEmpty())
     }
+
+    @Test fun `recall híbrido entende paráfrase e não injeta memória irrelevante`() {
+        val memories = listOf(
+            MemoryItem(id = "envio", text = "Enviar arquivo pelo WhatsApp para o cliente"),
+            MemoryItem(id = "projeto", text = "Projeto Android usa Kotlin"),
+        )
+        // Sem palavra exata relevante em comum: casa por conceito (mandar→enviar, documento→arquivo).
+        val paraphrase = MemoryRecallPolicy.select(memories, "como mando o documento pra ele?", null)
+        assertEquals(listOf("envio"), paraphrase.map { it.id })
+
+        val irrelevant = MemoryRecallPolicy.select(memories, "receita de bolo de chocolate", null)
+        assertTrue(irrelevant.isEmpty())
+    }
 }
