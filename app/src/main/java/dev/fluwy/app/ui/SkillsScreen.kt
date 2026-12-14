@@ -152,7 +152,9 @@ fun SkillsScreen(nav: NavController) {
         val sess = dev.fluwy.app.data.Session(title = "Skill: " + req.take(40))
         app.store.upsertSession(sess)
         app.store.addItem(sess.id, dev.fluwy.app.data.ChatItem.User(text = "@skill-creator $req"))
-        dev.fluwy.app.skills.creator.SkillCreatorRunner.start(sess.id, req)
+        // "Criar com IA" a partir da PÁGINA de Skills: o usuário quer uma skill do app, então
+        // promovemos assim que instalar (remove a marca de sessão → aparece na página).
+        dev.fluwy.app.skills.creator.SkillCreatorRunner.start(sess.id, req, onInstalled = { app.skills.promote(it) })
         nav.navigate("chat/${android.net.Uri.encode(sess.id)}")
     }
     report?.let { r ->
