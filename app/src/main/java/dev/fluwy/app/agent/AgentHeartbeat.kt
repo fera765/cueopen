@@ -158,6 +158,16 @@ internal fun AgentRunner.startHeartbeatCycle(agent: AgentProfile): Job {
             val after = store.session(sid)
             if (after != null && !cancelledByCaller) {
                 val used = ((after.tokensIn + after.tokensOut) - tokMark).coerceAtLeast(0)
+                // Observabilidade: anota agente e motivo de parada no ledger (vira RunTrace exportável).
+                ExecutionLedger.annotate(
+                    sid,
+                    agentId = a.id,
+                    stopReason = when {
+                        watchdogTimedOut -> "watchdog"
+                        cycleFailed -> "erro"
+                        else -> "ciclo_concluido"
+                    },
+                )
                 // Falha do ciclo: exceção, watchdog ou qualquer erro registrado durante este ciclo.
                 val cycleHadError = watchdogTimedOut || cycleFailed || after.items.drop(itemsMark).any { it is ChatItem.Error }
                 var quiet = false

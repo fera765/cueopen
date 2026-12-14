@@ -8,7 +8,10 @@ import java.text.Normalizer
  * Classifica a ação ANTES de executar pelo verbo do controle/ferramenta (o rótulo do botão, o nome
  * da ferramenta do conector), não pelo que o modelo diz que vai fazer. Se a categoria estiver marcada
  * no Agent (modo "ask"), a ação vira um card de confirmação e só roda depois do "Aprovar".
- * Modo "auto" = 100% autônomo: nada é bloqueado aqui.
+ * Modo "auto" automatiza o rotineiro, mas NÃO desliga as categorias de alto risco
+ * (transferência, pagamento/compra, exclusão irreversível, conta/senha e envio em massa):
+ * essas sempre exigem aprovação humana registrada. `confirmed=true` afirmado pelo modelo
+ * não é aprovação — só o registro de aprovação humana conta ([approvalCounts]).
  *
  * A Carteira Solana (wallet_*, trade_*) segue as regras próprias da aba Carteira do Agent, e
  * ligações/eventos já abrem a tela do Android para o usuário confirmar — não passam por aqui.
@@ -33,15 +36,40 @@ object ActionGate {
 
     enum class Policy { AUTO, ASK, BLOCK }
 
-    /** Política efetiva de uma categoria: bloqueio vence tudo; no modo "auto" o resto é automático. */
-    fun policy(mode: String?, confirm: List<String>?, block: List<String>?, category: Category): Policy = when {
+    /** Categorias que o modo "auto" nunca desliga: dinheiro, exclusão e conta sempre pedem aprovação humana. */
+    val HIGH_RISK: Set<Category> = setOf(Category.TRANSFER, Category.PURCHASE, Category.DELETE, Category.ACCOUNT)
+
+    fun isHighRisk(category: Category, bulk: Boolean = false): Boolean =
+        category in HIGH_RISK || (bulk && category == Category.SEND)
+
+    /** Política efetiva: bloqueio vence tudo; alto risco sempre pergunta; o resto segue modo/categorias. */
+    fun policy(mode: String?, confirm: List<String>?, block: List<String>?, category: Category, bulk: Boolean = false): Policy = when {
         category.id in block.orEmpty() -> Policy.BLOCK
-        requiresConfirmation(mode, confirm, category) -> Policy.ASK
+        requiresConfirmation(mode, confirm, category, bulk) -> Policy.ASK
         else -> Policy.AUTO
     }
 
-    fun requiresConfirmation(mode: String?, categories: List<String>?, category: Category): Boolean =
-        mode != "auto" && category.id in (categories ?: DEFAULT_CATEGORIES)
+    fun requiresConfirmation(mode: String?, categories: List<String>?, category: Category, bulk: Boolean = false): Boolean =
+        isHighRisk(category, bulk) || (mode != "auto" && category.id in (categories ?: DEFAULT_CATEGORIES))
+
+    /** De onde veio uma alegada aprovação. Só o card aprovado pela pessoa conta. */
+    enum class ApprovalSource { HUMAN_CARD, MODEL_CONFIRMED, NONE }
+
+    /**
+     * `confirmed=true` nos argumentos é afirmação do modelo, não aprovação: nunca conta,
+     * em nenhuma categoria. Só o registro de aprovação humana (card aprovado) libera a ação.
+     */
+    fun approvalCounts(source: ApprovalSource): Boolean = source == ApprovalSource.HUMAN_CARD
+
+    /** Registro de aprovação humana ainda válido: estado aprovado e dentro do TTL de decisão. */
+    fun humanApprovalValid(state: String?, decisionTimeMs: Long, nowMs: Long): Boolean =
+        state == "approved" && nowMs - decisionTimeMs in 0 until DECISION_TTL_MS
+
+    private val bulkSend = Regex("\\b(todos os contatos|toda a lista|lista de transmissao|broadcast|em massa|para todos|todos os grupos|disparo em massa|send to all|all contacts)\\b")
+
+    /** Envio em massa pelo rótulo/destino: trata como alto risco mesmo sendo categoria SEND. */
+    fun isBulkSend(label: String?, recipientCount: Int? = null): Boolean =
+        (recipientCount ?: 0) > 1 || (label != null && bulkSend.containsMatchIn(norm(label)))
 
     private fun norm(s: String): String =
         Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
@@ -87,7 +115,8 @@ object ActionGate {
      * @return categoria sensível ou null quando a ação é rotineira.
      */
     fun classify(tool: String, label: String?): Category? = when {
-        tool == "device_notification_reply" || tool == "send_file" -> Category.SEND
+        tool == "device_notification_reply" || tool == "send_file" || tool == "device_share_file" -> Category.SEND
+        tool == "trigger_delete" || tool == "webhook_delete" || tool == "cron_remove" -> Category.DELETE
         tool == "browser_click" || tool == "browser_type" || tool == "device_accessibility_click" || tool == "device_accessibility_tap" -> classifyText(label)
         tool == "browser_js" -> label?.takeIf { Regex("click\\(|submit\\(|requestSubmit|dispatchEvent").containsMatchIn(it) }
             ?.let { code -> Regex("[\"'`]([^\"'`]{2,60})[\"'`]").findAll(code).mapNotNull { classifyText(it.groupValues[1]) }.firstOrNull() }
