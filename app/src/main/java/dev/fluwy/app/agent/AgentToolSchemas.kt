@@ -99,7 +99,7 @@ import dev.fluwy.app.agent.AgentRunner.LoopGuards.similar
 
 internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean = true, builder: Boolean = false, connectorEditId: String? = null, sectionId: String? = null,
                   scriptBuilder: Boolean = false, webApiBuilder: Boolean = false, fluwyApp: Boolean = false,
-                  disabledConnectors: Set<String> = emptySet()) = buildJsonArray {
+                  disabledConnectors: Set<String> = emptySet()) = closeToolSchemas(buildJsonArray {
     if (fluwyApp) appToolSchemas().forEach { add(it) }
     if (webApiBuilder) {
         add(tool("webapi_probe",
@@ -120,7 +120,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
                 put("wait_for", str("Seletor CSS que indica página pronta (opcional)"))
                 put("desktop", bool("true = abre o site como computador (WhatsApp Web e outros que redirecionam no celular)"))
                 put("inject", str("URLs https de bibliotecas JS a injetar antes do código, separadas por vírgula (ex.: WA-JS no WhatsApp Web)"))
-                put("mode", str(dev.fluwy.app.prompts.Prompts.render("webapi.schema_mode")))
+                put("mode", enumStr(dev.fluwy.app.prompts.Prompts.render("webapi.schema_mode"), "browser", "http"))
                 put("http", str(dev.fluwy.app.prompts.Prompts.render("webapi.schema_http", mapOf("lb" to "{{"))))
                 put("sensitive", bool("Modo http: true = ação que altera algo fora do app (testa sem enviar; chamadas exigem confirmed=true)"))
                 put("params", str("Modo http: os mesmos params do salvamento (padrões preenchem {{param}} ausentes)"))
@@ -147,7 +147,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
                 put("description", str("O que devolve, em 1 frase (a LLM decide por ela quando usar)"))
                 put("url_template", str("O mesmo do teste")); put("code", str("O mesmo do teste")); put("code_file", str("Ou o mesmo arquivo usado no teste")); put("wait_for", str("O mesmo do teste (opcional)")); put("desktop", bool("O mesmo do teste")); put("inject", str("O mesmo do teste"))
                 put("params", str("JSON: [{\"name\":\"query\",\"type\":\"string\",\"description\":\"…\",\"required\":true,\"default\":\"\"}]"))
-                put("mode", str(dev.fluwy.app.prompts.Prompts.render("webapi.schema_mode"))); put("http", str("Modo http: a MESMA especificação do teste que passou"))
+                put("mode", enumStr(dev.fluwy.app.prompts.Prompts.render("webapi.schema_mode"), "browser", "http")); put("http", str("Modo http: a MESMA especificação do teste que passou"))
                 put("sensitive", bool("Modo http: true = ação externa (exige confirmed=true)"))
             }, listOf("slug", "name", "description", "params")))
     }
@@ -257,7 +257,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
             add(tool("browser_close_tab", "Fecha uma aba desta conversa. A última aba aberta não pode ser fechada.", buildJsonObject { put("tab_id", str("Id da aba nesta conversa")) }, listOf("tab_id")))
             add(tool("browser_snapshot", "Lê a página atual (headings, texto, links e controles) sem interagir com ela.", buildJsonObject { put("max_chars", int("Limite de caracteres (padrão 9000)")) }))
             add(tool("browser_read", "Lê o texto e os elementos da página atual, sem clicar nem preencher campos.", buildJsonObject {}))
-            add(tool("browser_scroll", "Rola a página atual, sem acionar controles.", buildJsonObject { put("direction", str("up ou down")) }))
+            add(tool("browser_scroll", "Rola a página atual, sem acionar controles.", buildJsonObject { put("direction", enumStr("Direção da rolagem", "up", "down")) }))
             add(browserWaitForTool())
             add(tool("browser_back", "Volta para a página anterior da aba ativa (como o botão voltar). Use depois de seguir um link errado; confira o resultado com browser_read.", buildJsonObject {}))
         }
@@ -290,44 +290,24 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
         put("budget_tokens", int("Opcional; omita = sem limite"))
         put("specialist_skills", bool(dev.fluwy.app.prompts.Prompts.render("army.param_specialist_skills")))
     }, listOf("goal", "tasks_json")))
-    if (allowMultiAgent) add(tool("workflow_manage", "Fluxos (automação estilo n8n; página Fluxos na barra lateral). Use SÓ quando o usuário pedir claramente para criar/alterar um fluxo ou automação recorrente. " +
-        "Roteiro obrigatório: 1) descubra os conectores ativos (conectores_listar; ações e campos com conector_acoes); 2) action=create (salva RASCUNHO e valida); " +
-        "3) corrija com update até a validação passar; 4) action=test (executa de verdade e devolve cada passo); 5) se falhar, update + test de novo; " +
-        "6) só com teste ok: action=publish (ativa o agendamento). Nunca diga que publicou sem publish OK. Avise o usuário que o teste executa ações reais (ex.: envia o e-mail). " +
-        "Actions: list | get | create | update | validate | test | status | publish | run | disable | delete. " +
-        "workflow_json = {name, nodes:[{id, type, label, config}], edges:[{from, to, port}]} (ids curtos como t1, h1, a1; layout é automático). Tipos e config (valores em texto): " +
-        "trigger_manual; trigger_schedule (mode=interval|daily|weekly, minutes, time HH:mm, weekday 1-7 — ou when=\"frase do usuário\", ex. \"a cada 2 minutos\", \"todo dia às 8h\", \"toda segunda 18:30\"; roda com o app aberto, em segundo plano ou fechado). " +
-        "WHATSAPP (sem conector: é o API Hub): gatilho trigger_whatsapp (chat=nome/número/id da conversa ou grupo, scope=all|private|groups, keyword=palavras|separadas, from_me=true só se o usuário conversa consigo mesmo/no próprio número) — dispara NA HORA a cada mensagem, dados em {{t1.payload.text}}, .chat, .chat_name, .sender_name, .id; " +
-        "FLUXO LIGADO A UMA CONVERSA OU AGENTE: rode action=list (traz os títulos das conversas e os agentes) e pergunte com ask_question qual usar, com os nomes reais como opções — nunca invente. Dúvidas que mudam o fluxo (qual contato/grupo, qual conversa, responder sozinho ou só rascunho, base de conhecimento) também vão por ask_question ANTES de criar. " +
-        "Fluxo com trigger_whatsapp/trigger_webhook fica ATIVO assim que salvo e válido (escuta em tempo real); não diga ao usuário para executar manualmente. " +
-        "NUNCA use trigger_schedule + agent lendo whatsapp_messages a cada minuto para \"monitorar\" WhatsApp (gasta IA a cada minuto e perde mensagens). " +
-        "webapi (api=slug do hub ex. whatsapp_send_text, args=JSON com {{…}}) — chama qualquer Web API do hub; ações externas rodam de verdade só publicado (no teste são validadas sem enviar). " +
-        "atendente (persona, knowledge=dados de treinamento/base de conhecimento, objective=atendimento|vendas|recuperar_pagamento|recuperar_cliente|suporte, history=nº de mensagens anteriores, reply=auto|draft, session=título de uma conversa do app para acordar e repassar, handoff=palavras que pedem humano) — " +
-        "ATENDENTE DE WHATSAPP pronto: lê a mensagem do gatilho, o histórico da conversa e a base de conhecimento, responde com IA (ou repassa à sessão e devolve a resposta dela) e envia no próprio chat; saída {reply, sent, chat, handoff}. " +
-        "Ex. atendimento de plano de saúde: trigger_whatsapp(chat=Cliente X ou vazio p/ todos) → atendente(objective=vendas, knowledge=tabela de planos/regras). Ex. conversar com uma sessão pelo WhatsApp: trigger_whatsapp(chat=meu número, from_me=true) → atendente(session=Nome da conversa). " +
-        "E-MAIL DE DESTINO: nunca invente nem use exemplo (x@y.com, email@exemplo.com). Se o fluxo envia e-mail e o usuário não disse o destino, pergunte com ask_question (opções: o e-mail da conta conectada, se souber, + allow_other) ou ask_secure se ele preferir não expor; coloque em campos.receiver e envie pelo conector de e-mail dele (gmail send_email). O fluxo só é aceito/publicado com destinatário real, assunto e corpo. FORMATO: corpo de e-mail em Markdown limpo (títulos, listas, tabelas, links) — o app converte para HTML de e-mail com estilos inline; notificação/página/chat usam Markdown estilo GitHub. TESTE e PUBLICAÇÃO: action=test lê de verdade (sites, buscas, e-mails, APIs GET) mas simula todo envio externo (e-mail, POST, webhook, ações de escrita) e valida o conteúdo; action=publish roda esse teste ponta a ponta e só ativa se passar. NOTÍCIAS/FEEDS: http GET num RSS/Atom já devolve {{id.items}} (title, link, date, source, image) e {{id.text}} (lista compacta, 1 por linha) — use {{id.text}} no nó de IA; nunca passe {{id.body}} (XML cru) nem baixe feed por shell. Um {{…}} que chega vazio faz o teste falhar com o nome do caminho; IA/agente que respondem \"não recebi os dados\" também falham. Nó agent: a última mensagem dele é a saída do nó; peça o resultado pronto, sem relato do processo. Ao errar o id de um fluxo, o erro lista os ids existentes. WEBHOOK: trigger_webhook {repo dono/repo, issue N, secret ≥12 caracteres} — quem chama posta um comentário na issue (1ª linha = segredo, resto = payload JSON), use {{trigger.payload.campo}}. NOTIFY open=chat abre uma conversa do fluxo com o conteúdo (Markdown GitHub: tabelas, links, listas). Portão: título/texto/corpo vazios, {{…}} sem valor ou JSON cru fazem o teste falhar e bloqueiam a publicação — corrija e teste de novo. QUANDO EXECUTAR: se o pedido é recorrente e o usuário NÃO disse quando, ANTES do create chame ask_question UMA vez com no máximo 2 perguntas diretas, opções de rádio e allow_other=true " +
-        "(ex.: header \"Frequência\": \"1x por dia\", \"A cada hora\", \"Dia e horário fixos\", \"Só quando eu mandar\"; e, se fizer sentido, header \"Horário\": \"08:00\", \"12:00\", \"18:00\"). " +
-        "A resposta (inclusive o texto livre de \"Outra resposta\", ex. \"a cada 2 minutos\") vai em when=. Se o usuário já disse a frequência, não pergunte. \"Só quando eu mandar\" = trigger_manual. " +
-        "ai (prompt, maxTokens) — chamada direta ao modelo SEM ferramentas: use para resumir/formatar/classificar/extrair dados (rápido; prefira a agent); " +
-        "agent (prompt, agent=nome existente ou vazio, timeout min) — agente completo com ferramentas/browser, só quando precisa agir/pesquisar; " +
-        "ai_decide (criteria=pergunta de sim/não com os critérios do usuário, input={{id}}; ports true/false; saída {decision, reason, category}) — decisões inteligentes: importante? precisa de resposta? é comercial? é de fulano?; " +
-        "review (title, item={{id}} do que mostrar, draft=rascunho ex. {{a1}}, mode=ask|auto, hours) — página com o item completo (e-mail com fotos e anexos) e o rascunho EDITÁVEL; aprovado → port true com {{id.draft}} (texto final editado), recusado → false. " +
-        "Use review antes de qualquer ação externa sensível (responder e-mail, postar, enviar mensagem) quando o usuário NÃO der autonomia; com autonomia explícita (\"responda sozinho\", \"sem minha aprovação\") use mode=auto. Em test o review nunca envia (segue por false). " +
-        "Filtros nos {{…}}: | email (endereço), | name, | text (legível), | oneline, | lower, | upper, | default:x. Ex. responder e-mail importante: trigger_schedule → connector g1 gmail gmail_search_email {\"max_results\":1} → if_new {{g1.data.results.messages.0.id}} → ai_decide → (true) ai a1 escreve a resposta com {{g1.data.results.messages.0 | text}} → review r1 item {{g1}} draft {{a1}} → (true) connector gmail send_email receiver [\"{{g1.data.results.messages.0.from | email}}\"] subject \"Re: {{g1.data.results.messages.0.subject}}\" body_text {{r1.draft}} → notify. " +
-        "if_new (key=valor que identifica o item ex. {{g1.data.results.messages.0.id}}, first=skip|new; ports true=novo/false=já visto; lembra entre execuções) — para \"só se for novo\"; " +
-        "connector (source=hub|mcp|app, conector=<id do app ex. gmail | id do servidor MCP | id do conector do app>, acao=<nome técnico>, campos=objeto JSON com os campos da ação, conexao=<conta, opcional>) — saída {status, connector, action, summary, data, text}; " +
-        "Expressões estilo n8n também valem: {{ \$json.campo }} (item atual), {{ \$node[\"Nome do nó\"].json.campo }}, {{ \$now }}; cada nó recebe e devolve uma lista de itens. " +
-        "http (method, url, headers, body, onError=continue para seguir mesmo com erro — o erro sai na porta error) — saída {status, body, data (se JSON), text (texto limpo se HTML)}; shell (command); set (values: linhas nome = valor); " +
-        "if (left, op=contains|not_contains|equals|not_equals|gt|lt|empty|not_empty|regex, right; edges com port true/false); delay (seconds); approval (question; port true/false); notify (title, text curto, detail=conteúdo completo, open=modal|page|flow|none). " +
-        "NOTIFICAÇÕES: o usuário nunca vê JSON nem dados brutos. text = frase curta com o essencial (ex.: assunto do e-mail); detail = o conteúdo completo que aparece no quadro/página ao tocar. " +
-        "Deixe detail vazio para mostrar o texto + os dados do nó anterior já formatados, ou use {{id}}/{{id.data…}} (dados viram texto claro automaticamente); para um formato próprio, passe por um nó ai antes. " +
-        "NUNCA escreva \"abra o fluxo para ver\": a informação tem de estar no próprio quadro/página. " +
-        "UI KIT do quadro/página (layout=auto, padrão): com detail vazio ou detail={{id}} o app monta sozinho cartões a partir dos dados (e-mails viram cartões com avatar, remetente, assunto, data, prévia e anexos; notícias com imagem e link; objetos viram campos; listas planas viram tabela) — é o recomendado. " +
-        "Para um visual próprio, detail pode ser um modelo {\"blocks\":[…]} com blocos: header{title,subtitle,image}, text{text Markdown}, card{title,subtitle,meta,body,image,avatar,badge,url,chips[]}, list{title,items:[card]}, image{url,caption}, gallery{images[]}, kv{items:[{label,value}]}, " +
-        "stats{items:[{label,value,delta}]}, table{columns[],rows[[]]}, chips{items[]}, quote{text,author}, alert{tone info|ok|warn|err,title,text}, button{label,url}, section{title,blocks[]}, progress{label,value}, divider; " +
-        "{\"type\":\"auto\",\"data\":\"{{id}}\"} insere os cartões gerados dos dados. Um nó ai também pode devolver esse JSON e a notificação usa detail={{a1}}. layout=markdown = texto simples. " +
-        "Dados entre nós: {{prev}} (saída anterior), {{<id>}}, {{<id>.campo.sub}} (JSON), {{trigger.time}}. Ex.: site → resumo → e-mail: trigger_schedule(interval 30) → http GET → ai prompt \"Resuma: {{h1.text}}\" → connector gmail send_email campos {\"receiver\":[\"x@y.com\"],\"subject\":\"Resumo\",\"body_text\":\"{{a1}}\"}. Ex.: e-mail novo → aviso: trigger_schedule(interval 30) → connector g1 gmail gmail_search_email campos {\"max_results\":1} → if_new key {{g1.data.results.messages.0.id}} → (port true) notify title \"Novo e-mail\", text {{g1.data.results.messages.0.subject}}, detail com remetente, assunto e corpo. Depois do test use os \"caminhos\" do relatório para acertar os {{id.campo}}; campo vazio = corrija e teste de novo.", buildJsonObject {
-        put("action", str("list | get | create | update | validate | test | status | publish | run | disable | delete"))
+    if (allowMultiAgent) add(tool("workflow_manage", "Fluxos (automação estilo n8n; página Fluxos). Use SÓ quando o usuário pedir claramente criar/alterar fluxo ou automação recorrente. " +
+        "Roteiro: 1) descubra conectores ativos (conectores_listar; ações/campos com conector_acoes); 2) action=create salva RASCUNHO e valida; 3) corrija com update até validar; " +
+        "4) action=test lê de verdade mas SIMULA envios externos (e-mail/POST/webhook/escrita) e valida o conteúdo; 5) action=publish roda o teste ponta a ponta e só ativa se passar. Nunca diga que publicou sem publish OK. Título/texto vazio, {{…}} sem valor ou JSON cru reprovam o teste e bloqueiam a publicação. " +
+        "workflow_json={name,nodes:[{id,type,label,config}],edges:[{from,to,port}]}; ids curtos (t1,h1,a1), layout automático, valores de config em texto. " +
+        "Gatilhos: trigger_manual; trigger_schedule (mode=interval|daily|weekly, minutes, time HH:mm, weekday 1-7, ou when=frase do usuário ex. \"todo dia às 8h\" — resposta de ask_question vai em when; \"só quando eu mandar\"=trigger_manual); " +
+        "trigger_whatsapp (chat=nome/número/id ou vazio p/ todos, scope=all|private|groups, keyword=palavras|separadas, from_me=true só p/ si mesmo; dados {{t1.payload.text/.chat/.chat_name/.sender_name/.id}}); trigger_webhook {repo dono/repo, issue N, secret ≥12 — comentário na issue: 1ª linha=segredo, resto=payload JSON em {{trigger.payload.campo}}}. Fluxo com trigger_whatsapp/webhook fica ATIVO ao salvar válido — não peça execução manual e NUNCA monitore WhatsApp com trigger_schedule+agent lendo mensagens a cada minuto. " +
+        "Nós: ai (prompt,maxTokens; sem ferramentas — resumir/classificar/extrair); agent (prompt, agent=nome ou vazio, timeout min; só p/ agir/pesquisar); ai_decide (criteria, input={{id}}; ports true/false; saída {decision,reason,category}); " +
+        "review (title,item={{id}},draft={{a1}},mode=ask|auto,hours; rascunho editável, aprovado→true com {{id.draft}} — use antes de ação externa sensível sem autonomia explícita; em test segue por false); " +
+        "if_new (key={{id.campo}}, first=skip|new; lembra entre execuções); if (left, op=contains|not_contains|equals|not_equals|gt|lt|empty|not_empty|regex, right; port true/false); delay (seconds); approval (question; port true/false); " +
+        "connector (source=hub|mcp|app, conector=id, acao=nome técnico, campos=objeto JSON, conexao opcional; saída {status,connector,action,summary,data,text}); webapi (api=slug do hub ex. whatsapp_send_text, args=JSON com {{…}}; ação externa só envia publicado, no teste valida sem enviar); " +
+        "http (method,url,headers,body,onError=continue→porta error); shell (command); set (values: linhas nome=valor); notify (title, text curto, detail=conteúdo completo, open=modal|page|flow|none); " +
+        "atendente (persona, knowledge=base, objective=atendimento|vendas|recuperar_pagamento|recuperar_cliente|suporte, history=nº, reply=auto|draft, session=título de conversa p/ repassar, handoff=palavras que pedem humano — responde no próprio chat do gatilho; saída {reply,sent,chat,handoff}). " +
+        "Dados: {{prev}}, {{<id>}}, {{<id>.campo.sub}}, {{trigger.time}}; filtros |email|name|text|oneline|lower|upper|default:x; expressões {{ \$json.campo }}, {{ \$node[\"Nome\"].json.campo }}, {{ \$now }}; cada nó recebe/devolve lista de itens. " +
+        "Notify: usuário nunca vê JSON bruto — text curto, detail completo (vazio ou {{id}} monta cartões automáticos; modelo {\"blocks\":[…]} p/ visual próprio: header,text,card,list,image,gallery,kv,stats,table,chips,quote,alert,button,section,progress,divider; layout=markdown p/ texto simples). Nunca escreva \"abra o fluxo para ver\". " +
+        "Recorrente sem quando definido: antes do create, ask_question UMA vez (máx. 2 perguntas, allow_other) sobre frequência/horário. E-mail: corpo em Markdown limpo (app converte p/ HTML); só aceita com destinatário real, assunto e corpo. RSS/Atom via http GET devolve {{id.items}} e {{id.text}} — use {{id.text}} no nó ai, nunca {{id.body}} cru. Nó agent: última mensagem é a saída, peça resultado pronto. Id errado: erro lista os ids existentes. " +
+        "Fluxo ligado a conversa/agente: action=list traz títulos e agentes — pergunte com ask_question usando nomes reais, nunca invente. E-mail de destino: nunca invente/exemplo — pergunte (conta conectada se souber). " +
+        "Ex.: trigger_schedule(interval 30) → http GET → ai \"Resuma: {{h1.text}}\" → connector gmail send_email. Depois do test, use os caminhos do relatório p/ acertar {{id.campo}}; campo vazio = corrija e teste de novo.", buildJsonObject {
+        put("action", enumStr("Ação sobre o fluxo", "list", "get", "create", "update", "validate", "test", "status", "publish", "run", "disable", "delete"))
         put("id", str("Id ou nome do fluxo"))
         put("workflow_json", str("JSON do fluxo para create/update"))
         put("confirmed", bool("create: true só depois que o usuário confirmou o resumo do fluxo"))
@@ -373,7 +353,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
             "A página é 100% sobre o pedido do usuário (ex.: sessão de marketing → página de marketing; minerador de ofertas → o minerador de ofertas). " +
             "kind: html (app/página feita para o pedido — o padrão para ferramentas e painéis), doc (relatório em markdown), table, checklist ou kanban. Só use kanban/checklist se o usuário pediu esse formato; nunca crie um kanban de tarefas por conta própria. " +
             "Páginas html podem conversar com o app pelo objeto window.Fluwy: Fluwy.getData() devolve o JSON salvo, Fluwy.saveData(jsonString) salva (o agente lê no page_read), Fluwy.ask(texto) manda uma mensagem a você. Use isso para formulários, listas e controles que o usuário preenche. Numa seção, todo o time vê e atualiza a mesma página.",
-            buildJsonObject { put("title", str("Título")); put("kind", str("html | doc | table | checklist | kanban (kanban/checklist só se o usuário pediu)")); put("markdown", str("Conteúdo inicial (doc)")); put("html", str("HTML completo, mobile-first (html)"))
+            buildJsonObject { put("title", str("Título")); put("kind", enumStr("Tipo da página (kanban/checklist só se o usuário pediu)", "html", "doc", "table", "checklist", "kanban")); put("markdown", str("Conteúdo inicial (doc)")); put("html", str("HTML completo, mobile-first (html)"))
                 put("columns", strArray("Colunas do kanban (padrão: A fazer, Fazendo, Revisão, Feito)")); put("headers", strArray("Cabeçalhos da tabela"))
                 put("blocks", buildJsonObject { put("type", "array"); put("description", "Blocos do UI kit no topo da página (mesmo formato do show_ui)"); put("items", buildJsonObject { put("type", "object") }) }) }, listOf("title", "kind")))
         add(tool("page_update", "Atualiza uma página com um lote de operações (tudo ou nada). Mude só o necessário em vez de reescrever. ops: " +
@@ -392,7 +372,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
     add(tool("file_list", "Lista um diretório do workspace da tarefa ou, somente para leitura, de /root/connectors/<id>/workspace/.", buildJsonObject { put("path", str("Diretório relativo ao workspace, ou /root/workspace/, ou /root/connectors/<id>/workspace/")) }))
     if (web) {
         add(tool("browser_navigate", "Abre uma URL (ou busca) no browser. HTTP 4xx/5xx e falha de rede na página principal são erros. Localhost: valide processo, porta e saúde HTTP antes; CONNECTION_REFUSED pede corrigir listener/endereço, não repetir. PARTIAL = texto sem carga confirmada: confira DOM, console e um sinal funcional. mode=desktop para sites só de computador (ex.: web.whatsapp.com).",
-            buildJsonObject { put("url", str("URL ou termos de busca")); put("mode", str("desktop ou mobile (opcional; vale para as próximas páginas desta conversa)")); put("session", str(SESSION_ARG)) }, listOf("url")))
+            buildJsonObject { put("url", str("URL ou termos de busca")); put("mode", enumStr("Opcional; vale para as próximas páginas desta conversa", "desktop", "mobile")); put("session", str(SESSION_ARG)) }, listOf("url")))
         add(tool("browser_sessions", "Lista os browsers já abertos em outros chats e seções (id da sessão, chat, página). Use o id no parâmetro session de browser_navigate, browser_read e browser_js para operar o browser daquele chat (ex.: um login já feito lá).", buildJsonObject {}))
         add(tool("browser_new_tab", "Cria uma aba no browser desta conversa e, opcionalmente, abre uma URL pública. O resultado informa o id da aba.", buildJsonObject { put("url", str("URL pública opcional")) }))
         add(tool("browser_select_tab", "Seleciona uma aba pelo id informado por browser_read ou browser_new_tab. As ferramentas seguintes passam a operar somente nessa aba.", buildJsonObject { put("tab_id", str("Id da aba")) }, listOf("tab_id")))
@@ -403,7 +383,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
         add(tool("browser_type", "Digita um texto no campo [índice] listado por browser_read; com submit=true, envia o formulário em seguida.", buildJsonObject {
             put("index", int("Índice do campo")); put("text", str("Texto a digitar")); put("submit", bool("true = envia o formulário depois de digitar"))
         }, listOf("index", "text")))
-        add(tool("browser_scroll", "Rola a página, espera novos itens carregarem e informa quantas páginas ainda faltam.", buildJsonObject { put("direction", str("up ou down")) }))
+        add(tool("browser_scroll", "Rola a página, espera novos itens carregarem e informa quantas páginas ainda faltam.", buildJsonObject { put("direction", enumStr("Direção da rolagem", "up", "down")) }))
         add(browserWaitForTool())
         add(tool("browser_back", "Volta para a página anterior da aba ativa (como o botão voltar). Use depois de seguir um link errado; confira o resultado com browser_read.", buildJsonObject {}))
         add(tool("browser_js", "Executa JavaScript na página atual e devolve o resultado da expressão.", buildJsonObject { put("code", str("Código JS (uma expressão)")); put("session", str(SESSION_ARG)) }, listOf("code")))
@@ -422,7 +402,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
             buildJsonObject { put("api", str("slug da API (veja webapi_list)")); put("args", str("Argumentos em JSON, ex.: {\"query\":\"notebook\",\"page\":1}")) }, listOf("api")))
         add(tool("web_fetch", dev.fluwy.app.prompts.Prompts.render("lince.schema_fetch"),
             buildJsonObject { put("url", str("URL http(s) completa")); put("max_chars", int("Limite de caracteres (padrão 12000, máx. 40000)"))
-                put("mode", str("auto (padrão), http ou render (força o navegador invisível)")); put("from_browser", bool("true = lê a página aberta agora no seu browser (sem url)")) }))
+                put("mode", enumStr("auto (padrão), http ou render (força o navegador invisível)", "auto", "http", "render")); put("from_browser", bool("true = lê a página aberta agora no seu browser (sem url)")) }))
         add(tool("web_map", dev.fluwy.app.prompts.Prompts.render("lince.schema_map"),
             buildJsonObject { put("url", str("URL do site")); put("search", str("Filtro opcional por palavra")); put("limit", int("Máximo de URLs (padrão 120)")) }, listOf("url")))
         add(tool("web_crawl", dev.fluwy.app.prompts.Prompts.render("lince.schema_crawl"),
@@ -446,7 +426,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
         put("fact", str("O fato, em uma frase autossuficiente. Pode citar notas relacionadas como [[Título]]"))
         put("scope", buildJsonObject { put("type", "string"); put("enum", buildJsonArray { listOf("global", "agent", "project").forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }); put("description", "global = todos; agent = Agent atual; project = seção/projeto/time explicitamente relacionado") })
         put("tags", strArray("Palavras-chave"))
-        put("title", str("Título curto da nota (2 a 5 palavras), ex.: Tom · design")); put("kind", str("Categoria: ${MemoryGraph.KINDS.joinToString("/")}")); put("links", strArray("Notas relacionadas já existentes: título ou id (de memory_search)"))
+        put("title", str("Título curto da nota (2 a 5 palavras), ex.: Tom · design")); put("kind", enumStr("Categoria da nota", MemoryGraph.KINDS))); put("links", strArray("Notas relacionadas já existentes: título ou id (de memory_search)"))
     }, listOf("fact")))
     add(tool("notes_read", "Lê o NOTES.md desta tarefa (memória de trabalho escrita com notes_write). Use após uma compactação de contexto para recuperar achados, caminhos e próximos passos. Para fatos de longo prazo use memory_search.", buildJsonObject {}))
     add(tool("knowledge_search", "Busca nos documentos que o usuário cadastrou em Conhecimento (políticas, catálogos, manuais) e devolve os trechos mais relevantes, do mais ao menos relevante. Use quando a resposta depender desse material.", buildJsonObject {
@@ -527,7 +507,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
             put("when", str("Quando, em linguagem natural: \"todo dia às 8h\", \"toda segunda às 9h30\", \"dias úteis às 7h\", \"todo mês dia 5 às 10h\", \"amanhã às 15h\", \"dia 10/12 às 9h\", \"a cada hora\" ou \"cron: 0 8 * * 1\""))
             put("cron", str("Opcional: expressão cron de 5 campos (minuto hora dia mês dia-da-semana)"))
             put("at", str("Legado: \"HH:mm\" ou \"yyyy-MM-dd HH:mm\" (prefira when)"))
-            put("repeat", str("Legado com at: once | half_hour | hourly | daily | weekly"))
+            put("repeat", enumStr("Legado com at", "once", "half_hour", "hourly", "daily", "weekly"))
             put("confirmed", bool("true só depois de mostrar o entendimento ao usuário e ele confirmar"))
         }, listOf("title", "prompt")))
     if (allowMultiAgent) add(tool("cron_update", "Pausa (enabled=false), retoma (enabled=true) ou edita (title/prompt/when) uma tarefa agendada pelo id de cron_list. Edição de regra ou texto mostra a prévia e só salva com confirmed=true.",
@@ -567,7 +547,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
             }, listOf("mints")))
             add(tool("market_candles", "Histórico OHLCV real (velas) do token no pool de maior liquidez na Solana (GeckoTerminal). Use para analisar a tendência antes de operar.", buildJsonObject {
                 put("mint", str("Endereço de mint do token"))
-                put("timeframe", str("day, hour ou minute (padrão hour)"))
+                put("timeframe", enumStr("Janela dos candles (padrão hour)", "day", "hour", "minute"))
                 put("aggregate", int("Agrupamento de unidades base, ex.: hour com 4 = velas de 4h (padrão 1)"))
                 put("limit", int("Quantidade de velas (1-1000; padrão 60)"))
             }, listOf("mint")))
@@ -576,7 +556,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
                 put("probe_amounts_raw", strArray("Tamanhos de entrada em unidades mínimas (lamports/unidades do token), ex.: [\"100000000\",\"1000000000\"]"))
             }, listOf("input_mint", "output_mint", "probe_amounts_raw")))
             add(tool("market_discover", "Descobre tokens de todo o ecossistema Solana (dados reais do GeckoTerminal, sem API key). sort=new lista os recém-lançados, do mais novo ao mais antigo; sort=trending lista os que estão em alta. Traz preço, liquidez (reserva) e volume de 24h, para encontrar oportunidades e conferir se há liquidez suficiente para operar.", buildJsonObject {
-                put("sort", str("new (do mais novo ao mais antigo) ou trending (em alta). Padrão: new"))
+                put("sort", enumStr("new = do mais novo ao mais antigo; trending = em alta. Padrão: new", "new", "trending"))
                 put("limit", int("Quantidade de tokens (1-100; padrão 30)"))
             }))
             add(tool("market_token_info", "Informações reais de um token pelo mint: preço em USD, liquidez total, volume de 24h e market cap. Use para conferir se dá para comprar e vender (liquidez) antes de operar.", buildJsonObject {
@@ -595,7 +575,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
                 put("output_mint", str("Mint de saída (o que será comprado ao disparar)"))
                 put("amount_raw", str("Valor de entrada em unidades mínimas"))
                 put("watch_mint", str("Mint cujo preço USD é observado (normalmente o token da posição)"))
-                put("trigger", str("price_below (dispara quando o preço cai até o alvo) ou price_above (quando sobe até o alvo)"))
+                put("trigger", enumStr("price_below dispara quando o preço cai até o alvo; price_above quando sobe até o alvo", "price_below", "price_above"))
                 put("target_price_usd", str("Preço-alvo em USD (decimal)"))
                 put("slippage_bps", int("Slippage em bps (padrão 100)"))
             }, listOf("label", "input_mint", "output_mint", "amount_raw", "watch_mint", "trigger", "target_price_usd")))
@@ -608,7 +588,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
             add(tool("trade_update_rule", "Ajusta uma regra de day trade armada deste agente. É a ferramenta do trailing stop: quando o preço sobe, mova o stop-loss para cima e trave o lucro. Ex.: entrada a 0,55 e preço em 0,58 → mova o stop-loss para 0,56; se o preço cair, a posição sai no lucro. Muda apenas o preço-alvo (e, se necessário, o gatilho); a regra segue monitorada e executa sozinha.", buildJsonObject {
                 put("rule_id", str("ID da regra armada a ajustar"))
                 put("target_price_usd", str("Novo preço-alvo em USD (decimal)"))
-                put("trigger", str("Opcional: price_below ou price_above, se for preciso mudar o sentido do gatilho"))
+                put("trigger", enumStr("Opcional, se for preciso mudar o sentido do gatilho", "price_below", "price_above"))
             }, listOf("rule_id", "target_price_usd")))
         }
     }
@@ -675,17 +655,17 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
         add(tool("device_accessibility_scroll", "Rola um controle visível para cima ou para baixo. Releia a tela depois da ação.", buildJsonObject {
             put("snapshot_id", str("ID devolvido por device_accessibility_read_screen"))
             put("element_id", int("ID do contêiner ou item no snapshot atual"))
-            put("direction", str("up ou down"))
+            put("direction", enumStr("Direção da rolagem", "up", "down"))
         }, listOf("snapshot_id", "element_id", "direction")))
     if ("device_share_file" in deviceTools)
         add(tool("device_share_file", "Abre o WhatsApp, Telegram, Slack ou Discord com um arquivo do workspace pronto para envio (no WhatsApp, com phone, direto na conversa do número). O envio final é um toque em \"Enviar\".",
-            buildJsonObject { put("path", str("Arquivo do workspace")); put("app", str("whatsapp | telegram | slack | discord")); put("phone", str("WhatsApp: número com DDI e DDD, ex.: 5511999998888 (opcional)")); put("text", str("Legenda opcional")) }, listOf("path", "app")))
+            buildJsonObject { put("path", str("Arquivo do workspace")); put("app", enumStr("App de destino", "whatsapp", "telegram", "slack", "discord")); put("phone", str("WhatsApp: número com DDI e DDD, ex.: 5511999998888 (opcional)")); put("text", str("Legenda opcional")) }, listOf("path", "app")))
     if (allowMultiAgent) add(tool("live_server",
             "Live Server: publica um site (pasta do workspace com index.html) ou um servidor/API já rodando (porta local) numa URL pública HTTPS de acesso direto (sem tela de aviso), sem conta. " +
                 "Use SÓ quando o usuário pedir para publicar/colocar no ar/expor. Publicar de novo gera um link novo; para mudar só o conteúdo de um site já no ar, edite os arquivos da pasta (o link continua o mesmo). " +
                 "action=publish (dir OU port), stop (despublicar: tira o link do ar e encerra o app; project=\"todos\" para todos), status. Mostre a URL ao usuário.",
             buildJsonObject {
-                put("action", str("publish | stop (despublicar) | status"))
+                put("action", enumStr("publish publica; stop despublica; status consulta", "publish", "stop", "status"))
                 put("project", str("Nome do projeto. Use sempre o mesmo nome para o mesmo site."))
                 put("dir", str("Pasta do site no workspace, ex.: /root/workspace/site (para sites estáticos)"))
                 put("port", int("Porta local de um servidor/API já em execução (em vez de dir)"))
@@ -693,7 +673,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
     if (allowMultiAgent && channelConfig().let { dev.fluwy.app.share.ChannelSender.configured(it).isNotEmpty() })
         add(tool("send_file", "Envia sozinho um arquivo ou imagem do workspace para um canal configurado pelo usuário, sem tocar no celular. Canais ativos: " +
             dev.fluwy.app.share.ChannelSender.configured(channelConfig()).joinToString { it.id } + ". Imagens chegam como foto; demais arquivos como documento.",
-            buildJsonObject { put("channel", str("telegram | discord | slack (um dos ativos)")); put("path", str("Arquivo do workspace, ex.: relatorio.pdf")); put("caption", str("Legenda/mensagem opcional")) }, listOf("channel", "path")))
+            buildJsonObject { put("channel", enumStr("Um dos canais ativos", "telegram", "discord", "slack")); put("path", str("Arquivo do workspace, ex.: relatorio.pdf")); put("caption", str("Legenda/mensagem opcional")) }, listOf("channel", "path")))
     if ("device_notification_reply" in deviceTools)
         add(tool("device_notification_reply", "Responde uma conversa pelo botão \"Responder\" da própria notificação (WhatsApp, Telegram, Instagram, Messenger…), sem abrir o app nem ler a tela. Use o id de uma conversa marcada [pode responder] em device_notifications.",
             buildJsonObject { put("id", str("Id da conversa em device_notifications, ex.: n3")); put("text", str("Texto da resposta")) }, listOf("id", "text")))
@@ -775,7 +755,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
     fun objArr(desc: String, props: JsonObject, required: List<String>) = buildJsonObject {
         put("type", "array"); put("description", desc)
         put("items", buildJsonObject {
-            put("type", "object"); put("properties", props)
+            put("type", "object"); put("additionalProperties", false); put("properties", props)
             put("required", buildJsonArray { required.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } })
         })
     }
@@ -819,6 +799,6 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
     add(tool("finish", dev.fluwy.app.prompts.Prompts.render("tool.finish"), buildJsonObject {
         put("summary", str("Resumo do resultado: o que foi feito e o que o usuário recebe")); put("files", strArray("Caminhos dos arquivos entregues"))
     }, listOf("summary")))
-}
+})
 
 private const val SESSION_ARG = "Opcional: id (ou trecho do título do chat) de um browser aberto de outro chat/seção, de browser_sessions. Vazio = o browser desta conversa."

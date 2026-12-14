@@ -425,6 +425,14 @@ internal fun AgentRunner.contextQuery(session: Session): String {
     return users.joinToString(" ") { it.content.orEmpty().take(1500) } + " " + session.summary.take(800) + " " + session.title
 }
 
+/**
+ * Escopo de ferramentas do especialista desta sessão (null = chat comum, sem recorte).
+ * Worker do build_team recebe `web_dev` concedido pelo pai: o SQUAD_WORKER_TOOLS já é a
+ * allowlist dele e conta com browser_js/console/element_tracker para construir software.
+ */
+internal fun AgentRunner.specialistScopeFor(s: Session): SpecialistScope.ToolScope? =
+    specialistToolScope(s, grantedGroups = if (s.squadParentId != null) setOf("web_dev") else emptySet())
+
 /** Plano do passo + esquema de ferramentas já filtrado. */
 internal fun AgentRunner.toolContextPlan(sessionId: String, s: Session, all: kotlinx.serialization.json.JsonArray): Pair<ToolContextPlanner.Plan, kotlinx.serialization.json.JsonArray> {
     val names = all.map { toolName(it) }
@@ -437,7 +445,11 @@ internal fun AgentRunner.toolContextPlan(sessionId: String, s: Session, all: kot
     val mcp = names.filter { it.startsWith("mcp_") && it.contains("__") }.map { it.substringBefore("__") }.distinct()
         .associateWith { mcpDisplayNames[it] ?: it.removePrefix("mcp_") }
     val used = s.items.filterIsInstance<ChatItem.Step>().map { it.tool }.toSet()
+    // Isolamento do especialista: o planner só enxerga os grupos do escopo; fora dele a
+    // ferramenta nem aparece no catálogo do worker (chat comum: scope null, nada muda).
+    val scope = specialistScopeFor(s)
     val availableGroups = ToolContextPlanner.GROUPS.filterValues { groupTools -> groupTools.any { it in names } }.keys
+        .let { groups -> if (scope == null) groups else groups intersect scope.groups }
     val mcpKeywords = store.state.value.connectors.associate { cn ->
         ("mcp_" + cn.id.replace(Regex("[^A-Za-z0-9_]"), "_")) to ConnectorRouting.keywordsFor(
             cn.name, cn.description, dev.fluwy.app.connectors.Connectors.toolNames(cn).map { it.first },
@@ -450,17 +462,26 @@ internal fun AgentRunner.toolContextPlan(sessionId: String, s: Session, all: kot
             else -> Unit
         }
     }
+    // Dinâmicas (uic_/mcp_) só entram no plano do especialista com concessão avulsa explícita;
+    // sem concessão, nem o índice de disponíveis as anuncia para o worker.
+    val dynamicGranted = scope?.extraTools?.any { it.startsWith("uic_") || it.startsWith("mcp_") } == true
     val plan = ToolContextPlanner.plan(ToolContextPlanner.Input(
         sessionId = sessionId, query = contextQuery(s), usedTools = (if (s.squadProject != null && s.squadParentId == null) used + "build_team" else used) + runCatching { learning.provenTools(lastUserText(s)) }.getOrDefault(emptySet()), builder = s.connectorBuilder || s.connectorEditId != null,
         allowedGroups = availableGroups,
-        connectors = conns, mcpServers = mcp, mcpKeywords = mcpKeywords,
+        connectors = if (scope == null || dynamicGranted) conns else emptyMap(),
+        mcpServers = if (scope == null || dynamicGranted) mcp else emptyMap(),
+        mcpKeywords = mcpKeywords,
         historyTokens = ctxMgr.estimateTokens(s.llm) + ctxMgr.estimateTokens(s.summary),
         contextBudget = store.settings.contextBudget,
     ))
     val connIdOf = { n: String -> conns.keys.firstOrNull { n.startsWith("uic_${it}_") } }
     val mcpOf = { n: String -> n.substringBefore("__").takeIf { n.contains("__") } }
+    // Recorte final do escopo: cobre o que o planner deixa passar (uic_/mcp_ e ferramenta
+    // ainda não classificada em grupo nenhum) — fora do escopo, não aparece para o worker.
+    val planned = all.filter { t -> plan.keepTool(toolName(t), connIdOf, mcpOf) }
+    val visible = SpecialistScope.visibleTools(s, planned.map { toolName(it) }, scope).toSet()
     // Ordem de fontes também na lista de ferramentas: API Hub → conectores → demais → web/browser (ordem estável).
-    val kept = buildJsonArray { SourceOrder.sortTools(all.filter { t -> plan.keepTool(toolName(t), connIdOf, mcpOf) }, { toolName(it) }) { runCatching { learning.param("order:$it", 0.0, sessionId) }.getOrDefault(0.0) }.forEach { add(it) } }
+    val kept = buildJsonArray { SourceOrder.sortTools(planned.filter { toolName(it) in visible }, { toolName(it) }) { runCatching { learning.param("order:$it", 0.0, sessionId) }.getOrDefault(0.0) }.forEach { add(it) } }
     return plan to kept
 }
 

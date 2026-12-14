@@ -104,14 +104,26 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
         if (AccessibilityToolHistory.sanitizePersistedSession(existing) != existing)
             store.editSession(sessionId) { AccessibilityToolHistory.sanitizePersistedSession(it) }
     }
-    // SEM limite de passos em nenhum chat/fluxo/worker: o agente vai até concluir a tarefa (pedido do usuário).
-    // O que ainda protege contra desperdício NÃO é um teto de passos: o LoopBreaker (repetição sem progresso), o
-    // guarda de "anúncio sem ação", o orçamento de tokens do worker e o idle dos workers continuam valendo.
-    val maxSteps = Int.MAX_VALUE
+    // Orçamento da execução (AgentRunBudget): override de worker/fluxo é teto real e respeitado.
+    // O chat geral não morre num teto baixo: ganha checkpoints visíveis por passos/tempo/custo e só
+    // pausa pedindo "continue" sem progresso mensurável ou no teto absoluto alto de segurança
+    // (2.000 passos/12 h/US$ 50 nesta execução) — nunca loop infinito silencioso. O modo contínuo
+    // fica fora do gate: já dorme e acorda em ciclos visíveis, com steps zerado a cada sono.
+    val maxSteps = AgentRunBudget.effectiveMaxSteps(maxStepsOverride)
     val sectionMember = store.session(sessionId)?.let { s -> s.sectionId != null && store.section(s.sectionId)?.sessionId != sessionId } == true
     val startingTokens = store.session(sessionId)?.let { it.tokensIn + it.tokensOut } ?: 0L
     val startingOut = store.session(sessionId)?.tokensOut ?: 0L
     val startingCalls = store.session(sessionId)?.llmCalls ?: 0
+    val startingCostUsd = store.session(sessionId)?.costUsd ?: 0.0
+    var runStartedAt = System.currentTimeMillis()
+    // Progresso mensurável p/ o orçamento: rodadas que trouxeram informação nova (ToolLoopDetector)
+    // + fases do plano concluídas. Passos/tokens sozinhos não contam como progresso.
+    var budgetProgressRounds = 0L
+    fun planDoneCount(): Long =
+        ((store.session(sessionId)?.items?.lastOrNull { it is ChatItem.Plan } as? ChatItem.Plan)
+            ?.phases?.count { it.done } ?: 0).toLong()
+    var budgetState = AgentRunBudget.State.initial(planDoneCount() * 10)
+    val budgetGateEnabled = maxStepsOverride == null && !worker && !sectionMember
     // Orçamento esgotado sem NENHUMA chamada nesta execução: é falha visível, nunca DONE silencioso (diag10).
     fun budgetFailNoCall(): Boolean {
         if ((store.session(sessionId)?.llmCalls ?: 0) > startingCalls) return false
@@ -169,6 +181,35 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
             store.editSession(sessionId) { it.copy(status = SessionStatus.DONE) }
             return
         }
+        // Checkpoint/pausa de orçamento do chat geral, antes de gastar outra chamada ao modelo.
+        if (budgetGateEnabled && store.session(sessionId)?.continuous != true) {
+            val nowSession = store.session(sessionId)
+            val snapshot = AgentRunBudget.Snapshot(
+                // steps zera após sono; chamadas ao modelo da execução são monotônicas e fecham a evasão.
+                steps = maxOf(steps, (nowSession?.llmCalls ?: startingCalls) - startingCalls),
+                elapsedMs = System.currentTimeMillis() - runStartedAt,
+                tokensUsed = ((nowSession?.let { it.tokensIn + it.tokensOut } ?: startingTokens) - startingTokens).coerceAtLeast(0),
+                // Custo só é "conhecido" se esta execução já precificou algo; senão tokens são o proxy.
+                costUsd = ((nowSession?.costUsd ?: startingCostUsd) - startingCostUsd).takeIf { it > 0.0 },
+                progressMark = budgetProgressRounds + planDoneCount() * 10,
+            )
+            val verdict = AgentRunBudget.evaluate(snapshot, budgetState)
+            budgetState = verdict.state
+            when (verdict.decision) {
+                AgentRunBudget.Decision.CHECKPOINT -> store.addItem(sessionId, ChatItem.Step(
+                    tool = "checkpoint", title = "Checkpoint de orçamento",
+                    args = AgentRunBudget.summaryLine(snapshot),
+                    result = AgentRunBudget.checkpointText(snapshot), status = StepStatus.OK,
+                ))
+                AgentRunBudget.Decision.PAUSAR -> {
+                    runCatching { dev.fluwy.app.diag.ErrorLog.log("agent", "Pausa de orçamento da execução (${verdict.reason}): ${AgentRunBudget.summaryLine(snapshot)}.", sessionId, "budget") }
+                    store.addItemUnique(sessionId, ChatItem.Error(text = AgentRunBudget.pauseText(snapshot, verdict)))
+                    store.editSession(sessionId) { it.copy(status = SessionStatus.WAITING_USER) }
+                    return
+                }
+                AgentRunBudget.Decision.CONTINUAR -> Unit
+            }
+        }
         var s = store.session(sessionId) ?: return
         val agent = store.agent(s.agentId)
         setActivity(sessionId, Activity(Activity.Kind.THINKING, "Pensando"))
@@ -219,7 +260,14 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
             else if (s.squadParentId != null && access.squadFilter) kotlinx.serialization.json.JsonArray(stepToolsPlanned.filter { toolName(it) in SQUAD_WORKER_TOOLS })
             else stepToolsPlanned
         // Catálogo para tools_search/autocorreção: tudo que o agente pode usar (ou só o recorte, quando o modo restringe).
-        ToolContextPlanner.rememberCatalog(sessionId, if (stepTools !== stepToolsPlanned) stepTools else allTools)
+        // Especialista: o catálogo guardado já vai recortado pelo escopo — o tools_search do worker
+        // não enxerga (nem carrega) ferramenta fora do escopo dele.
+        val catalogTools = if (stepTools !== stepToolsPlanned) stepTools
+            else specialistScopeFor(s)?.let { scope ->
+                val visible = SpecialistScope.visibleTools(s, allTools.map { toolName(it) }, scope).toSet()
+                kotlinx.serialization.json.JsonArray(allTools.filter { toolName(it) in visible })
+            } ?: allTools
+        ToolContextPlanner.rememberCatalog(sessionId, catalogTools)
         // O schema enviado ao provider também é uma allowlist de execução para esta volta.
         val exposedToolNames = stepTools.mapNotNull(::toolName).toSet()
         ExecutionLedger.setAllowed(sessionId, exposedToolNames)
@@ -482,6 +530,7 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
                 trippedStrict = trippedStrict || call.name in STRICT_REPEAT_TOOLS
             }
             // Trouxe informação nova nesta rodada: os avisos anteriores deixam de valer.
+            if (toolLoops.progressedAt(seqBefore)) budgetProgressRounds++
             if (tripped == null && toolLoops.progressedAt(seqBefore)) { toolLoopNudges = 0; cleanRounds = 0 }
             if (tripped == null) {
                 if (++cleanRounds >= 5) { toolLoopNudges = 0; cleanRounds = 0 } // voltou a progredir: zera os avisos
@@ -529,7 +578,10 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
         }
         val sl = sleepReq
         if (sl != null) {
+            // Sono pedido pelo agente não é tempo de execução ativa: fora do relógio do orçamento.
+            val sleepT0 = System.currentTimeMillis()
             sleepAndWake(sessionId, sl.first, sl.second, afterTradeIds = tradeIdsAfterSleep, preserveContinuous = tradeIdsAfterSleep.isEmpty())
+            runStartedAt += System.currentTimeMillis() - sleepT0
             steps = 0
             continue
         }

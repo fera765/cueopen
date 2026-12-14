@@ -47,6 +47,31 @@ private fun AgentRunner.stepFor(step: ChatItem.Step, role: String, r: QuickSkill
         .also { runCatching { dev.fluwy.app.diag.ErrorLog.log("especialistas", "$role: ${r.reason}", null, "skill_create") } }
 }
 
+/**
+ * Escopo de ferramentas do especialista desta sessão (null no chat comum): derivado da skill dele
+ * (`allowed-tools` declarado ou categoria) + núcleo + controle, com concessões já aprovadas pelo
+ * pai/usuário. Quem monta o catálogo do passo deve intersectar os grupos disponíveis com
+ * [SpecialistScope.ToolScope.groups] e filtrar o catálogo final com [SpecialistScope.visibleTools],
+ * para a ferramenta fora do escopo nem aparecer (inclusive no tools_search).
+ */
+internal fun AgentRunner.specialistToolScope(
+    session: dev.fluwy.app.data.Session,
+    grantedGroups: Set<String> = emptySet(),
+    grantedTools: Set<String> = emptySet(),
+): SpecialistScope.ToolScope? {
+    if (!SpecialistScope.isSpecialist(session)) return null
+    val pkg = SpecialistScope.skillOf(session)
+        ?.let { dev.fluwy.app.FluwyApp.instance.skills.find(it) }
+        ?.takeIf { it.enabled && it.valid }
+    return SpecialistScope.toolScope(
+        session,
+        skillAllowedTools = pkg?.allowedTools.orEmpty(),
+        skillCategory = pkg?.metadata?.get("categoria") ?: pkg?.metadata?.get("category"),
+        grantedGroups = grantedGroups,
+        grantedTools = grantedTools,
+    )
+}
+
 /** Instruções da skill pré-carregadas no 1º pedido do especialista (contexto próprio, divulgação progressiva). */
 internal fun AgentRunner.specialistPreamble(skill: String): String {
     val pkg = dev.fluwy.app.FluwyApp.instance.skills.find(skill)?.takeIf { it.enabled && it.valid } ?: return ""

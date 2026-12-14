@@ -296,11 +296,28 @@ class AgentRunner(
                 maybeTitle(sessionId, text)
                 // Orquestrador: cada rodada é uma execução registrada (tarefa, objetivo, operações, estado final).
                 val runStart = ExecutionLedger.begin(sessionId, store.session(sessionId)?.items?.lastOrNull { it is ChatItem.User }?.id ?: "auto", text.take(500)).startedAt
+                // Marcas para o RunTrace: tokens/custo DESTA execução (delta), não o acumulado da sessão.
+                val markIn = store.session(sessionId)?.tokensIn ?: 0L
+                val markOut = store.session(sessionId)?.tokensOut ?: 0L
+                val markCost = store.session(sessionId)?.costUsd ?: 0.0
                 try { loop(sessionId) } finally {
                     val st = store.session(sessionId)
                     // Só respostas produzidas NESTA execução: mensagens de UI anteriores (ex.: boas-vindas do "Ajustar com IA") não são resultado.
                     val lastAns = (st?.items?.lastOrNull { it is ChatItem.Assistant && it.time >= runStart } as? ChatItem.Assistant)
-                    ExecutionLedger.end(sessionId, st?.status?.name ?: "STOPPED", lastAns?.text.orEmpty())
+                    ExecutionLedger.end(
+                        sessionId, st?.status?.name ?: "STOPPED", lastAns?.text.orEmpty(),
+                        agentId = st?.agentId,
+                        tokensIn = ((st?.tokensIn ?: markIn) - markIn).coerceAtLeast(0),
+                        tokensOut = ((st?.tokensOut ?: markOut) - markOut).coerceAtLeast(0),
+                        costUsd = ((st?.costUsd ?: markCost) - markCost).coerceAtLeast(0.0),
+                        stopReason = when (st?.status) {
+                            SessionStatus.DONE -> "concluido"
+                            SessionStatus.WAITING_USER -> "aguardando_usuario"
+                            SessionStatus.ERROR -> "erro"
+                            SessionStatus.SLEEPING -> "dormindo"
+                            SessionStatus.STOPPED, SessionStatus.IDLE, SessionStatus.RUNNING, null -> "interrompido"
+                        },
+                    )
                     // Feedback final concluído → notifica o usuário se ele NÃO estiver com este chat em foco.
                     if (st != null && st.status == SessionStatus.DONE && !lastAns?.text.isNullOrBlank()) notifyFinalFeedback(sessionId, st, lastAns!!.text)
                 }
@@ -480,10 +497,13 @@ class AgentRunner(
         val sess = store.session(sessionId) ?: return null
         // Seção ativada como "100% autônomo": vale para o coordenador e os membros dela (o agente geral é um só).
         val agent = store.agent(sess.agentId).let { a -> if (store.section(sess.sectionId)?.fullAuto == true) a.copy(confirmMode = "auto") else a }
-        // Política por ferramenta do conector (como no Executor): "ask" sempre pede aprovação; "allow" nunca pede.
+        // Política por ferramenta do conector (como no Executor): "ask" sempre pede aprovação; "allow" nunca pede
+        // (decisão registrada pelo usuário em Conectores › Permissões, não afirmação do modelo).
         val mcpPolicy = if (call.name.startsWith("mcp_")) dev.fluwy.app.connectors.Connectors.policyFor(store, call.name) else null
         if (mcpPolicy == dev.fluwy.app.connectors.Connectors.POLICY_ALLOW) return null
-        if (agent?.confirmMode == "auto" && agent.blockCategories.isEmpty() && mcpPolicy != dev.fluwy.app.connectors.Connectors.POLICY_ASK) return null
+        // Sem atalho para o modo "auto": alto risco (transferência, compra/pagamento, exclusão,
+        // conta e envio em massa) sempre passa pelo ActionGate e pede aprovação humana registrada.
+        // O rotineiro continua automático — quem decide é ActionGate.policy, depois de classificar.
         val args = runCatching { json.parseToJsonElement(call.argsJson).jsonObject }.getOrNull()
         fun arg(k: String) = runCatching { args?.get(k)?.jsonPrimitive?.content }.getOrNull().orEmpty()
         var host: String? = null
@@ -501,9 +521,38 @@ class AgentRunner(
             "shell" -> arg("command")
             else -> null
         }
-        val category = ActionGate.classify(call.name, label)
+        // Caminhos que antes confiavam no `confirmed=true` afirmado pelo modelo: onde a ação é
+        // alto risco, quem libera é o card aprovado pela pessoa (o confirmed continua valendo
+        // só como o resumo/prévia dentro da ferramenta, nunca como aprovação).
+        // - app_control settings_set de chave sensível (modelo, autoApproveCommands, orçamento): conta.
+        // - workflow_manage delete: exclusão; publish/run e create que já nasce ativo (gatilho de
+        //   evento): envio/publicação. Criar rascunho e editar seguem o fluxo de resumo da ferramenta.
+        // - webapi_call de API sensível (age em nome do usuário fora do app): envio; em massa, alto risco.
+        // cron_add/cron_update não são alto risco em si (a execução futura passa por este mesmo gate).
+        val extraCategory: ActionGate.Category? = when (call.name) {
+            "app_control" -> if (arg("action") == "settings_set" && AppSettingsPolicy.spec(arg("key"))?.sensitive == true)
+                ActionGate.Category.ACCOUNT else null
+            "workflow_manage" -> when (arg("action").lowercase()) {
+                "delete" -> ActionGate.Category.DELETE
+                "publish", "run" -> ActionGate.Category.SEND
+                "create" -> if (listOf("trigger_whatsapp", "trigger_webhook", "trigger_hub_webhook").any { it in arg("workflow_json") })
+                    ActionGate.Category.SEND else null
+                else -> null
+            }
+            "webapi_call" -> if (runCatching { dev.fluwy.app.browser.WebApiHub.find(ctx, arg("api"))?.sensitive == true }.getOrDefault(false))
+                ActionGate.Category.SEND else null
+            else -> null
+        }
+        val category = ActionGate.classify(call.name, label) ?: extraCategory
             ?: (if (mcpPolicy == dev.fluwy.app.connectors.Connectors.POLICY_ASK) ActionGate.Category.SEND else null) ?: return null
-        val policy = ActionGate.policy(agent?.confirmMode, agent?.confirmCategories, agent?.blockCategories, category)
+        // Envio em massa = alto risco mesmo no "auto": pelo rótulo/destino ou por vários destinatários.
+        val recipientCount = listOf("recipients", "to", "destinatarios", "chats", "phones", "numbers").firstNotNullOfOrNull { k ->
+            (args?.get(k) as? kotlinx.serialization.json.JsonArray)?.size
+                ?: (args?.get("args") as? JsonObject)?.get(k)?.let { (it as? kotlinx.serialization.json.JsonArray)?.size }
+        }
+        val bulk = category == ActionGate.Category.SEND &&
+            ActionGate.isBulkSend(listOfNotNull(label, arg("channel").ifBlank { null }, arg("api").ifBlank { null }).joinToString(" "), recipientCount)
+        val policy = ActionGate.policy(agent?.confirmMode, agent?.confirmCategories, agent?.blockCategories, category, bulk)
         if (policy == ActionGate.Policy.BLOCK)
             return ToolResult(dev.fluwy.app.prompts.Prompts.render("gate.blocked", mapOf<String, Any?>("category" to category.label)))
         if (mcpPolicy != dev.fluwy.app.connectors.Connectors.POLICY_ASK && policy == ActionGate.Policy.AUTO) return null
@@ -511,7 +560,8 @@ class AgentRunner(
         val now = System.currentTimeMillis()
         val recent = sess.items.filterIsInstance<ChatItem.Approval>()
             .filter { it.callKey == key && now - it.time < ActionGate.DECISION_TTL_MS }
-        recent.lastOrNull { it.state == "approved" }?.let { ok ->
+        // Só o registro de aprovação humana dentro do TTL libera; `confirmed=true` do modelo nunca conta.
+        recent.lastOrNull { ActionGate.humanApprovalValid(it.state, it.time, now) }?.let { ok ->
             store.replaceItem(sessionId, ok.copy(state = "used"))  // vale uma única execução
             return null
         }

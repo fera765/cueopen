@@ -430,12 +430,22 @@ class ContextManager(private val store: Store, private val sandbox: Sandbox, pri
 
     /** Knowledge ranqueado e truncado por orçamento para impedir que documentos grandes explodam o prompt. */
     fun relevantKnowledge(query: String, k: Int = 5, maxChars: Int = 4500): List<KnowledgeItem> {
-        val ranked = MemoryCurator.rankKnowledge(store.state.value.knowledge, query)
+        // Mesmo recall híbrido das memórias (BM25 + TF-IDF + n-gramas + sinônimos): entende
+        // paráfrase e erro de digitação. scoreAll (sem filtrar) preserva o comportamento
+        // anterior de sempre incluir o melhor documento; os demais só entram acima do limiar.
+        // O texto pontuado é limitado para documento gigante não custar caro a cada passo —
+        // o trecho injetado continua vindo de bestPassage sobre o conteúdo inteiro.
+        val enabled = store.state.value.knowledge.filter { it.enabled }
+        val byId = enabled.associateBy { it.id }
+        val ranked = HybridRecall.scoreAll(
+            query,
+            enabled.map { HybridRecall.Doc(it.id, it.content.take(12_000), title = it.title) },
+        ).mapNotNull { scored -> byId[scored.id]?.let { it to scored.score.total } }
         var remaining = maxChars
         val result = mutableListOf<KnowledgeItem>()
         for ((item, relevance) in ranked) {
             if (result.size >= k || remaining <= 0) break
-            if (relevance <= 0 && result.isNotEmpty()) continue
+            if (relevance < HybridRecall.MIN_SCORE && result.isNotEmpty()) continue
             val title = item.title.take(180)
             val overhead = title.length + 24
             val bodyLimit = minOf(1500, (remaining - overhead).coerceAtLeast(0))

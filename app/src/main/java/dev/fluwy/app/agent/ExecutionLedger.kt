@@ -21,6 +21,9 @@ object ExecutionLedger {
         val runId: String, val sessionId: String, val taskId: String, val goal: String,
         val allowedTools: List<String> = emptyList(), val state: String = "RUNNING",
         val startedAt: Long, val endedAt: Long? = null, val result: String = "", val ops: List<Op> = emptyList(),
+        // Observabilidade (RunTrace): metadados da execução, sem conteúdo. Defaults mantêm runs antigos legíveis.
+        val agentId: String = "", val tokensIn: Long = 0, val tokensOut: Long = 0,
+        val costUsd: Double = 0.0, val stopReason: String = "",
     )
 
     /** Ferramentas de leitura cujo resultado pode ser reaproveitado na mesma execução (mesmos argumentos). */
@@ -72,8 +75,40 @@ object ExecutionLedger {
         if (next.ops.size % 5 == 0) persist(next)
     }
 
+    /**
+     * Anota metadados de observabilidade na execução viva (agente, tokens, custo estimado, motivo de parada).
+     * Só sobrescreve com valor informado: null/0/vazio preserva o que já estava anotado.
+     */
+    fun annotate(
+        sessionId: String,
+        agentId: String? = null,
+        tokensIn: Long? = null,
+        tokensOut: Long? = null,
+        costUsd: Double? = null,
+        stopReason: String? = null,
+    ) {
+        val r = live[sessionId] ?: return
+        live[sessionId] = r.copy(
+            agentId = agentId?.takeIf { it.isNotBlank() } ?: r.agentId,
+            tokensIn = tokensIn?.takeIf { it > 0 } ?: r.tokensIn,
+            tokensOut = tokensOut?.takeIf { it > 0 } ?: r.tokensOut,
+            costUsd = costUsd?.takeIf { it > 0 } ?: r.costUsd,
+            stopReason = stopReason?.takeIf { it.isNotBlank() } ?: r.stopReason,
+        )
+    }
+
     /** Fecha a execução com o estado final da sessão. */
-    fun end(sessionId: String, state: String, result: String) {
+    fun end(
+        sessionId: String,
+        state: String,
+        result: String,
+        agentId: String? = null,
+        tokensIn: Long? = null,
+        tokensOut: Long? = null,
+        costUsd: Double? = null,
+        stopReason: String? = null,
+    ) {
+        annotate(sessionId, agentId, tokensIn, tokensOut, costUsd, stopReason)
         val r = live[sessionId] ?: return
         val done = r.copy(state = state, endedAt = System.currentTimeMillis(), result = result.take(400))
         persist(done)
