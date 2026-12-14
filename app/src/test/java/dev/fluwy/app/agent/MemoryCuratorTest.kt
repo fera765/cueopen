@@ -1,6 +1,5 @@
 package dev.fluwy.app.agent
 
-import dev.fluwy.app.data.KnowledgeItem
 import dev.fluwy.app.data.MemoryItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -60,26 +59,6 @@ class MemoryCuratorTest {
         val items = listOf(MemoryItem(id = "a", text = "a", uses = 5), MemoryItem(id = "b", text = "b", uses = 0, lastUsedAt = 1), MemoryItem(id = "c", text = "c", uses = 0, lastUsedAt = 2))
         assertEquals(listOf("b"), MemoryCurator.overflow(items, max = 2))
         assertTrue(MemoryCurator.overflow(items, max = 3).isEmpty())
-    }
-
-    @Test fun `ranking prioriza titulo e cobertura`() {
-        val q = MemoryCurator.terms("viagem Lisboa")
-        val title = MemoryItem(id = "t", text = "Vai em março", title = "Viagem Lisboa")
-        val body = MemoryItem(id = "b", text = "Comentou uma viagem a trabalho sem destino definido ainda")
-        val none = MemoryItem(id = "n", text = "Gosta de café")
-        val ranked = listOf(none, body, title).sortedByDescending { MemoryCurator.memoryScore(q, it) }
-        assertEquals(listOf("t", "b", "n"), ranked.map { it.id })
-        assertEquals(0.0, MemoryCurator.memoryScore(q, none), 0.0)
-    }
-
-    @Test fun `knowledge ranqueado ignora desativados`() {
-        val items = listOf(
-            KnowledgeItem(id = "off", title = "Política de troca", content = "troca", enabled = false),
-            KnowledgeItem(id = "cat", title = "Catálogo", content = "Preços dos planos"),
-            KnowledgeItem(id = "pol", title = "Políticas", content = "Trocas em até 7 dias"),
-        )
-        val r = MemoryCurator.rankKnowledge(items, "política de troca")
-        assertEquals("pol", r.first().first.id); assertTrue(r.none { it.first.id == "off" })
     }
 
     @Test fun `origem legivel`() {

@@ -14,12 +14,12 @@ internal fun AgentRunner.toolsSearchTool(sessionId: String, query: String, limit
     val hub = runCatching { dev.fluwy.app.FluwyApp.instance.uiConnectors }.getOrNull()
     val connIds = hub?.connectors.orEmpty().map { it.spec.id }.toSet()
     val groupOf = { n: String -> loadNameOf(n, connIds) }
-    val hits = ToolSearch.search(q, ToolSearch.docs(catalog, groupOf), limit ?: 6)
+    val hits = ToolSearch.search(q, ToolSearch.docs(catalog, groupOf) { ToolContextPlanner.categoryOf(it) }, limit ?: 6)
     if (hits.isEmpty()) return AgentRunner.ToolResult(Prompts.render("tools.search_empty", mapOf("query" to q.take(120))))
     val mcpNames = hits.mapNotNull { it.group?.takeIf { g -> g.startsWith("mcp:") }?.removePrefix("mcp:") }.toSet()
     val (ok, _) = ToolContextPlanner.resolveLoad(hits.mapNotNull { it.group }.filter { it != "core" }.distinct(), connIds, mcpNames)
     ToolContextPlanner.load(sessionId, ok)
-    val lines = hits.joinToString("\n") { "- ${it.name} [${it.group ?: "core"}]: ${ToolSearch.oneLine(it.description)}" }
+    val lines = hits.joinToString("\n") { "- ${it.name} [${it.group ?: "core"}${it.category?.let { c -> " · $c" } ?: ""}]: ${ToolSearch.oneLine(it.description)}" }
     return AgentRunner.ToolResult(Prompts.render("tools.search_result", mapOf("loaded" to ok.joinToString().ifBlank { "-" }, "lines" to lines)))
 }
 

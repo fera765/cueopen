@@ -1,10 +1,7 @@
 package dev.fluwy.app.agent
 
-import dev.fluwy.app.data.KnowledgeItem
 import dev.fluwy.app.data.MemoryItem
 import java.text.Normalizer
-import kotlin.math.ln
-import kotlin.math.sqrt
 
 /**
  * Regras puras da memória de longo prazo e da base de conhecimento: normalização de termos,
@@ -86,28 +83,6 @@ internal object MemoryCurator {
     fun overflow(items: List<MemoryItem>, max: Int = MAX_ITEMS): List<String> =
         if (items.size <= max) emptyList()
         else items.sortedWith(compareBy({ it.uses }, { it.lastUsedAt })).take(items.size - max).map { it.id }
-
-    /** Relevância lexical: termos da consulta no título (peso 2), tags (1,5) e texto (1), normalizada pelo tamanho. */
-    fun relevance(query: Set<String>, title: String, text: String, tags: List<String> = emptyList()): Double {
-        if (query.isEmpty()) return 0.0
-        val tt = terms(title); val tg = tags.flatMap { terms(it) }.toSet(); val tx = terms(text)
-        val hits = query.sumOf { q -> when { q in tt -> 2.0; q in tg -> 1.5; q in tx -> 1.0; else -> 0.0 } }
-        if (hits == 0.0) return 0.0
-        val coverage = query.count { it in tt || it in tg || it in tx }.toDouble() / query.size
-        return hits / sqrt((tx.size + tt.size).coerceAtLeast(1).toDouble()) + coverage
-    }
-
-    /** Pontuação de uma memória: relevância + leve bônus por uso (log), para desempatar. */
-    fun memoryScore(query: Set<String>, m: MemoryItem): Double {
-        val r = relevance(query, m.title, m.text, m.tags)
-        return if (r <= 0) 0.0 else r + ln(1.0 + m.uses) * 0.05
-    }
-
-    /** Knowledge ordenado por relevância (só itens ativos; empate mantém a ordem original). */
-    fun rankKnowledge(items: List<KnowledgeItem>, query: String): List<Pair<KnowledgeItem, Double>> {
-        val q = terms(query)
-        return items.filter { it.enabled }.map { it to relevance(q, it.title, it.content) }.sortedByDescending { it.second }
-    }
 
     /** Origem legível: quem salvou e quando (ex.: "Salva pelo agente · 28/11/2026"). */
     fun originLabel(m: MemoryItem, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {

@@ -74,6 +74,40 @@ object ToolContextPlanner {
     /** Grupo de uma ferramenta nativa (o primeiro onde aparece), ou null se não classificada. */
     fun groupOf(tool: String): String? = GROUP_OF[tool]
 
+    /** Rótulo pt-BR (namespace/categoria) de cada grupo de [GROUPS]: cobre TODAS as 27 chaves. */
+    val CATEGORY: Map<String, String> = mapOf(
+        "core" to "Núcleo",
+        "files_extra" to "Arquivos",
+        "browser" to "Navegador",
+        "ask" to "Perguntas",
+        "memory" to "Memória",
+        "skills" to "Habilidades",
+        "ui" to "Interface",
+        "web_extra" to "Web avançada",
+        "connectors" to "Conectores",
+        "plan" to "Plano",
+        "team" to "Equipe",
+        "webapi_builder" to "Construtor de APIs",
+        "web_dev" to "Desenvolvimento web",
+        "self" to "Autoevolução",
+        "agents" to "Subagentes",
+        "build" to "Exército de agentes",
+        "workflow" to "Fluxos",
+        "schedule" to "Agendamentos",
+        "webhooks" to "Webhooks",
+        "channels" to "Mensagens",
+        "cofre" to "Cofre",
+        "pages" to "Páginas",
+        "live" to "Publicação",
+        "wallet" to "Carteira",
+        "device" to "Aparelho",
+        "app" to "Assistente do app",
+        "connector_builder" to "Construtor de conectores",
+    )
+
+    /** Categoria (namespace) pt-BR de uma ferramenta nativa, ou null se não classificada. */
+    fun categoryOf(tool: String): String? = groupOf(tool)?.let { CATEGORY[it] }
+
     /** Palavras do pedido que ativam cada grupo (sem acento, minúsculas). */
     private val TRIGGERS: Map<String, List<String>> = mapOf(
         "cofre" to listOf("pix", "qr code", "qrcode", "qr", "cobranc", "cobrar", "cofre", "copia e cola", "receber pagamento", "chave pix", "cartao", "cartão"),
@@ -155,7 +189,7 @@ object ToolContextPlanner {
         /** Linha do system prompt com o que está disponível sob demanda (barata: só nomes). */
         fun index(connectorNames: Map<String, String>, mcpNames: Map<String, String>): String {
             val parts = ArrayList<String>()
-            if (hiddenGroups.isNotEmpty()) parts += hiddenGroups.joinToString { "$it (${GROUPS[it].orEmpty().take(2).joinToString("/")}…)" }
+            if (hiddenGroups.isNotEmpty()) parts += hiddenGroups.joinToString { "$it [${CATEGORY[it] ?: it}] (${GROUPS[it].orEmpty().take(2).joinToString("/")}…)" }
             if (hiddenConnectors.isNotEmpty()) parts += "connector:" + hiddenConnectors.joinToString { "$it (${connectorNames[it] ?: it})" }
             if (hiddenMcp.isNotEmpty()) parts += "mcp:" + hiddenMcp.joinToString { "$it (${mcpNames[it] ?: it})" }
             return if (parts.isEmpty()) "" else

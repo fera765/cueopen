@@ -11,8 +11,8 @@ import kotlin.math.ln
  * Normalização pt-BR: minúsculas, sem acento, stem leve e alguns sinônimos pt→en para casar com nomes como send_file.
  */
 object ToolSearch {
-    data class Doc(val name: String, val description: String, val group: String?, val tokens: List<String>)
-    data class Hit(val name: String, val description: String, val group: String?, val score: Double)
+    data class Doc(val name: String, val description: String, val group: String?, val category: String?, val tokens: List<String>)
+    data class Hit(val name: String, val description: String, val group: String?, val category: String?, val score: Double)
 
     private val STOP = setOf("qualquer", "coisa", "coisas", "algo", "isso", "aquilo", "favor", "preciso", "quero", "de", "da", "do", "das", "dos", "o", "a", "os", "as", "no", "na", "nos", "nas", "um", "uma", "uns", "umas",
         "para", "pra", "com", "e", "em", "que", "por", "ao", "aos", "se", "ou", "meu", "minha", "the", "to", "of", "and", "in", "on", "for", "is")
@@ -50,14 +50,14 @@ object ToolSearch {
     private fun str(o: JsonObject?, k: String) = (o?.get(k) as? JsonPrimitive)?.contentOrNull.orEmpty()
 
     /** Documentos a partir de esquemas no formato OpenAI ({type, function:{name, description, parameters}}). */
-    fun docs(catalog: JsonArray, groupOf: (String) -> String?): List<Doc> = catalog.mapNotNull { t ->
+    fun docs(catalog: JsonArray, groupOf: (String) -> String?, categoryOf: (String) -> String? = { null }): List<Doc> = catalog.mapNotNull { t ->
         val f = (t as? JsonObject)?.get("function") as? JsonObject ?: return@mapNotNull null
         val name = str(f, "name").ifBlank { return@mapNotNull null }
         val desc = str(f, "description")
         val props = ((f["parameters"] as? JsonObject)?.get("properties") as? JsonObject).orEmpty()
         val params = props.entries.joinToString(" ") { (k, v) -> k + " " + str(v as? JsonObject, "description") }
         val nameToks = tokens(name.replace('_', ' '))
-        Doc(name, desc, groupOf(name), nameToks + nameToks + nameToks + tokens(desc) + tokens(params))
+        Doc(name, desc, groupOf(name), categoryOf(name), nameToks + nameToks + nameToks + tokens(desc) + tokens(params))
     }
 
     fun search(query: String, docs: List<Doc>, limit: Int = 6, k1: Double = 1.2, b: Double = 0.75): List<Hit> {
@@ -74,7 +74,7 @@ object ToolSearch {
                 val idf = ln(1.0 + (n - (df[term] ?: 0) + 0.5) / ((df[term] ?: 0) + 0.5))
                 idf * f * (k1 + 1) / (f + k1 * (1 - b + b * d.tokens.size / avg))
             }
-            Hit(d.name, d.description, d.group, score)
+            Hit(d.name, d.description, d.group, d.category, score)
         }.filter { it.score > 0 }.sortedByDescending { it.score }.take(limit.coerceIn(1, 20))
     }
 

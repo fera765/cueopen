@@ -29,6 +29,8 @@ import dev.fluwy.app.trading.TradeCoordinator
 import dev.fluwy.app.uiconnector.iqoption.IqTradeWaitDirective
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.CompletableDeferred
@@ -1033,6 +1035,35 @@ internal suspend fun AgentRunner.runRoundTools(
     round: RoundState,
     res: LoopResources,
 ) = with(round) { with(res) {
+    // Pré-busca concorrente SÓ da execução de runTool para tools read-only independentes com args
+    // distintos entre si (ver ReadOnlyTools). Ledger, actionGate, contexto e store.editSession seguem
+    // sequenciais e na ordem original, abaixo; só o I/O de leitura corre em paralelo (teto 4).
+    val prefetch: Map<String, ToolResult> = run {
+        val sig = { c: ToolCall -> c.name + "|" + normArgs(c.argsJson) }
+        val eligible = reply.toolCalls.filter { c ->
+            ToolCallExecutionPolicy.isExposed(c.name, exposedToolNames) &&
+                ReadOnlyTools.parallelizable(c.name, hasActionIntent(c.argsJson)) &&
+                !c.argsJson.startsWith(dev.fluwy.app.llm.ReplyToolCalls.INVALID_ARGS_PREFIX)
+        }
+        val counts = eligible.groupingBy(sig).eachCount()
+        val toRun = eligible.filter { counts[sig(it)] == 1 } // assinatura repetida → caminho sequencial
+        if (toRun.size < 2) emptyMap()
+        else coroutineScope {
+            val sem = Semaphore(4)
+            toRun.map { c ->
+                async {
+                    val r = sem.withPermit {
+                        runCatchingCancellable {
+                            runTool(sessionId, c, allowDeviceTools = tokenBudgetOverride == null || WorkerApprovals.isWorker(sessionId),
+                                model = modelId, visualInspectionUsed = visualInspectionUsed,
+                                accessibilityReadScreenCompleted = accessibilityReadScreenCompleted)
+                        }.getOrNull()
+                    }
+                    c.id to r
+                }
+            }.awaitAll().mapNotNull { (id, r) -> r?.let { id to it } }.toMap()
+        }
+    }
     for (call0 in reply.toolCalls) {
         // Argumentos conferidos contra o esquema antes de executar: nomes quase certos são corrigidos e
         // campos obrigatórios ausentes viram um erro que diz exatamente o que foi enviado e o que falta.
@@ -1091,7 +1122,9 @@ internal suspend fun AgentRunner.runRoundTools(
         } else if (blockedSnapshotReuse) {
             ToolResult("ERRO: Snapshot ausente ou invalidado; nenhuma ação foi executada com o ID já recusado. Use somente IDs da releitura atual:\n${blockedSnapshotRead.orEmpty()}")
         } else try {
-            cachedTradeResult ?: cachedConnectorResult ?: ledgerRun(sessionId, call) { runTool(
+            cachedTradeResult ?: cachedConnectorResult
+                ?: prefetch[call.id]?.takeIf { call0.argsJson == call.argsJson } // usa a pré-busca só se os args não mudaram na autocorreção
+                ?: ledgerRun(sessionId, call) { runTool(
                 sessionId, call, allowDeviceTools = tokenBudgetOverride == null || WorkerApprovals.isWorker(sessionId),
                 model = modelId, visualInspectionUsed = visualInspectionUsed,
                 accessibilityReadScreenCompleted = accessibilityReadScreenCompleted,
