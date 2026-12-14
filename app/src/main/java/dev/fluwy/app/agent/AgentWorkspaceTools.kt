@@ -83,6 +83,7 @@ import dev.fluwy.app.agent.AgentRunner.LoopGuards.CONTENT_REPEAT_TOOLS
 import dev.fluwy.app.agent.AgentRunner.LoopGuards.DELEGATION_STARTED
 import dev.fluwy.app.agent.AgentRunner.LoopGuards.MAX_AUTO_NUDGES
 import dev.fluwy.app.agent.AgentRunner.LoopGuards.MAX_EDIT_FAILS
+import dev.fluwy.app.agent.AgentRunner.LoopGuards.MAX_FILE_LINES
 import dev.fluwy.app.agent.AgentRunner.LoopGuards.MAX_PARALLEL_MEMBERS
 import dev.fluwy.app.agent.AgentRunner.LoopGuards.MAX_PLAN_NUDGES
 import dev.fluwy.app.agent.AgentRunner.LoopGuards.MEMBER_SLOW_MINUTES
