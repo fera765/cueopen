@@ -95,6 +95,7 @@ internal object PromptContextPolicy {
         appendLine(dev.fluwy.app.prompts.Prompts.render("policy.18", mapOf<String, Any?>("lb" to "{{")))
         if (previewUrl != null && previewUrl.startsWith("http")) appendLine(dev.fluwy.app.prompts.Prompts.render("policy.19", mapOf<String, Any?>("preview_url" to (previewUrl), "trim_end" to (previewUrl.trimEnd('/')), "lb" to "{{")))
         appendLine(dev.fluwy.app.prompts.Prompts.render("policy.20", mapOf<String, Any?>("lb" to "{{")))
+        appendLine(dev.fluwy.app.prompts.Prompts.render("eng.conventions"))
         append(dev.fluwy.app.prompts.Prompts.render("policy.21", mapOf<String, Any?>("lb" to "{{")))
     }
 }

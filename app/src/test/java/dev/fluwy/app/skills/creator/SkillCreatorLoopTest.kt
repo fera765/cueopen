@@ -77,18 +77,18 @@ class SkillCreatorLoopTest {
         }.run("roteiros de reels")
         out as CreatorOutcome.Installed
         assertEquals("roteiro-curto", out.name)
-        assertEquals(listOf("pass rate 0% (0/10 casos) · não acionar 3/3", "pass rate 100% (10/10 casos) · não acionar 3/3"), scores)
+        assertEquals(listOf("pass rate 0% (0/6 casos) · não acionar 3/3", "pass rate 100% (6/6 casos) · não acionar 3/3"), scores)
         // Evals escritos antes da skill; linha de base sem skill roda junto da rodada 1.
         val casesAt = fake.calls.indexOfFirst { "Escreva os evals ANTES" in it }
         val genAt = fake.calls.indexOfFirst { "Escreva a skill MÍNIMA" in it }
         assertTrue(casesAt in 0 until genAt)
-        assertEquals(10, fake.baselineRuns.get())
+        assertEquals(6, fake.baselineRuns.get())
         assertEquals(0, baseline!!.passed)
         assertEquals("pass rate 100% (linha de base 0%, +100 pp)", out.rounds.last().comparison)
         val sk = r.find("roteiro-curto")!!
         assertTrue(sk.enabled)
         assertTrue(sk.dir.resolve("conhecimento/ganchos.md").isFile)
-        assertEquals(13, SkillEvals.decode(sk.dir.resolve(SkillEvals.PATH).readText()).size)
+        assertEquals(9, SkillEvals.decode(sk.dir.resolve(SkillEvals.PATH).readText()).size)
         assertTrue(tmp.root.resolve("draft/SKILL.md").readText().contains("VERSAO-2"))
     }
 
@@ -104,7 +104,7 @@ class SkillCreatorLoopTest {
         val out = SkillCreatorLoop(Fake(goodFrom = null), r, tmp.root.resolve("draft"), "S", maxRounds = 3).run("roteiros")
         out as CreatorOutcome.Draft
         assertEquals(3, out.rounds.size)
-        assertEquals(10, out.failures.size)
+        assertEquals(6, out.failures.size)
         assertFalse(r.find(out.name!!)!!.enabled)
     }
 
@@ -125,8 +125,8 @@ class SkillCreatorLoopTest {
         assertTrue(fake.calls.any { "Otimize a description" in it })
         assertTrue(fake.calls.none { "Itere" in it })
         // A description mudou, o corpo não: as 10 execuções da rodada 1 são reaproveitadas.
-        assertEquals(10, fake.executions.get())
-        assertEquals(10, out.rounds[1].reusedCount)
+        assertEquals(6, fake.executions.get())
+        assertEquals(6, out.rounds[1].reusedCount)
     }
 
     @Test fun `pergunta o essencial antes de gerar`() = runBlocking {

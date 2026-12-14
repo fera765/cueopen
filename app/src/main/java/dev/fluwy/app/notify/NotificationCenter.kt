@@ -101,13 +101,15 @@ object NotificationCenter {
     private fun save(list: List<Entry>) = runCatching { prefs().edit().putString("h", json.encodeToString(ListSerializer(Entry.serializer()), list)).apply() }
 
     /** Decisão pura (testável): mostrar no sistema? (histórico sempre registra, exceto duplicata recente). */
-    fun decide(p: Priority, foreground: Boolean, lastSameKeyAt: Long?, lastSessionAt: Long?, now: Long): Pair<Boolean, Boolean> {
+    fun decide(p: Priority, foreground: Boolean, lastSameKeyAt: Long?, lastSessionAt: Long?, now: Long, perChatFocus: Boolean = false): Pair<Boolean, Boolean> {
         val duplicate = lastSameKeyAt != null && now - lastSameKeyAt < DEDUPE_MS
         if (duplicate) return false to false                     // (registrar, mostrar)
         val throttled = lastSessionAt != null && now - lastSessionAt < SESSION_GAP_MS && p < Priority.HIGH
         val show = when {
             p == Priority.SILENT -> false
-            foreground && p < Priority.HIGH -> false              // app aberto: só no histórico, sem interromper
+            // perChatFocus: avisos atrelados a UM chat (ex.: feedback final) notificam mesmo com o app aberto em OUTRA
+            // tela; quem suprime, se o próprio chat estiver à frente, é o VisibleChat.suppress (seen) mais adiante.
+            foreground && p < Priority.HIGH && !perChatFocus -> false
             throttled -> false
             else -> true
         }
@@ -122,10 +124,10 @@ object NotificationCenter {
     fun post(title: String, text: String, priority: Priority, category: Category, sessionId: String? = null, agent: String = "",
              dedupeKey: String = "$category|$sessionId|${text.take(80)}", needsAction: Boolean = priority >= Priority.HIGH,
              detail: String = "", route: String? = null, routeLabel: String = "", page: Boolean = false, view: String = "",
-             focus: String? = null, flowId: String? = null, runId: String? = null, taskId: String? = null) {
+             focus: String? = null, flowId: String? = null, runId: String? = null, taskId: String? = null, perChatFocus: Boolean = false) {
         if (!::app.isInitialized) return
         val now = System.currentTimeMillis()
-        val (record, show0) = decide(priority, foreground, lastByKey[dedupeKey], sessionId?.let { lastBySession[it] }, now)
+        val (record, show0) = decide(priority, foreground, lastByKey[dedupeKey], sessionId?.let { lastBySession[it] }, now, perChatFocus)
         // Preferências do usuário (Configurações › Notificações): o histórico registra, o sistema só se permitido.
         val allowed = NotifyPrefs.allowSystem(category.name, priority == Priority.CRITICAL)
         val show = show0 && allowed

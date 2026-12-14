@@ -98,7 +98,9 @@ import dev.fluwy.app.agent.AgentRunner.LoopGuards.repeatToolThreshold
 import dev.fluwy.app.agent.AgentRunner.LoopGuards.similar
 
 internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean = true, builder: Boolean = false, connectorEditId: String? = null, sectionId: String? = null,
-                  scriptBuilder: Boolean = false, webApiBuilder: Boolean = false) = buildJsonArray {
+                  scriptBuilder: Boolean = false, webApiBuilder: Boolean = false, fluwyApp: Boolean = false,
+                  disabledConnectors: Set<String> = emptySet()) = buildJsonArray {
+    if (fluwyApp) appToolSchemas().forEach { add(it) }
     if (webApiBuilder) {
         add(tool("webapi_probe",
             "DESCOBERTA DE API: abre a página do site no WebView das APIs, espera carregar, rola e devolve as requisições fetch/XHR que o site fez (refeitas de dentro da página, com status, tipo e trecho da resposta) " +
@@ -356,6 +358,9 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
         put("allow_multiple", bool("true apenas para substituir todas as ocorrências; padrão false"))
     }, listOf("path", "old_text", "new_text")))
     add(tool("complete_step", "Marca a próxima fase do plano como concluída. Chame ao terminar cada fase, antes de começar a seguinte.", buildJsonObject { put("note", str("O que foi feito")) }))
+    add(tool("install_capability",
+        "Instala no Fluwy uma skill, um conector ou um servidor MCP pedido pelo usuário (ex.: \"set up https://.../SKILL.md\", \"instalar esse mcp https://mcp.site/v1\"). Resolve sozinho: URL de SKILL.md vira skill (e, se o arquivo citar um servidor MCP, instala o conector também); URL de servidor MCP vira conector MCP. A instalação vale no Fluwy inteiro (todos os chats), nunca só neste chat. Conector que peça login mostra um botão no chat para o usuário entrar.",
+        buildJsonObject { put("source", str("O pedido do usuário contendo a URL do SKILL.md ou do servidor MCP")) }, listOf("source")))
     nativeImageTool(stepModel(agentIn))?.let { add(it) }
     add(tool("show_file", "Mostra ao usuário, direto no chat, um arquivo gerado (imagem, SVG, HTML, PDF ou código).", buildJsonObject {
         put("path", str("Caminho do arquivo")); put("caption", str("Legenda curta"))
@@ -402,6 +407,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
         add(browserWaitForTool())
         add(tool("browser_back", "Volta para a página anterior da aba ativa (como o botão voltar). Use depois de seguir um link errado; confira o resultado com browser_read.", buildJsonObject {}))
         add(tool("browser_js", "Executa JavaScript na página atual e devolve o resultado da expressão.", buildJsonObject { put("code", str("Código JS (uma expressão)")); put("session", str(SESSION_ARG)) }, listOf("code")))
+        add(tool("element_tracker", "Element Tracker AI: lê a página REAL renderizada no WebView e devolve o layout — viewport, se há overflow horizontal, a posição/tamanho (x,y,w,h) dos elementos e os PROBLEMAS detectados (elementos cortados pela largura, sobreposições/colisões de texto). Use ao montar páginas (exército de agentes) ou vídeos (HyperFrames) para posicionar e ajustar elementos sem quebrar a interface; depois do ajuste, rode de novo para confirmar que zerou os problemas. Passe 'url' (pública ou file:///root/...) para carregar antes de rastrear, ou deixe vazio para rastrear a página já aberta.", buildJsonObject { put("url", str("Opcional: URL/arquivo a abrir antes de rastrear; vazio = página atual")); put("session", str(SESSION_ARG)) }))
     }
     // Busca, leitura HTTP e Web APIs não usam o browser da sessão: valem também para workers e fluxos
     // (sem elas, os nós de fluxo tentavam raspar sites com curl e estouravam o limite de passos).
@@ -422,6 +428,8 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
         add(tool("web_crawl", dev.fluwy.app.prompts.Prompts.render("lince.schema_crawl"),
             buildJsonObject { put("url", str("Página inicial")); put("max_pages", int("Páginas (padrão 10, máx. 25)"))
                 put("include_paths", str("Opcional: caminhos separados por vírgula, ex.: /blog/*,/docs/*")); put("max_chars", int("Caracteres devolvidos no resumo (padrão 14000)")) }, listOf("url")))
+        add(tool("transcribe_audio", "Transcreve um áudio em texto 100% NO APARELHO (sem nenhuma API externa — não usa Groq, OpenAI nem Whisper na nuvem). Aceita uma URL http(s) de áudio OU o caminho de um arquivo no workspace (mp3, m4a, wav, ogg, flac, webm, aac, opus). Use SEMPRE esta ferramenta para transcrever. NÃO instale faster-whisper, openai-whisper, ctranslate2, av, ffmpeg-dev nem build-base: o reconhecimento é local (sherpa-onnx) e o ffmpeg já vem instalado. Na primeira vez baixa um modelo pequeno uma única vez; depois roda offline.",
+            buildJsonObject { put("source", str("URL http(s) do áudio ou caminho do arquivo no workspace")); put("language", str("Opcional: ISO-639-1, ex.: pt, en (o modelo também detecta sozinho)")) }, listOf("source")))
     }
     if (web) {
         add(tool("browser_network", "Mostra as requisições da página: método, URL, status, tempo, headers e os payloads fetch/XHR capturados (com limite de tamanho). Útil para descobrir de qual API um dado vem.", buildJsonObject { put("filter", str("Filtro opcional: texto contido na URL")) }))
@@ -698,7 +706,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
     if ("device_accessibility_back" in deviceTools)
         add(tool("device_accessibility_back", "Aciona o Voltar do Android. O snapshot atual deixa de valer.", buildJsonObject {}))
     // Hub de conectores: sempre no chat normal; num Agent, só se ele estiver ativado (padrão: ligado).
-    if (allowMultiAgent) connectorTools().forEach { add(it) }
+    if (allowMultiAgent) dev.fluwy.app.connectors.Connectors.toolDefinitions(store, disabledConnectors).forEach { add(it) }
     // Conectores do hub: 3 ferramentas genéricas que servem para QUALQUER conexão feita no hub (nada por app).
     if (allowMultiAgent && agent?.useConnectorHub != false && dev.fluwy.app.connectors.HubConnectors.available(store)) {
         add(tool("conectores_listar", "Lista os conectores (contas conectadas no hub: Gmail, Notion, GitHub…) disponíveis agora, com o id de cada conexão. Chame quando o pedido envolver um app/serviço externo.", buildJsonObject {}))

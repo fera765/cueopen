@@ -27,6 +27,33 @@ class ExperienceMemoryTest {
         assertEquals(1, again.all().single().recallWins)
     }
 
+    @Test fun `recalls a fix for a similar error of the same tool`() {
+        val m = ExperienceMemory(null)
+        assertNull(m.onFailure("s1", "shell", "connection refused to host"))
+        m.onSuccess("s1", "shell", """{"command":"retry with backoff"}""")
+        // Erro parecido (assinatura diferente) da mesma ferramenta recebe a mesma dica.
+        val hint = m.onFailure("s2", "shell", "connection refused reaching host")
+        assertNotNull(hint)
+        assertTrue(hint!!.contains("retry with backoff"))
+    }
+
+    @Test fun `unlearns a fix that fails instead of helping`() {
+        val m = ExperienceMemory(null)
+        m.onFailure("s1", "shell", "boom error here")
+        m.onSuccess("s1", "shell", """{"command":"do X"}""")   // aprende a correção
+        assertNotNull(m.onFailure("s2", "shell", "boom error here"))  // lembra a correção…
+        m.endTask("s2")                                         // …mas a tarefa terminou sem sucesso → falha de recall
+        val e = m.all().single()
+        assertEquals("", e.fix)                                 // desaprendeu para reaprender
+        assertEquals(1, e.recallLosses)
+    }
+
+    @Test fun `jaccard and tokens compare normalized messages`() {
+        val a = ExperienceMemory.msgTokens("shell|connection refused host")
+        val b = ExperienceMemory.msgTokens("shell|connection refused server")
+        assertTrue(ExperienceMemory.jaccard(a, b) in 0.3..0.6)
+    }
+
     @Test fun `success without previous failure learns nothing and secrets are masked`() {
         val m = ExperienceMemory(null)
         m.onSuccess("s", "web_fetch", "{}")

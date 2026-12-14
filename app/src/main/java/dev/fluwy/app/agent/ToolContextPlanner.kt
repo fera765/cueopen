@@ -31,14 +31,14 @@ object ToolContextPlanner {
         "memory" to setOf("notes_write", "notes_read", "exploration_note", "knowledge_search", "memory_save", "memory_search", "memory"),
         "skills" to setOf("skill_create", "skill_edit"),
         "ui" to setOf("show_cards", "show_ui", "notify", "reply_audio", "image_generate", "agent_set_avatar"),
-        "web_extra" to setOf("web_map", "web_crawl", "webapi_list", "webapi_get", "webapi_call"),
-        "connectors" to setOf("conectores_listar", "conector_acoes", "conector_executar"),
+        "web_extra" to setOf("web_map", "web_crawl", "webapi_list", "webapi_get", "webapi_call", "transcribe_audio"),
+        "connectors" to setOf("conectores_listar", "conector_acoes", "conector_executar", "install_capability"),
         "plan" to setOf("complete_step"),
         "team" to setOf("create_section", "team_delegate", "team_plan", "team_review", "section_done", "team_reassign",
             "team_status", "team_message", "team_peer_message", "team_stop"),
         "webapi_builder" to setOf("webapi_probe", "webapi_test", "webapi_inspect", "webapi_promote", "webapi_save",
             "userscript_inspect", "userscript_test", "userscript_propose"),
-        "web_dev" to setOf("browser_js", "browser_network", "browser_console", "browser_download"),
+        "web_dev" to setOf("browser_js", "browser_network", "browser_console", "browser_download", "element_tracker"),
         "self" to setOf("evolve"),
         "agents" to setOf("multi_agents"),
         "build" to setOf("build_team"),
@@ -62,6 +62,8 @@ object ToolContextPlanner {
             "device_accessibility_scroll", "device_accessibility_back",
             "device_accessibility_inspect_image", "device_accessibility_tap", "device_open_link", "device_notification_reply", "device_share_file"
         ),
+        // Fluwy (assistente do app): só no chat fixo do Fluwy, carregado sempre lá.
+        "app" to setOf("app_chats", "app_control"),
         "connector_builder" to setOf("connector_spec", "connector_validate", "connector_test", "connector_propose", "connector_edit_propose"),
     )
 
@@ -103,7 +105,7 @@ object ToolContextPlanner {
             "grafico", "tabela", "progresso", "painel", "dashboard", "kpi", "indicador", "metrica", "estatistica", "linha do tempo", "timeline",
             "checklist", "enquete", "votacao", "resumo visual", "relatorio visual", "diff", "contagem regressiva", "cronometro", "galeria", "mapa"),
         "web_extra" to listOf("mapear", "mapeie", "crawl", "rastrear", "todas as paginas", "web api", "webapi", "scraper", "raspar", "site inteiro"),
-        "connectors" to listOf("conector", "conectad", "integrac", "integracao", "app conectado"),
+        "connectors" to listOf("conector", "conectad", "integrac", "integracao", "app conectado", "instalar", "instale", "mcp", "set up", "setup", "skill.md"),
         "team" to listOf("secao", "seção", "equipe", "time de agentes", "squad"),
         // Só CRIAR/editar conector abre o construtor; "use o conector…" vai direto para as ferramentas do conector.
         "connector_builder" to listOf("crie um conector", "criar um conector", "criar conector", "crie o conector", "novo conector", "construa um conector", "construir um conector", "create a connector", "build a connector", "edite o conector", "editar o conector"),

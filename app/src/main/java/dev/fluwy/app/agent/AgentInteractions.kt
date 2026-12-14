@@ -194,7 +194,8 @@ internal fun AgentRunner.resolveArgs(sessionId: String, o: JsonObject): JsonObje
 
 internal fun AgentRunner.maybeTitle(sessionId: String, text: String) {
     val s = store.session(sessionId) ?: return
-    if (s.title != "Nova tarefa") return
+    // Placeholders que devem ser renomeados pelo 1º pedido (inclui o estúdio de vídeo, que nasce como "Novo vídeo").
+    if (s.title != "Nova tarefa" && s.title != "Novo vídeo") return
     // Título montado do próprio pedido: sem chamada extra ao modelo.
     store.editSession(sessionId) { it.copy(title = TaskTitle.make(text)) }
 }

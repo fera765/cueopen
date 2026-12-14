@@ -122,6 +122,7 @@ class MainActivity : ComponentActivity() {
                             pendingRoute.value = null
                         }
                     }
+                    LaunchedEffect(Unit) { AppNavBus.routes.collect { r -> runCatching { nav.navigate(r) { launchSingleTop = true } } } }
                     val askForMicrophone = pendingMicrophonePermission.value
                     LaunchedEffect(askForMicrophone) {
                         if (askForMicrophone) {
@@ -237,11 +238,13 @@ fun FluwyNav(nav: NavHostController, startOnboarding: Boolean) {
         },
     ) {
         composable("onboarding") { OnboardingScreen(onDone = { nav.navigate("home") { popUpTo("onboarding") { inclusive = true } } }) }
-        composable("home?draft={draft}&agent={agent}", arguments = listOf(
+        composable("home?draft={draft}&agent={agent}&video={video}", arguments = listOf(
             navArgument("draft") { type = NavType.StringType; nullable = true; defaultValue = null },
             navArgument("agent") { type = NavType.StringType; nullable = true; defaultValue = null },
+            navArgument("video") { type = NavType.StringType; nullable = true; defaultValue = null },
         )) { e ->
-            HomeScreen(nav, initialDraft = e.arguments?.getString("draft"), initialAgent = e.arguments?.getString("agent"))
+            HomeScreen(nav, initialDraft = e.arguments?.getString("draft"), initialAgent = e.arguments?.getString("agent"),
+                initialVideo = e.arguments?.getString("video") == "1")
         }
         composable("chat/{id}") { e -> WithSessionDrawer(nav) { openDrawer -> ChatScreen(nav, e.arguments!!.getString("id")!!, onMenu = openDrawer) } }
         composable("computer/{id}?tab={tab}", arguments = listOf(
@@ -295,8 +298,10 @@ fun FluwyNav(nav: NavHostController, startOnboarding: Boolean) {
         composable("settings/approvals") { dev.fluwy.app.ui.settings.ApprovalsScreen(nav) }
         composable("settings/appearance") { dev.fluwy.app.ui.settings.AppearanceScreen(nav) }
         composable("proxy") { ProxyScreen(nav) }
+        composable("proxy/pool") { ProxyPoolScreen(nav) }
         composable("error_logs") { dev.fluwy.app.ui.settings.ErrorLogsScreen(nav) }
         composable("prompts") { dev.fluwy.app.ui.settings.PromptsScreen(nav) }
+        composable("settings/update") { dev.fluwy.app.ui.settings.UpdateScreen(nav) }
         composable("prompt/{id}") { e -> dev.fluwy.app.ui.settings.PromptEditorScreen(nav, e.arguments?.getString("id").orEmpty()) }
         composable("providers") { ProvidersScreen(nav) }
         composable("channels") { ChannelsScreen(nav) }

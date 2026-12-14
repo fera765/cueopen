@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Bundle
 import android.graphics.Bitmap
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -467,6 +468,7 @@ class BrowserHost(internal val appCtx: Context, internal val sessionId: String =
         fun clearSessionData(context: Context, sessionId: String) {
             val persistence = BrowserSessionPersistence(context, sessionId)
             clearSessionData(context, persistence.profileName, persistence)
+            runCatching { BrowserLiveState.clear(context, sessionId) }
         }
 
         internal fun clearSessionData(context: Context, profileName: String, persistence: BrowserSessionPersistence) {
@@ -719,14 +721,50 @@ class BrowserHost(internal val appCtx: Context, internal val sessionId: String =
     /** Print da aba ativa em JPEG (para páginas que abrem sem texto: canvas/JS). Null se não houver o que capturar. */
     suspend fun captureJpeg(maxSide: Int = 1024): ByteArray? = onMain {
         val v = activeTab()?.webView ?: return@onMain null
-        val w = v.width; val h = v.height
-        if (w < 10 || h < 10) return@onMain null
+        var w = v.width; var h = v.height
+        if (w < 10 || h < 10) {
+            // WebView do agente roda fora da tela (browser mudo/segundo plano) e pode não estar medida/posicionada:
+            // mede e posiciona num tamanho padrão para que haja o que desenhar (senão o print sai em branco).
+            val dm = appCtx.resources.displayMetrics
+            val tw = dm.widthPixels.takeIf { it > 0 } ?: 1080
+            val th = dm.heightPixels.takeIf { it > 0 } ?: 1920
+            runCatching {
+                v.measure(View.MeasureSpec.makeMeasureSpec(tw, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(th, View.MeasureSpec.EXACTLY))
+                v.layout(0, 0, v.measuredWidth, v.measuredHeight)
+            }
+            w = v.width; h = v.height
+            if (w < 10 || h < 10) return@onMain null
+        }
         val scale = minOf(1f, maxSide.toFloat() / maxOf(w, h))
         val bmp = Bitmap.createBitmap((w * scale).toInt().coerceAtLeast(1), (h * scale).toInt().coerceAtLeast(1), Bitmap.Config.RGB_565)
-        runCatching {
-            val c = android.graphics.Canvas(bmp); c.scale(scale, scale); v.draw(c)
-            java.io.ByteArrayOutputStream().use { out -> bmp.compress(Bitmap.CompressFormat.JPEG, 70, out); out.toByteArray() }
-        }.getOrNull().also { bmp.recycle() }
+        val prevLayer = v.layerType
+        return@onMain runCatching {
+            // CRÍTICO: WebView acelerada por GPU desenha BRANCO num Canvas de software (o bug do snapshot em branco).
+            // Forçar a camada de software durante o draw faz o conteúdo real aparecer; restauramos logo em seguida.
+            v.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+            val c = android.graphics.Canvas(bmp)
+            c.drawColor(android.graphics.Color.WHITE)
+            c.scale(scale, scale)
+            v.draw(c)
+            java.io.ByteArrayOutputStream().use { out -> bmp.compress(Bitmap.CompressFormat.JPEG, 72, out); out.toByteArray() }
+        }.getOrNull().also {
+            runCatching { v.setLayerType(prevLayer, null) }
+            bmp.recycle()
+        }
+    }
+
+    @Volatile private var lastLiveMs = 0L
+    /** Atualiza o estado vivo do chat (URL + snapshot) para o card "Computador". Throttle p/ não capturar demais. */
+    internal fun refreshLiveState() {
+        val now = System.currentTimeMillis()
+        if (now - lastLiveMs < 1500) return
+        lastLiveMs = now
+        netScope.launch {
+            val url = runCatching { currentUrl() }.getOrNull().orEmpty()
+            if (!url.startsWith("http")) return@launch
+            val jpg = runCatching { captureJpeg(maxSide = 640) }.getOrNull()
+            runCatching { BrowserLiveState.update(appCtx, sessionId, url, jpg) }
+        }
     }
 
     suspend fun read(maxChars: Int = 9000, trackRepeat: Boolean = true): String {
@@ -843,7 +881,8 @@ class BrowserHost(internal val appCtx: Context, internal val sessionId: String =
     suspend fun click(index: Int): String {
         val tab = onMain { activeTab()?.takeIf { lastReadTabId == it.id || lastReadTabAny == it.id } }
             ?: return staleRefRecovery(index, "a página ou a aba mudou desde a última leitura")
-        val r = eval("""(function(){var e=document.querySelector('[data-fluwy="$index"]');if(!e)return 'elemento $index não encontrado: referência obsoleta; execute browser_read novamente, escolha um índice novo e não repita este';e.scrollIntoView({block:'center'});e.click();return 'ok: clicou em '+(e.innerText||e.value||e.tagName).slice(0,60);})()""", tab = tab)
+        val r = eval(BrowserInteractJs.click(index), tab = tab).trim().removeSurrounding("\"")
+        if (r == "notfound") return staleRefRecovery(index, "a página mudou e o elemento sumiu")
         if (r.contains("não encontrado")) return staleRefRecovery(index, "a página mudou e o elemento sumiu")
         awaitLoadIfNavigating(tab)
         waitForStable(tab, 6_000)  // modais/listas que abrem por JS
@@ -870,28 +909,22 @@ class BrowserHost(internal val appCtx: Context, internal val sessionId: String =
     suspend fun type(index: Int, text: String, submit: Boolean): String {
         val tab = onMain { activeTab()?.takeIf { lastReadTabId == it.id || lastReadTabAny == it.id } }
             ?: return staleRefRecovery(index, "a página ou a aba mudou desde a última leitura")
-        val t = JSONObject.quote(text)
-        val r = eval("""
-            (function(){var e=document.querySelector('[data-fluwy="$index"]');if(!e)return 'elemento $index não encontrado';
-            e.focus(); var setter=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value');
-            if(setter&&setter.set){setter.set.call(e,$t);}else{e.value=$t;}
-            e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));
-            ${if (submit) "if(e.form){e.form.requestSubmit?e.form.requestSubmit():e.form.submit();}else{e.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',keyCode:13,bubbles:true}));}" else ""}
-            return 'ok';})()
-        """.trimIndent(), tab = tab)
+        val r = eval(BrowserInteractJs.type(index, text, submit), tab = tab).trim().removeSurrounding("\"")
+        if (r == "notfound") return staleRefRecovery(index, "a página mudou e o campo sumiu")
         if (r.contains("não encontrado")) return staleRefRecovery(index, "a página mudou e o campo sumiu")
         if (submit) awaitLoadIfNavigating(tab)
+        waitForStable(tab, if (submit) 6_000 else 2_000)
         return r
     }
 
     suspend fun scroll(down: Boolean): String {
         val tab = onMain { activeTab() } ?: return "ERROR: não há aba ativa no browser."
         val before = readiness(tab)
-        eval("window.scrollBy(0, ${if (down) "" else "-"}window.innerHeight*0.8); 'ok'", tab = tab)
+        val how = eval(BrowserInteractJs.scroll(down), tab = tab)
         // Listas com rolagem infinita carregam itens depois do scroll: espera estabilizar.
         val after = waitForStable(tab, 5_000)
         val grew = after.chars - before.chars
-        val moved = after.scrollY != before.scrollY
+        val moved = after.scrollY != before.scrollY || how.contains("container")
         return buildString {
             append(if (moved) "ok: rolou" else "ok: já estava no ${if (down) "fim" else "topo"} da página")
             if (grew > 50) append("; +$grew caracteres carregados")

@@ -32,6 +32,7 @@ object BuildSquad {
         Persona("Luna", "Banco de dados", "sprout", 0xFF7AD3FF, listOf("banco", "database", "sql", "sqlite", "postgres", "schema", "migra", "tabela")),
         Persona("Zed", "Testes", "bot", 0xFF9C978E, listOf("unit", "unitário", "unitario", "pytest", "jest", "cobertura")),
         Persona("Orion", "DevOps", "orbit", 0xFF5B8CFF, listOf("deploy", "docker", "ci", "publica", "infra", "build script")),
+        Persona("Gil", "Git", "orbit", 0xFF00B894, listOf("git", "commit", "versionamento", "versão", "versao", "branch", "push", "pull", "merge", "pr", "changelog", "tag", "repositório", "repositorio")),
         Persona("Vega", "Performance", "star", 0xFFFFD166, listOf("otimiz", "velocidade", "cache", "lazy", "bundle")),
         Persona("Sage", "Docs", "owl", 0xFF6FCF97, listOf("readme", "docs", "document", "guia")),
         Persona("Nyx", "Segurança", "ghost", 0xFF7B61FF, listOf("seguran", "auth", "login", "senha", "token", "cors", "valida entrada")),

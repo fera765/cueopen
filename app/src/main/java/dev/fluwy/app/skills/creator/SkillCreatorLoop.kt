@@ -40,7 +40,7 @@ class SkillCreatorLoop(
     private val repo: SkillRepository,
     private val draftDir: File,
     private val agentSystem: String,
-    private val maxRounds: Int = 5,
+    private val maxRounds: Int = 3,
     tokenBudget: Long = 600_000,
     private val concurrency: Int = SkillEvaluator.CONCURRENCY,
     private val onProgress: (CreatorProgress) -> Unit = {},

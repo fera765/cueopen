@@ -77,11 +77,25 @@ if [ "$MOUNT_CONNECTORS" = "1" ] && [ -n "$CONNECTORS_ROOT" ]; then
  ARGS="$ARGS -b $CONNECTORS_ROOT:/root/connectors"
 fi
 
+# Workspaces de TODOS os chats: montados em /root/chats só no chat principal (Fluwy), para o
+# agente principal usar arquivos gerados em qualquer sessão (ex.: /root/chats/<id>/public/workspace).
+if [ "$MOUNT_CHATS" = "1" ] && [ -n "$CHATS_ROOT" ]; then
+ mkdir -p "$CHATS_ROOT"
+ ARGS="$ARGS -b $CHATS_ROOT:/root/chats"
+fi
+
 # Skills (pastas com SKILL.md, scripts/ e conhecimento/): montadas em /root/skills para o agente
 # ler as referências e rodar os scripts. Ficam no armazenamento do app (filesDir/skills).
 if [ -n "$SKILLS_ROOT" ]; then
  mkdir -p "$SKILLS_ROOT"
  ARGS="$ARGS -b $SKILLS_ROOT:/root/skills"
+fi
+
+# HyperFrames (motor do Fluwy Video) pré-provisionado: montado em /root/hyperframes em toda sessão,
+# para o agente usar o harness/recorder/GSAP já prontos, sem clonar nem baixar nada.
+if [ -n "$HYPERFRAMES_ROOT" ]; then
+ mkdir -p "$HYPERFRAMES_ROOT"
+ ARGS="$ARGS -b $HYPERFRAMES_ROOT:/root/hyperframes"
 fi
 
 

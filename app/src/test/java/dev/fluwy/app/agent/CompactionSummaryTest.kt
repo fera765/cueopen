@@ -35,6 +35,12 @@ class CompactionSummaryTest {
         assertTrue(CompactionSummary.isValid(s, original))
     }
 
+    @Test fun resumoComAlgumasSecoesEAceito() {
+        // 4 seções numeradas + corpo substancial: antes exigia 6 e caía no determinístico; agora é aceito.
+        val s = (1..4).joinToString("\n\n") { n -> "## $n. Seção\n" + "conteúdo real e detalhado da seção $n ".repeat(4) }
+        assertTrue(CompactionSummary.isValid(s, null))
+    }
+
     @Test fun identifiersOnlySummaryIsRejected() {
         val bad = "\n\n## Identificadores exatos (copie literalmente)\n- 2b2df5e5-9f47-4f99-9e21-286dd5053012\n- https://x.com/a"
         assertFalse(CompactionSummary.isValid(bad, original))

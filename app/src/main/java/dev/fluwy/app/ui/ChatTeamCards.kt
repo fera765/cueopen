@@ -338,6 +338,52 @@ internal fun LoginNeededCard(s: ChatItem.Step, sessionId: String?, nav: androidx
 }
 
 
+/**
+ * Card de instalação de conector MCP pedido no chat (install_capability). Mostra um botão "Entrar" que faz o login/OAuth
+ * e conecta o servidor; ao concluir, o conector fica salvo no Fluwy e disponível em todos os chats. O estado é lido da
+ * store (connectedAt), então o card vira "Instalado no Fluwy" sozinho quando a conexão fecha.
+ */
+@Composable
+internal fun InstallConnectorCard(s: ChatItem.Step, sessionId: String?, nav: androidx.navigation.NavController?) {
+    val c = Fluwy.c
+    val ctx = LocalContext.current
+    val app = dev.fluwy.app.FluwyApp.instance
+    val scope = rememberCoroutineScope()
+    val st by app.store.state.collectAsStateWithLifecycle()
+    val conn = st.connectors.firstOrNull { it.id == s.args }
+    val done = conn?.connectedAt != null
+    var busy by remember { mutableStateOf(false) }
+    var err by remember { mutableStateOf<String?>(null) }
+    fun openUrl(url: String) {
+        runCatching { androidx.browser.customtabs.CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(ctx, android.net.Uri.parse(url)) }
+            .onFailure { runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) } }
+    }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.surface).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (done) Icons.Rounded.CheckCircle else Icons.Rounded.Extension, null, tint = if (done) c.ok else c.accent); Spacer(Modifier.width(8.dp))
+            Text(if (done) "Instalado no Fluwy" else s.title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+        }
+        Text(
+            if (done) "\"${conn?.name}\" está conectado e disponível em todos os chats."
+            else s.result.ifBlank { "Entre na sua conta para concluir a instalação. Depois fica disponível em todos os chats." },
+            fontSize = 12.sp, color = c.ink2,
+        )
+        if (!done && conn != null) Button(
+            onClick = {
+                busy = true; err = null
+                scope.launch {
+                    val r = runCatching { dev.fluwy.app.connectors.Connectors.connect(ctx, app.store, conn) { url -> openUrl(url) } }
+                    busy = false
+                    r.onFailure { err = it.message ?: "Falha ao conectar" }
+                }
+            },
+            enabled = !busy,
+            colors = ButtonDefaults.buttonColors(containerColor = c.ink, contentColor = c.bg),
+        ) { Text(if (busy) "Entrando…" else "Entrar e instalar") }
+        err?.let { Text(it, fontSize = 12.sp, color = c.err) }
+    }
+}
+
 /** Execuções do orquestrador nesta conversa: tarefa, estado, ferramentas usadas e duração. */
 @Composable
 internal fun ExecutionsDialog(sessionId: String, onDismiss: () -> Unit) {

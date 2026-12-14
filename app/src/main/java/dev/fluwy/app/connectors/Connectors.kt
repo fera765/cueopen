@@ -296,10 +296,11 @@ object Connectors {
     private fun safe(s: String) = s.replace(Regex("[^A-Za-z0-9_]"), "_")
 
     /** Definições de função (OpenAI tools) para todas as ferramentas dos conectores ativos. */
-    fun toolDefinitions(store: Store): List<JsonObject> {
+    fun toolDefinitions(store: Store, disabled: Set<String> = emptySet()): List<JsonObject> {
         val out = mutableListOf<JsonObject>()
         // O hub não expõe as ferramentas MCP dele ao agente: os conectores do hub entram pelas 3 ferramentas genéricas (HubConnectors).
-        store.state.value.connectors.filter { it.enabled && it.connectedAt != null && it.toolsJson != null && it.gatewayRef != ActivepiecesHub.REF }.forEach { c ->
+        // [disabled]: conectores desligados só neste chat (Session.disabledConnectors) não viram ferramentas aqui.
+        store.state.value.connectors.filter { it.enabled && it.id !in disabled && it.connectedAt != null && it.toolsJson != null && it.gatewayRef != ActivepiecesHub.REF }.forEach { c ->
             val arr = runCatching { JSONArray(c.toolsJson) }.getOrNull() ?: return@forEach
             val all = (0 until arr.length()).map { arr.getJSONObject(it) }
             for (t in all.take(40)) {

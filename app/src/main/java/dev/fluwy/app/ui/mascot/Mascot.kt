@@ -39,7 +39,12 @@ fun Mascot(
         val start = withFrameNanos { it }
         while (true) withFrameNanos { clock.floatValue = (it - start) / 1_000_000_000f }
     }
-    if (Mascots.isCustom(face)) {
+    val shape = ShapeMascots.find(face)
+    if (shape != null) {
+        val seed = (abs(shape.key.hashCode()) % 1000) / 100f
+        val motion = if (animated) ShapeMascots.motion(face) else MascotMotion.NONE
+        Canvas(modifier.size(size)) { drawShapeMascot(shape, color, MascotPose.at(clock.floatValue, seed, state, animated), motion) }
+    } else if (Mascots.isCustom(face)) {
         val ctx = LocalContext.current
         val lib = remember { MascotLibrary.get(ctx) }
         val all by lib.items.collectAsState()

@@ -363,6 +363,8 @@ data class Session(
     val autoCompact: Boolean = true,
     /** Sessão aberta pelo criador de UI Connectors: só nela as ferramentas connector_* existem. */
     val connectorBuilder: Boolean = false,
+    /** Conectores (ids MCP e ids de UI Connector) desabilitados SÓ neste chat: o agente não os enxerga aqui. Padrão: todos habilitados. */
+    val disabledConnectors: Set<String> = emptySet(),
     /** Sessão aberta pelo "Criar com IA" dos User Scripts: ferramentas userscript_test/userscript_propose. */
     val scriptBuilder: Boolean = false,
     /** Conversa que cria Web APIs do hub. */
@@ -384,6 +386,8 @@ data class Session(
     val editTarget: EditTarget? = null,
     /** Falhas/sucessos de ferramentas (bloqueio de chamada idêntica, hosts bloqueados, args preservados na compactação). */
     val toolLedger: ToolLedger = ToolLedger(),
+    /** Chat do estúdio de vídeo (Fluwy Video): recebe a persona do HyperFrames, header e splash. Chat comum no mais. */
+    val videoMode: Boolean = false,
 )
 
 /** Alvo único de um chat de "edição com IA": [kind] = webapi|skill|workflow|connector; [id] = slug/nome/id. */
@@ -623,8 +627,8 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
 /** Pacotes da instalação base do sandbox; migra apenas o default antigo, sem tocar em listas personalizadas. */
 object SandboxPackageDefaults {
-    const val DEFAULT = "bash curl wget git grep ripgrep python3 py3-pip py3-yaml nodejs npm"
-    private val PREVIOUS_DEFAULTS = listOf("bash curl wget git python3 py3-pip nodejs npm", "bash curl wget git python3 py3-pip py3-yaml nodejs npm")
+    const val DEFAULT = "bash curl wget git grep ripgrep python3 py3-pip py3-yaml nodejs npm ffmpeg yt-dlp"
+    private val PREVIOUS_DEFAULTS = listOf("bash curl wget git python3 py3-pip nodejs npm", "bash curl wget git python3 py3-pip py3-yaml nodejs npm", "bash curl wget git grep ripgrep python3 py3-pip py3-yaml nodejs npm")
 
     fun migrate(packages: String): String {
         fun normalized(value: String) = value.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.sorted()
@@ -667,6 +671,8 @@ data class Settings(
     val disableThinking: Boolean = true,
     val maxSteps: Int = 1000,
     val theme: ThemeMode = ThemeMode.SYSTEM,
+    /** Ícone escolhido em Aparência (id de AppIconCatalog); a splash desenha este ícone. */
+    val appIcon: String = "Classic",
     val autoApproveCommands: Boolean = true,
     val sandboxPackages: String = SandboxPackageDefaults.DEFAULT,
     val userName: String = "",
@@ -682,6 +688,18 @@ data class Settings(
     val browserProxyId: String? = null,
     val terminalProxyId: String? = null,
     val agentApiProxyId: String? = null,
+    /** Browser do Fluwy mudo por padrão: vídeos/músicas que os agentes abrem não tocam som e não atrapalham o usuário.
+     *  Só sai do mudo quando o usuário pedir (desliga esta opção). */
+    val browserMuted: Boolean = true,
+    /** Maestro proativo (estilo Duet + Grok Bot): a cada [proactiveBriefHours], o Fluwy revisa as sessões e monta um
+     *  brief do que concluiu, travou ou precisa da sua decisão, e te notifica. Opt-in (desligado por padrão). */
+    val proactiveBrief: Boolean = false,
+    val proactiveBriefHours: Int = 6,
+    /** Último brief proativo entregue (epoch ms); 0 = nunca. */
+    val lastProactiveBriefAt: Long = 0,
+    /** Modelo de transcrição de áudio (endpoint OpenAI-compatível /audio/transcriptions). Ex.: "whisper-1" (OpenAI),
+     *  "whisper-large-v3" (Groq). Usado pela ferramenta transcribe_audio do agente. */
+    val sttModel: String = "whisper-1",
 )
 
 @Serializable

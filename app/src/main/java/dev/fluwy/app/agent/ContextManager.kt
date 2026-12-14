@@ -175,6 +175,17 @@ class ContextManager(private val store: Store, private val sandbox: Sandbox, pri
         /** ~82% da janela menos a reserva de resposta (máx. 16k), com piso de 8k. */
         fun budgetFor(window: Int, maxOut: Int?): Int =
             ((window * 0.82).toInt() - (maxOut ?: 8_000).coerceIn(2_000, 16_000)).coerceAtLeast(8_000)
+
+        /** Teto do orçamento automático: evita prompts gigantes (custo/latência) mesmo em janelas enormes. */
+        const val MAX_AUTO_BUDGET = 160_000
+
+        /**
+         * Orçamento efetivo: a janela REAL do modelo manda. [cfg] (contextBudget) é só PISO — garante espaço mínimo em
+         * modelos de janela pequena. [MAX_AUTO_BUDGET] é o teto. Antes era min(cfg, janela): num modelo de janela grande
+         * o orçamento travava no cfg (24k) e o contexto vivia acima de 60%, limpando a cada turno (loop). [window] já é
+         * o resultado de [budgetFor]; null = janela desconhecida (usa o cfg como antes).
+         */
+        fun resolveBudget(cfg: Int, window: Int?): Int = if (window == null) cfg else window.coerceIn(cfg, MAX_AUTO_BUDGET)
         const val MEMORY_MAX_CHARS = MemoryCurator.MAX_CHARS
 
         /** Erro para o agente quando a memória passa do limite (null = cabe). */
@@ -238,6 +249,8 @@ class ContextManager(private val store: Store, private val sandbox: Sandbox, pri
 
     /** Tamanho logo após a última compactação, por sessão (histerese). */
     private val postCompactSize = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    /** Tamanho logo após a última limpeza de resultados (clearOld). Evita limpar a cada turno (loop execução/limpeza). */
+    private val postClearSize = java.util.concurrent.ConcurrentHashMap<String, Int>()
     /** Quantas limpezas de resultados já houve na sessão (a releitura de um trecho limpo volta a valer). */
     private val clearEpoch = java.util.concurrent.ConcurrentHashMap<String, Int>()
     fun clearEpochOf(sessionId: String): Int = clearEpoch[sessionId] ?: 0
@@ -250,12 +263,17 @@ class ContextManager(private val store: Store, private val sandbox: Sandbox, pri
         } else s
         val budget = effectiveBudget()
         // Antes de resumir (chamada ao modelo), limpa resultados antigos de ferramentas quando o contexto passa de 60%.
-        if (!force && current.autoCompact && estimateTokens(current.llm) + estimateTokens(current.summary) >= budget * 6 / 10) {
+        // Histerese: só limpa de novo depois de o contexto crescer ao menos 10% do orçamento desde a última limpeza.
+        // Sem isso, acima de 60% a limpeza disparava TODO turno (o loop execução→limpa→execução→limpa que o usuário viu).
+        val estNow = estimateTokens(current.llm) + estimateTokens(current.summary)
+        val sinceLastClear = estNow - (postClearSize[current.id] ?: 0)
+        if (!force && current.autoCompact && estNow >= budget * 6 / 10 && sinceLastClear >= budget / 10) {
             val cleared = ContextPruner.clearOld(current.llm, keepLast = 4, clearAtLeastChars = (budget * 3.2 * 0.1).toInt()) { stash(current.id, it) }
             if (cleared !== current.llm) {
                 store.editSession(current.id) { if (it.llm.size == cleared.size) it.copy(llm = cleared) else it }
                 clearEpoch.merge(current.id, 1, Int::plus)
                 val after = current.copy(llm = cleared)
+                postClearSize[current.id] = estimateTokens(after.llm) + estimateTokens(after.summary)
                 if (estimateTokens(after.llm) + estimateTokens(after.summary) < budget) return after
                 return compactIfNeeded(after, force)
             }
@@ -291,7 +309,9 @@ class ContextManager(private val store: Store, private val sandbox: Sandbox, pri
             store.addItem(current.id, dev.fluwy.app.data.ChatItem.Step(tool = "compact", title = "Contexto compactado", args = "compactação ${updated.compactions}",
                 result = dev.fluwy.app.data.ChatVisibility.COMPACT_NOTE, status = dev.fluwy.app.data.StepStatus.OK))
         }
-        postCompactSize[current.id] = estimateTokens(updated.llm) + estimateTokens(updated.summary)
+        val postSize = estimateTokens(updated.llm) + estimateTokens(updated.summary)
+        postCompactSize[current.id] = postSize
+        postClearSize[current.id] = postSize // nova linha de base: a histerese de limpeza passa a medir a partir daqui
         return updated
     }
 
@@ -363,7 +383,7 @@ class ContextManager(private val store: Store, private val sandbox: Sandbox, pri
         val window = windowCache?.takeIf { it.first == model }?.second ?: runCatching { llm.modelLimits(null) }.getOrNull()
             ?.let { lim -> lim.contextTokens?.let { c -> budgetFor(c, lim.maxCompletionTokens) } }
             .also { windowCache = model to it }
-        return if (window != null) minOf(cfg, window) else cfg
+        return resolveBudget(cfg, window)
     }
 
     // ---------- Camada 3 ----------

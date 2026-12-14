@@ -104,9 +104,10 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
         if (AccessibilityToolHistory.sanitizePersistedSession(existing) != existing)
             store.editSession(sessionId) { AccessibilityToolHistory.sanitizePersistedSession(it) }
     }
-    // Teto explícito (fluxos, workers) vale mesmo acima do limite do chat; antes era cortado para o padrão (14) e os fluxos paravam sem entregar.
-    val maxSteps0 = (maxStepsOverride ?: store.settings.maxSteps).coerceIn(1, maxOf(store.settings.maxSteps, maxStepsOverride ?: 0, 1))
-    val maxSteps = if (sessionId in finalDelivery) maxSteps0.coerceAtMost(15) else maxSteps0
+    // SEM limite de passos em nenhum chat/fluxo/worker: o agente vai até concluir a tarefa (pedido do usuário).
+    // O que ainda protege contra desperdício NÃO é um teto de passos: o LoopBreaker (repetição sem progresso), o
+    // guarda de "anúncio sem ação", o orçamento de tokens do worker e o idle dos workers continuam valendo.
+    val maxSteps = Int.MAX_VALUE
     val sectionMember = store.session(sessionId)?.let { s -> s.sectionId != null && store.section(s.sectionId)?.sessionId != sessionId } == true
     val startingTokens = store.session(sessionId)?.let { it.tokensIn + it.tokensOut } ?: 0L
     val startingOut = store.session(sessionId)?.tokensOut ?: 0L
@@ -200,7 +201,8 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
             } else uselessCompactions = 0
         }
         // Planejamento contextual: decide quais ferramentas/conectores e quanto conhecimento/memória entram neste passo
-        val allTools = tools(agent, allowMultiAgent = access.allowMultiAgent, builder = s.connectorBuilder, connectorEditId = s.connectorEditId, sectionId = s.sectionId, scriptBuilder = s.scriptBuilder, webApiBuilder = s.webApiBuilder)
+        val allTools = tools(agent, allowMultiAgent = access.allowMultiAgent, builder = s.connectorBuilder, connectorEditId = s.connectorEditId, sectionId = s.sectionId, scriptBuilder = s.scriptBuilder, webApiBuilder = s.webApiBuilder, fluwyApp = dev.fluwy.app.data.FluwyChat.isFluwy(s.id), disabledConnectors = s.disabledConnectors)
+        if (dev.fluwy.app.data.FluwyChat.isFluwy(s.id)) ToolContextPlanner.load(sessionId, listOf("app"))
         // Fluxos internos que contam com ferramentas fora do núcleo mínimo carregam seus grupos explicitamente.
         ToolContextPlanner.load(sessionId, ToolContextPlanner.modeGroups(
             scriptOrApiBuilder = s.scriptBuilder || s.webApiBuilder, section = s.sectionId != null, squadWorker = s.squadParentId != null,

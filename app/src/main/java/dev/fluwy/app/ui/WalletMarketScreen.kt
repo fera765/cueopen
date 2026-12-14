@@ -43,7 +43,7 @@ fun WalletMarketScreen(nav: NavController) {
                 .onSuccess { tokens = it; loading = false; if (it.isEmpty()) error = "Nenhum token retornado agora." }
                 .onFailure {
                     val msg = it.message ?: "Falha ao carregar o mercado."
-                    error = if (msg.contains("429")) "$msg Configure opcionalmente uma chave Demo da CoinGecko em Configurações para usar uma quota maior." else msg
+                    error = msg
                     loading = false
                 }
         }

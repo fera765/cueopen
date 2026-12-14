@@ -84,7 +84,7 @@ fun SettingsScreen(nav: NavController) {
                     KitRow("Sobre você", Icons.Rounded.Person, KitHue.Blue, s.userName.ifBlank { "Defina como o agente te chama" }) { nav.navigate("settings/about") }
                     KitRow("Avatar do agente", Icons.Rounded.Face, KitHue.Pink, "Mascote e cor de ${agent.name}") { nav.navigate("settings/avatar") }
                     KitRow("Agente", Icons.Rounded.SmartToy, KitHue.Teal, agent.name + " · instruções, modelo e autonomia") { nav.navigate("settings/agent") }
-                    KitRow("IA e uso", Icons.Rounded.Insights, KitHue.Indigo, "$providerName · ${s.maxSteps} passos por execução") { nav.navigate("settings/ai") }
+                    KitRow("IA e uso", Icons.Rounded.Insights, KitHue.Indigo, "$providerName · passos ilimitados") { nav.navigate("settings/ai") }
                 }
             }
             item { KitHeader("Ferramentas dos agentes") }
@@ -125,6 +125,8 @@ fun SettingsScreen(nav: NavController) {
                 }
             }
             item {
+                Spacer(Modifier.height(18.dp))
+                KitGroup { KitRow("Atualização", Icons.Rounded.SystemUpdate, KitHue.Green, "Enviar pacote .zip de melhorias (sem reinstalar o APK)") { nav.navigate("settings/update") } }
                 Spacer(Modifier.height(18.dp))
                 KitGroup { KitRow("Sair do app", Icons.AutoMirrored.Rounded.Logout, danger = true, sub = "Para agentes, agendas e terminal até abrir de novo") {
                     (ctx as? android.app.Activity)?.let { dev.fluwy.app.AppExit.exit(it) }
@@ -171,9 +173,8 @@ fun SettingsAiScreen(nav: NavController) = SettingsPage(nav, "IA e uso") {
     KitHeader("Execução")
     KitGroup {
         KitBlock {
-            Row { Text("Passos por execução", Modifier.weight(1f), fontWeight = FontWeight.Medium); Text("${s.maxSteps}", color = c.ink3) }
-            Slider(s.maxSteps.toFloat(), { v -> app.store.updateSettings { it.copy(maxSteps = v.toInt()) } }, valueRange = 10f..1000f,
-                colors = SliderDefaults.colors(thumbColor = c.ink, activeTrackColor = c.ink))
+            Row { Text("Passos por execução", Modifier.weight(1f), fontWeight = FontWeight.Medium); Text("Ilimitado", color = c.ink3) }
+            Text("Sem teto de passos: o agente vai até concluir a tarefa. O que evita desperdício são os guardas de loop (repetição sem progresso) e o orçamento de tokens, não um limite de passos.", fontSize = 12.sp, color = c.ink2)
         }
         KitBlock {
             Row { Text("Contexto antes de compactar", Modifier.weight(1f), fontWeight = FontWeight.Medium); Text("${s.contextBudget / 1000}k tokens", color = c.ink3) }
@@ -214,18 +215,38 @@ fun SettingsDeviceScreen(nav: NavController) = SettingsPage(nav, "Computador") {
 fun SettingsNetworkScreen(nav: NavController) = SettingsPage(nav, "Rede e proxy") {
     KitHeader("Rede")
     KitGroup { KitRow("Proxy", Icons.Rounded.SettingsEthernet, KitHue.Blue, "Perfis para Browser, Terminal e Agent/API", chevron = true) { nav.navigate("proxy") } }
+    KitGroup { KitRow("Proxy · Pool", Icons.Rounded.Dns, KitHue.Green, "Pool de proxies (via API Hub), validação, rotativo/estático", chevron = true) { nav.navigate("proxy/pool") } }
+    KitHeader("Browser")
+    run {
+        val app = FluwyApp.instance
+        val st by app.store.state.collectAsStateWithLifecycle()
+        val c = Fluwy.c
+        KitGroup {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Silenciar áudio do browser", fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = c.ink)
+                    Text("Vídeos e músicas que os agentes abrem não tocam som. Desligue só se quiser ouvir o áudio.", fontSize = 12.sp, color = c.ink2)
+                }
+                Switch(checked = st.settings.browserMuted, onCheckedChange = { on -> app.store.updateSettings { it.copy(browserMuted = on) } })
+            }
+        }
+        KitGroup {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Brief proativo do Fluwy", fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = c.ink)
+                    Text("De tempos em tempos o Fluwy revisa suas conversas sozinho e te avisa o que concluiu, travou ou precisa da sua decisão.", fontSize = 12.sp, color = c.ink2)
+                }
+                Switch(checked = st.settings.proactiveBrief, onCheckedChange = { on -> app.store.updateSettings { it.copy(proactiveBrief = on) } })
+            }
+            if (st.settings.proactiveBrief) {
+                Spacer(Modifier.height(8.dp))
+                Text("A cada ${st.settings.proactiveBriefHours}h", fontSize = 13.sp, color = c.ink2)
+                Slider(st.settings.proactiveBriefHours.toFloat(), { v -> app.store.updateSettings { it.copy(proactiveBriefHours = v.toInt().coerceIn(1, 72)) } }, valueRange = 1f..24f)
+            }
+        }
+    }
     KitHeader("Downloads do browser")
     dev.fluwy.app.ui.settings.BrowserDownloadSettings()
-    KitHeader("APIs externas")
-    // Chave Demo gratuita e opcional da CoinGecko para o mercado (evita rate limit). Vazio = keyless.
-    val marketPrefs = remember { nav.context.getSharedPreferences("solana_wallet_settings", android.content.Context.MODE_PRIVATE) }
-    var geckoKey by remember { mutableStateOf(marketPrefs.getString("gecko_api_key", "").orEmpty()) }
-    FluwyField(geckoKey, { v ->
-        geckoKey = v.trim()
-        marketPrefs.edit().putString("gecko_api_key", geckoKey).apply()
-        dev.fluwy.app.wallet.MarketApiConfig.geckoApiKey = geckoKey.ifBlank { null }
-    }, "Chave Demo CoinGecko (opcional)", password = true)
-    KitNote("O mercado da carteira funciona sem chave. Se bater em limite com frequência, crie uma chave Demo grátis em coingecko.com.")
 }
 
 @Composable

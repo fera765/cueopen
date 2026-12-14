@@ -94,6 +94,7 @@ class FluwyApp : Application() {
      * do exército e apagar o workspace (node_modules tem milhares de arquivos) correm em segundo plano.
      */
     fun deleteChat(sessionId: String) {
+        if (dev.fluwy.app.data.FluwyChat.isFluwy(sessionId)) return  // o chat do Fluwy só pode ser limpo
         val squadKids = store.state.value.sessions.filter { it.squadParentId == sessionId }.map { it.id }
         val deletion = store.deleteSessionAndLinkedWork(sessionId)
         store.dropSessions(squadKids.toSet())
@@ -122,7 +123,7 @@ class FluwyApp : Application() {
     fun deleteMany(chatIds: Collection<String>, sectionIds: Collection<String>) {
         sectionIds.distinct().forEach { deleteSection(it) }
         val alive = store.state.value.sessions.map { it.id }.toSet()
-        chatIds.distinct().filter { it in alive }.forEach { deleteChat(it) }
+        dev.fluwy.app.data.FluwyChat.deletable(chatIds).filter { it in alive }.forEach { deleteChat(it) }
     }
 
     val browser: BrowserHost get() = browserFor("__legacy__")
@@ -138,6 +139,30 @@ class FluwyApp : Application() {
         // Primeira execução do motor novo: a pasta antiga (formato anterior) é descartada.
         if (!state.exists() && dir.exists()) dir.deleteRecursively()
         dev.fluwy.app.skills.SkillRepository(dir, state)
+    }
+
+    /** Copia o motor HyperFrames (assets/hyperframes) para filesDir/hyperframes; reprovisiona a cada versão do app. */
+    private fun provisionHyperFrames() {
+        val dst = java.io.File(filesDir, "hyperframes")
+        val marker = java.io.File(dst, ".v")
+        val ver = dev.fluwy.app.BuildConfig.VERSION_CODE.toString()
+        if (marker.isFile && marker.readText().trim() == ver) return
+        runCatching { dst.deleteRecursively() }
+        copyAssetTree("hyperframes", dst)
+        runCatching { marker.writeText(ver) }
+    }
+
+    /** Copia recursivamente uma pasta de assets para um destino no filesystem. Entrada sem filhos = arquivo. */
+    private fun copyAssetTree(path: String, dst: java.io.File) {
+        val children = runCatching { assets.list(path) }.getOrNull() ?: emptyArray()
+        if (children.isEmpty()) {
+            runCatching {
+                assets.open(path).use { i -> dst.apply { parentFile?.mkdirs() }.outputStream().use { o -> i.copyTo(o) } }
+            }
+            return
+        }
+        dst.mkdirs()
+        for (c in children) copyAssetTree("$path/$c", java.io.File(dst, c))
     }
 
     override fun onCreate() {
@@ -177,6 +202,7 @@ class FluwyApp : Application() {
         // default process, so do not start app-wide workers/agents/proxy in the session process.
         if (!isMainAppProcess()) return
         store = Store(this)
+        store.update { dev.fluwy.app.data.FluwyChat.ensure(it) }  // chat fixo do Fluwy sempre existe
         proxyStore = ProxyStore(this)
         Thread {
             runCatching {
@@ -184,6 +210,9 @@ class FluwyApp : Application() {
                     override fun read(path: String) = runCatching { assets.open(path).use { it.readBytes() } }.getOrNull()
                 }))
             }.onFailure { dev.fluwy.app.diag.ErrorLog.log("skill", "Falha ao instalar as skills nativas: ${it.message}") }
+            // Motor do Fluwy Video (HyperFrames) pré-provisionado em filesDir/hyperframes (montado em /root/hyperframes).
+            runCatching { provisionHyperFrames() }
+                .onFailure { dev.fluwy.app.diag.ErrorLog.log("hyperframes", "Falha ao provisionar o HyperFrames: ${it.message}") }
         }.start()
         connectorDebugLog
         applyBrowserProxy()
@@ -237,7 +266,9 @@ class FluwyApp : Application() {
             ProxyScope.BROWSER -> store.settings.browserProxyId
             ProxyScope.TERMINAL -> store.settings.terminalProxyId
             ProxyScope.AGENT_API -> store.settings.agentApiProxyId
-        } ?: return base
+            // Sem perfil escolhido para o escopo: o pool do API Hub (se ligado) é o proxy padrão — integra tudo (API
+            // Hub, agente, browser-http) ao pool. Um perfil explícito continua tendo prioridade sobre o pool.
+        } ?: return dev.fluwy.app.proxy.ProxyPool.applyIfEnabled(base)
         val profile = proxyStore.profiles().firstOrNull { it.id == selectedId }
             ?: throw IOException("O perfil de proxy selecionado para $scope não existe mais.")
         val validation = ProxyValidator.validate(profile, scope)

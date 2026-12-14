@@ -64,7 +64,7 @@ fun MascotPicker(selected: String, color: Color, onSelect: (String) -> Unit) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) readMascotFile(ctx, uri).onSuccess { pending = it }.onFailure { readError = it.message }
     }
-    val current = if (Mascots.isCustom(selected)) selected else Mascots.resolveBuiltin(selected)
+    val current = if (Mascots.isCustom(selected) || ShapeMascots.find(selected) != null) selected else Mascots.resolveBuiltin(selected)
     @Composable
     fun Tile(isSelected: Boolean, onClick: () -> Unit, onLongClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
         val shape = RoundedCornerShape(14.dp)
@@ -95,10 +95,13 @@ fun MascotPicker(selected: String, color: Color, onSelect: (String) -> Unit) {
             }
         }
     }
+    ShapeSection(current, color, onSelect) { sel, click, content -> Tile(sel, click, null, content) }
     val info = Mascots.builtins.firstOrNull { it.id == current }
+    val shapeInfo = ShapeMascots.find(current)
     val customInfo = customs.firstOrNull { it.face == current }
     Text(
         when {
+            shapeInfo != null -> "${shapeInfo.name} · forma (${ShapeMascots.motion(current).label.lowercase()})"
             info != null -> "${info.name} · ${info.personality}"
             customInfo != null -> "${customInfo.name} · importado (${customInfo.motion.label.lowercase()}). Toque longo para apagar."
             else -> ""
@@ -349,6 +352,30 @@ private fun PreviewCustom(m: CustomMascot, color: Color) {
         }
     }
     if (bmp == null && prepared == null) Text("Prévia indisponível — o arquivo pode estar inválido.", fontSize = 12.sp, color = Fluwy.c.warn)
+}
+
+/** Seção "Formas": prévias animadas + escolha do movimento da forma selecionada. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ShapeSection(
+    current: String, color: Color, onSelect: (String) -> Unit,
+    tile: @Composable (Boolean, () -> Unit, @Composable () -> Unit) -> Unit,
+) {
+    val selected = ShapeMascots.find(current)
+    val motion = ShapeMascots.motion(current)
+    Text("Formas", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Fluwy.c.ink2,
+        modifier = Modifier.fillMaxWidth().padding(start = 4.dp, top = 10.dp, bottom = 2.dp))
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        ShapeMascots.all.forEach { sh ->
+            val face = ShapeMascots.face(sh.key, if (selected != null) motion else MascotMotion.FLOAT)
+            tile(selected?.key == sh.key, { onSelect(face) }) { Mascot(face, color, 36.dp) }
+        }
+    }
+    if (selected != null) {
+        FlowRow(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            MascotMotion.entries.forEach { m -> Chip(m.label, m == motion) { onSelect(ShapeMascots.face(selected.key, m)) } }
+        }
+    }
 }
 
 private fun roleLabel(r: SvgMascotParser.Role) = when (r) {

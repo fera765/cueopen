@@ -168,6 +168,8 @@ internal fun BrowserHost.createView(ctx: Context, tab: BrowserTab): WebView {
         if (android.os.Build.VERSION.SDK_INT >= 26) safeBrowsingEnabled = false
     }
     enableLegacyFileAccess(v.settings)
+    // Identidade de Chrome real (sem marca de WebView nos client hints, sem X-Requested-With, webdriver=false).
+    BrowserIdentity.apply(v)
     // TEMA: páginas renderizam como foram escritas (claro), igual a um navegador comum. Com o
     // aparelho em modo escuro o WebView podia escurecer a página ou anunciar prefers-color-scheme
     // dark e esconder o conteúdo (texto escuro sobre fundo escurecido / CSS escuro incompleto).
@@ -213,12 +215,14 @@ internal fun BrowserHost.createView(ctx: Context, tab: BrowserTab): WebView {
         override fun onPageFinished(view: WebView, url: String) {
             demoPrefix?.let { p -> runCatching { view.evaluateJavascript(DemoRecorder.script(p), null) } }
             tab.diag.add("onPageFinished $url")
+            checkGoogleRejected(view, url)
             sync(view, loading = false)
             tab.pageDone?.complete(tab.navigationStatus.pageFinished())
             collectTimings(tab, view)
             installSnapshotInstrumentation(view)
             installNetworkInstrumentation(view)
             persistWebViewState(tab, view)
+            runCatching { refreshLiveState() } // card "Computador": site + snapshot ao vivo deste chat (persistido)
             // grava o login no disco a cada página carregada: sobrevive a o app ser morto pelo Android
             runCatching { cookieManagerFor(view).flush() }
             // User Scripts do usuário (seção Browser) que valem para este domínio/agente.
@@ -231,6 +235,8 @@ internal fun BrowserHost.createView(ctx: Context, tab: BrowserTab): WebView {
             // SPA (pushState) muda a URL sem recarregar: scripts com filtro de caminho podem passar a valer.
             // O envelope evita injeção duplicada no mesmo documento.
             if (!isReload) runCatching { BrowserFeatures.applyUserScripts(view, url, sessionId) }
+            runCatching { refreshLiveState() } // SPA muda a URL sem recarregar: atualiza o card também
+            checkGoogleRejected(view, url)
             // Desafio resolvido costuma só trocar a URL (sem onPageFinished): grava o cookie de liberação já.
             runCatching { cookieManagerFor(view).flush() }
         }
@@ -417,5 +423,31 @@ internal fun BrowserHost.persistWebViewState(tab: BrowserTab, view: WebView) {
     val bundle = Bundle()
     runCatching {
         if (view.saveState(bundle) != null) persistence.saveWebViewState(tab.id, bundle)
+    }
+}
+
+/** Fallback: se o Google ainda recusar o login no WebView, abre no Chrome/Custom Tabs e avisa o usuário. */
+private val googleRejectHandled = java.util.Collections.synchronizedSet(HashSet<String>())
+
+internal fun checkGoogleRejected(view: WebView, url: String) {
+    if (!url.contains("accounts.google.com")) return
+    fun fallback() {
+        val ctx = view.context.applicationContext
+        val msg = BrowserIdentity.openExternalLogin(ctx, url.replace(Regex("/(v3/)?signin/rejected.*"), "/"))
+        runCatching { android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_LONG).show() }
+    }
+    fun handle() {
+        val key = url.substringBefore('?')
+        if (!googleRejectHandled.add(key + "@" + System.identityHashCode(view))) return
+        // 1ª tentativa: ponte oficial (conta do aparelho -> sessão web no nosso WebView). Falhou -> Custom Tab.
+        GoogleWebLoginBridge.tryBridge(view, url) { loginUrl ->
+            if (loginUrl != null) view.loadUrl(loginUrl) else fallback()
+        }
+    }
+    if (BrowserIdentity.isGoogleLoginRejected(url)) { handle(); return }
+    runCatching {
+        view.evaluateJavascript("(document.body&&document.body.innerText||'').slice(0,3000)") { t ->
+            if (BrowserIdentity.isGoogleLoginRejected(url, t)) handle()
+        }
     }
 }

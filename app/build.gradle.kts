@@ -149,6 +149,8 @@ val webAssets = mapOf(
     "md/hl-github.css" to "@highlightjs/cdn-assets@11.9.0/styles/github.min.css",
     "md/hl-github-dark.css" to "@highlightjs/cdn-assets@11.9.0/styles/github-dark.min.css",
     "md/mermaid.min.js" to "mermaid@10.9.1/dist/mermaid.min.js",
+    // Motor do Fluwy Video (HyperFrames): GSAP embarcado na skill, para render sem download em runtime.
+    "hyperframes/vendor/gsap.min.js" to "gsap@3.13.0/dist/gsap.min.js",
 )
 val downloadWebAssets by tasks.registering {
     val dir = file("src/main/assets")

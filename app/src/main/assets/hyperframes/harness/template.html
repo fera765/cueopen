@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="pt-br">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HyperFrames composition</title>
+<style>
+  html,body{margin:0;padding:0;background:#000;overflow:hidden}
+  /* O palco tem tamanho exato do vídeo (px) para captura 1:1. */
+  #stage{position:relative;overflow:hidden;background:#0B0B12;color:#fff;
+         font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  #stage *{box-sizing:border-box}
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<script src="gsap.min.js"></script>
+<script src="recorder.js"></script>
+<script>
+  // Parâmetros via query: w,h,fps,dur (segundos). Padrão 1920x1080, 30fps.
+  const Q = new URLSearchParams(location.search);
+  const W = +Q.get('w') || 1920, H = +Q.get('h') || 1080;
+  const FPS = +Q.get('fps') || 30, DUR = +Q.get('dur') || 10;
+  const stage = document.getElementById('stage');
+  stage.style.width = W + 'px'; stage.style.height = H + 'px';
+
+  // Linha do tempo pausada; o recorder avança o tempo quadro a quadro.
+  const tl = gsap.timeline({ paused: true });
+  window.__tl = tl; window.__meta = { W, H, FPS, DUR };
+
+  // ==== CENA ====
+  // Edite buildScene() (ou carregue scene.js) para montar os elementos e a timeline GSAP.
+  // Tudo que durar DUR segundos será capturado. Marque elementos criados por script com data-hf.
+  function buildScene(){
+    const title = document.createElement('div');
+    title.textContent = 'HyperFrames pronto';
+    title.setAttribute('data-hf','title');
+    title.style.cssText = 'position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);'
+      + 'font-weight:800;font-size:'+Math.round(H*0.08)+'px;opacity:0';
+    stage.appendChild(title);
+    tl.to(title,{opacity:1,duration:0.8,ease:'power2.out'})
+      .to(title,{scale:1.06,duration:DUR-1.2,ease:'none'},0.8)
+      .to(title,{opacity:0,duration:0.4},DUR-0.4);
+  }
+  // Se existir scene.js, ele define window.buildScene e sobrescreve o placeholder.
+  (window.buildScene || buildScene)();
+  if (!tl.duration()) tl.to({}, { duration: DUR }); // garante a duração total
+</script>
+<script>
+  // scene.js é opcional; se presente, roda depois (pode reconstruir a cena).
+</script>
+<script src="scene.js" onerror="void 0"></script>
+</body>
+</html>

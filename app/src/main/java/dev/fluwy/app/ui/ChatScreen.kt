@@ -100,6 +100,7 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
     var copyingAttachments by remember { mutableStateOf(false) }
     var replyingTo by remember(sessionId) { mutableStateOf<ChatItem.Assistant?>(null) }
     var menu by remember { mutableStateOf(false) }
+    var clearFluwy by remember { mutableStateOf(false) }
     var rename by remember { mutableStateOf(false) }
     var usage by remember { mutableStateOf(false) }
     var runsOpen by remember { mutableStateOf(false) }
@@ -174,9 +175,23 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
     val chatUri = remember(baseUri) { object : androidx.compose.ui.platform.UriHandler {
         override fun openUri(uri: String) {
             val p = dev.fluwy.app.skills.creator.SkillCreatorRunner.LINK_PREFIX
-            if (uri.startsWith(p)) nav.navigate("skill/" + uri.removePrefix(p)) else baseUri.openUri(uri)
+            if (uri.startsWith(p)) nav.navigate("skill/" + uri.removePrefix(p))
+            else ExternalLinks.open(ctx, uri)  // links do chat abrem no navegador/app externo (http, whatsapp:, tel:…)
         }
     } }
+    // Estúdio Fluwy Video: header do estúdio + splash animada. A splash aparece UMA única vez (persistida); nas
+    // próximas visitas ao chat de vídeo não reaparece.
+    val isVideoChat = session.videoMode
+    var showVideoSplash by remember(sessionId) { mutableStateOf(false) }
+    LaunchedEffect(sessionId) {
+        if (!isVideoChat) return@LaunchedEffect
+        val p = ctx.getSharedPreferences("fluwy_video", android.content.Context.MODE_PRIVATE)
+        if (p.getBoolean("splash_seen", false)) return@LaunchedEffect
+        p.edit().putBoolean("splash_seen", true).apply()
+        showVideoSplash = true
+        kotlinx.coroutines.delay(1400)
+        showVideoSplash = false
+    }
     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides chatUri) {
     Scaffold(containerColor = c.bg, topBar = {
         TopAppBar(
@@ -196,33 +211,35 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
                 IconButton({ nav.navigate("computer/$sessionId") }) { Icon(Icons.Rounded.Computer, "Computador") }
                 IconButton({ menu = true }) { Icon(Icons.Rounded.MoreHoriz, "Mais") }
                 DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem({ Text("Compartilhar") }, { menu = false; shareSession(ctx, session) }, leadingIcon = { Icon(Icons.Rounded.IosShare, null) })
+                    val fluwyChat = dev.fluwy.app.data.FluwyChat.isFluwy(sessionId)  // chat do app: sem opções de chat comum
+                    if (!fluwyChat) DropdownMenuItem({ Text("Compartilhar") }, { menu = false; shareSession(ctx, session) }, leadingIcon = { Icon(Icons.Rounded.IosShare, null) })
                     DropdownMenuItem({ Text("Replay") }, { menu = false; nav.navigate("replay/$sessionId") }, leadingIcon = { Icon(Icons.Rounded.PlayCircle, null) })
                     DropdownMenuItem({ Text("Pages desta conversa") }, { menu = false; nav.navigate("pages?space=" + (app.store.section(app.store.session(sessionId)?.sectionId)?.sessionId ?: sessionId)) }, leadingIcon = { Icon(Icons.Rounded.Article, null) })
                     DropdownMenuItem({ Text("Arquivos da tarefa") }, { menu = false; nav.navigate("computer/$sessionId?tab=files") }, leadingIcon = { Icon(Icons.Rounded.FolderOpen, null) })
-                    DropdownMenuItem({ Text("Fazer igual (nova tarefa)") }, {
+                    if (!fluwyChat) DropdownMenuItem({ Text("Fazer igual (nova tarefa)") }, {
                         menu = false
                         val first = session.items.firstOrNull { it is ChatItem.User } as? ChatItem.User
                         nav.navigate("home?draft=${android.net.Uri.encode(first?.text ?: "")}")
                     }, leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) })
-                    DropdownMenuItem({ Text("Agendar esta tarefa") }, {
+                    if (!fluwyChat) DropdownMenuItem({ Text("Agendar esta tarefa") }, {
                         menu = false
                         val first = session.items.firstOrNull { it is ChatItem.User } as? ChatItem.User
                         val t = dev.fluwy.app.data.ScheduledTask(title = session.title, prompt = first?.text ?: "", agentId = session.agentId, sourceSessionId = sessionId)
                         app.store.upsertScheduled(t); nav.navigate("scheduled/${t.id}")
                     }, leadingIcon = { Icon(Icons.Rounded.Schedule, null) })
                     DropdownMenuItem({ Text("Uso e contexto") }, { menu = false; usage = true }, leadingIcon = { Icon(Icons.Rounded.DataUsage, null) })
-                    DropdownMenuItem({ Text("Execuções") }, { menu = false; runsOpen = true }, leadingIcon = { Icon(Icons.Rounded.Timeline, null) })
-                    DropdownMenuItem({ Text("Conectores") }, { menu = false; connectorsDialog = true }, leadingIcon = { Icon(Icons.Rounded.SettingsEthernet, null) })
-                    DropdownMenuItem({ Text(if (session.voiceReplies) "Respostas em áudio: ligado" else "Respostas em áudio") }, {
+                    if (!fluwyChat) DropdownMenuItem({ Text("Execuções") }, { menu = false; runsOpen = true }, leadingIcon = { Icon(Icons.Rounded.Timeline, null) })
+                    if (!fluwyChat) DropdownMenuItem({ Text("Conectores") }, { menu = false; connectorsDialog = true }, leadingIcon = { Icon(Icons.Rounded.SettingsEthernet, null) })
+                    if (!fluwyChat) DropdownMenuItem({ Text(if (session.voiceReplies) "Respostas em áudio: ligado" else "Respostas em áudio") }, {
                         menu = false; app.store.editSession(sessionId) { it.copy(voiceReplies = !it.voiceReplies) }
                     }, leadingIcon = { Icon(if (session.voiceReplies) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff, null) })
-                    DropdownMenuItem({ Text("Ouvir última resposta") }, { menu = false; app.agent.speakLastAnswer(sessionId) }, leadingIcon = { Icon(Icons.Rounded.RecordVoiceOver, null) })
-                    DropdownMenuItem({ Text("Renomear") }, { menu = false; rename = true }, leadingIcon = { Icon(Icons.Rounded.Edit, null) })
-                    if (autoAgent != null) DropdownMenuItem({ Text("Pausar agente") }, {
+                    if (!fluwyChat) DropdownMenuItem({ Text("Ouvir última resposta") }, { menu = false; app.agent.speakLastAnswer(sessionId) }, leadingIcon = { Icon(Icons.Rounded.RecordVoiceOver, null) })
+                    if (!fluwyChat) DropdownMenuItem({ Text("Renomear") }, { menu = false; rename = true }, leadingIcon = { Icon(Icons.Rounded.Edit, null) })
+                    if (!fluwyChat && autoAgent != null) DropdownMenuItem({ Text("Pausar agente") }, {
                         menu = false; app.agent.pauseAgent(autoAgent.id)
                     }, leadingIcon = { Icon(Icons.Rounded.PauseCircle, null) })
-                    DropdownMenuItem({ Text("Excluir", color = c.err) }, {
+                    if (fluwyChat) DropdownMenuItem({ Text("Limpar conversa", color = c.err) }, { menu = false; clearFluwy = true }, leadingIcon = { Icon(Icons.Rounded.DeleteSweep, null, tint = c.err) })
+                    else DropdownMenuItem({ Text("Excluir", color = c.err) }, {
                         menu = false; app.deleteChat(sessionId); nav.popBackStack()
                     }, leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = c.err) })
                 }
@@ -230,6 +247,8 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
         )
     }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).imePadding()) {
+          if (isVideoChat) VideoStudioHeader(sessionId) { ex -> app.agent.sendOrQueue(sessionId, ex) }
+          if (showVideoSplash) VideoStudioSplash { showVideoSplash = false }
           run {
           Box(Modifier.weight(1f).fillMaxWidth()) {
             val openFile: (String) -> Unit = { p ->
@@ -303,8 +322,13 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
             // Chat da seção (coordenador): mostra o time trabalhando ao vivo no lugar do "computador".
             val teamSection = app.store.section(session.sectionId)?.takeIf { it.sessionId == sessionId }
             if (teamSection != null) TeamLiveStrip(teamSection, nav)
-            else AnimatedVisibility(running || act.kind != Activity.Kind.IDLE || (plan != null && plan.phases.any { !it.done })) {
-                LiveComputerCard(act, agent?.name ?: "Fluwy Bot", plan, active = running) { nav.navigate("computer/$sessionId") }
+            else {
+              // Mantém o card visível também quando há estado de browser salvo deste chat (snapshot persistido),
+              // mesmo com o agente ocioso ou após reiniciar o app — o dot só pulsa quando está trabalhando.
+              val hasBrowserState = dev.fluwy.app.browser.BrowserLiveState.states.collectAsState().value[sessionId] != null
+              AnimatedVisibility(running || act.kind != Activity.Kind.IDLE || hasBrowserState || (plan != null && plan.phases.any { !it.done })) {
+                LiveComputerCard(act, agent?.name ?: "Fluwy Bot", plan, active = running, sessionId = sessionId) { nav.navigate("computer/$sessionId") }
+              }
             }
             mediaOpen?.let { p -> MediaDialog(java.io.File(p)) { mediaOpen = null } }
             run {
@@ -500,11 +524,16 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
                                     }.padding(12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                val onInChat = connector.id !in session.disabledConnectors
                                 Column(Modifier.weight(1f)) {
                                     Text(connector.name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                                    Text("Conectado", fontSize = 11.sp, color = c.ink2)
+                                    Text(if (onInChat) "Conectado · ativo neste chat" else "Desligado neste chat", fontSize = 11.sp, color = c.ink2)
                                 }
-                                Icon(Icons.Rounded.ChevronRight, null, tint = c.ink3)
+                                Switch(checked = onInChat, onCheckedChange = { on ->
+                                    app.store.editSession(session.id) { s ->
+                                        s.copy(disabledConnectors = if (on) s.disabledConnectors - connector.id else s.disabledConnectors + connector.id)
+                                    }
+                                })
                             }
                         }
                     }
@@ -553,7 +582,8 @@ fun ChatScreen(nav: NavController, sessionId: String, onMenu: () -> Unit = {}) {
         }, confirmButton = { TextButton({ usage = false }) { Text("Fechar") } })
     }
     if (runsOpen) ExecutionsDialog(sessionId) { runsOpen = false }
-    if (rename) {
+    if (clearFluwy) ClearFluwyChatDialog { clearFluwy = false }
+    if (rename && !dev.fluwy.app.data.FluwyChat.isFluwy(sessionId)) {
         var t by remember { mutableStateOf(session.title) }
         AlertDialog(onDismissRequest = { rename = false }, title = { Text("Renomear tarefa") }, text = { FluwyField(t, { t = it }, "Título") },
             confirmButton = { TextButton({ app.store.editSession(sessionId) { it.copy(title = t) }; rename = false }) { Text("Salvar") } },

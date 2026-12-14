@@ -68,9 +68,9 @@ import java.util.Date
 import java.util.Locale
 
 /** Ponto de entrada de uma nova tarefa: cria a sessão, copia anexos e dispara o agente. */
-suspend fun startTask(nav: NavController, text: String, agentId: String?, attachments: List<Uri> = emptyList(), ctx: android.content.Context) {
+suspend fun startTask(nav: NavController, text: String, agentId: String?, attachments: List<Uri> = emptyList(), ctx: android.content.Context, videoMode: Boolean = false) {
     val app = FluwyApp.instance
-    val s = Session(agentId = agentId)
+    val s = Session(agentId = agentId, videoMode = videoMode, title = if (videoMode) "Novo vídeo" else "Nova tarefa")
     app.store.upsertSession(s)
     val names = if (attachments.isEmpty()) emptyList() else withContext(Dispatchers.IO) {
         val ws = app.sandbox.workspaceFor(s.id)
@@ -122,7 +122,7 @@ internal data class DrawerSnapshot(
 )
 
 @Composable
-fun HomeScreen(nav: NavController, initialDraft: String? = null, initialAgent: String? = null) {
+fun HomeScreen(nav: NavController, initialDraft: String? = null, initialAgent: String? = null, initialVideo: Boolean = false) {
     val app = FluwyApp.instance
     val headerFlow = remember(app) {
         app.store.state.map { state ->
@@ -182,6 +182,10 @@ fun HomeScreen(nav: NavController, initialDraft: String? = null, initialAgent: S
         }) { pad ->
             Column(Modifier.fillMaxSize().padding(pad).imePadding()) {
                 Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                  if (initialVideo) {
+                    // Atalho de vídeo: mostra o estúdio Fluwy Video já de cara (a sessão nasce na 1ª mensagem).
+                    VideoHomeHero(onPick = { draft = it })
+                  } else {
                     Box(Modifier.size(88.dp).clip(CircleShape).background(c.accentSoft.copy(alpha = if (c.dark) 0.25f else 0.7f)), contentAlignment = Alignment.Center) {
                         AnimatedAgentFace(Color(general.color), general.face, 60.dp)
                     }
@@ -197,28 +201,24 @@ fun HomeScreen(nav: NavController, initialDraft: String? = null, initialAgent: S
                             Text("com ${agent.name}", fontSize = 12.sp, color = c.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
+                    Spacer(Modifier.height(12.dp))
+                    HomeStatusChip(Icons.Rounded.AutoAwesome, "Falar com o Fluwy") { openFluwyChat(nav) }
                     if (st.apiKey.isBlank()) {
                         Spacer(Modifier.height(14.dp))
                         HomeStatusChip(Icons.Rounded.Key, "Adicionar chave do modelo", warn = true) { nav.navigate("settings") { launchSingleTop = true } }
                     }
-                    Spacer(Modifier.height(22.dp))
-                    // Sugestões como pílulas centralizadas: um toque preenche o pedido.
-                    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        starters.forEach { s -> SuggestionPill(s) { draft = s.prompt } }
-                    }
+                  }
                 }
                 Composer(
                     value = draft, onChange = { draft = it },
-                    placeholder = "Atribua uma tarefa ou pergunte qualquer coisa",
+                    placeholder = if (initialVideo) "Descreva o vídeo que você quer criar" else "Atribua uma tarefa ou pergunte qualquer coisa",
                     onSend = { text, files ->
                         if (text.isNotBlank() && !sendingTask) {
                             val selectedAgent = agentId
                             sendingTask = true
                             draft = ""
                             app.applicationScope.launch {
-                                try { startTask(nav, text, selectedAgent, files, ctx) }
+                                try { startTask(nav, text, selectedAgent, files, ctx, videoMode = initialVideo) }
                                 finally { sendingTask = false }
                             }
                         }

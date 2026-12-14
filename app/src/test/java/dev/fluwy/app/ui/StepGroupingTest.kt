@@ -37,8 +37,13 @@ class StepGroupingTest {
 
     @Test fun visibilidade() {
         val g = StepGrouping.group(listOf(step("a"), step("b"), step("c")))["a"]!!
-        assertTrue(StepGrouping.visible("a", g, false))
+        assertEquals("a", g.headId); assertEquals("c", g.lastId)
+        // Recolhido: só a ÚLTIMA ação aparece (o cabeçalho é desenhado à parte, na posição do headId).
+        assertFalse(StepGrouping.visible("a", g, false))
         assertFalse(StepGrouping.visible("b", g, false))
+        assertTrue(StepGrouping.visible("c", g, false))
+        // Expandido: todas.
+        assertTrue(StepGrouping.visible("a", g, true))
         assertTrue(StepGrouping.visible("b", g, true))
         assertTrue(StepGrouping.visible("z", null, false))
     }

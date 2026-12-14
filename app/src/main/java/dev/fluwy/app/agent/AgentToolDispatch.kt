@@ -148,6 +148,9 @@ internal suspend fun AgentRunner.runTool(
 
     // Ferramentas "silenciosas" com card próprio
     when (call.name) {
+        "install_capability" -> return ToolResult(installCapability(sessionId, s("source")))
+        "app_chats" -> return ToolResult(appChatsTool(sessionId, a))
+        "app_control" -> return ToolResult(appControlTool(sessionId, a))
         "create_section" -> return createSection(sessionId, s("name"), s("description"), s("coordinator_instructions"), s("skills_json").ifBlank { s("agents_json") },
             s("first_task"), s("suggested_android_caps"), b("suggest_wallet"), b("autonomous"), i("schedule_minutes") ?: 0,
             s("new_skills_json"), s("avatars_json"))
@@ -429,6 +432,10 @@ internal suspend fun AgentRunner.runTool(
             return ToolResult("Arquivo exibido no chat.")
         }
         "finish" -> {
+            // Fase 3: verificação antes de concluir (uma vez por tarefa, só quando houve trabalho verificável).
+            val usedTools = store.session(sessionId)?.items?.mapNotNull { (it as? ChatItem.Step)?.tool }.orEmpty()
+            if (dev.fluwy.app.agent.learning.PreFinishVerify.shouldNudge(sessionId, usedTools))
+                return ToolResult(dev.fluwy.app.prompts.Prompts.render("learning.pre_finish", emptyMap()))
             (store.session(sessionId)?.items?.lastOrNull { it is ChatItem.Plan } as? ChatItem.Plan)?.let { p ->
                 store.replaceItem(sessionId, p.copy(phases = p.phases.map { it.copy(done = true) }))
             }
@@ -543,7 +550,7 @@ internal suspend fun AgentRunner.executeTool(
         SolanaNetwork.valueOf(stored)
     }.getOrNull()
     val inv = ToolInvocation(sessionId, call, a, cwd, step, title, kind, executionId, model, visualInspectionUsed, accessibilityReadScreenCompleted)
-    (walletTools(inv) ?: nativeImageTools(inv) ?: linceTools(inv) ?: workspaceTools(inv) ?: browserTools(inv) ?: deviceTools(inv))?.let { return it }
+    (walletTools(inv) ?: nativeImageTools(inv) ?: linceTools(inv) ?: audioTools(inv) ?: workspaceTools(inv) ?: browserTools(inv) ?: deviceTools(inv))?.let { return it }
     return when (call.name) {
         "build_team", "multi_agents" -> WorkerToolAccess.recursiveRefusal(call.name, WorkerApprovals.isWorker(sessionId))
             ?: if (call.name == "build_team") runBuildTeam(sessionId, call.argsJson) else runMultiAgents(sessionId, s("tasks_json"), s("repo_path"), i("max_workers") ?: 3, i("budget_tokens") ?: 0)
