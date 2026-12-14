@@ -533,6 +533,7 @@ fun sessionMarkdown(s: Session): String = buildString {
             is ChatItem.Step -> appendLine("> ${i.title}: `${i.args}`")
             is ChatItem.Plan -> { appendLine("**Plano:** ${i.goal}"); i.phases.forEach { appendLine("- [${if (it.done) "x" else " "}] ${it.title}") }; appendLine() }
             is ChatItem.Error -> appendLine("⚠️ ${i.text}\n")
+            is ChatItem.ExpansionRequest -> appendLine("🔐 Pedido de ampliação de acesso: ${i.group ?: i.tool ?: "?"} — ${i.reason} (${i.state})\n")
             is ChatItem.LlmRecovery -> appendLine("⚠ Falha do modelo ${i.model} (${i.category}) — ${i.state}\n")
             is ChatItem.UserScriptProposal -> appendLine("📜 User Script ${i.name} ${i.version}${if (i.installed) " — instalado" else ""}\n")
             is ChatItem.ConnectorProposal -> appendLine("🧩 Conector ${i.name} (${i.host})${if (i.installed) " — instalado" else ""}\n")

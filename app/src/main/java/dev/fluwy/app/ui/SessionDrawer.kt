@@ -416,6 +416,7 @@ fun previewOf(i: dev.fluwy.app.data.ChatItem): String = when (i) {
     is dev.fluwy.app.data.ChatItem.Step -> i.title + " · " + i.args
     is dev.fluwy.app.data.ChatItem.Plan -> i.goal
     is dev.fluwy.app.data.ChatItem.Error -> i.text
+    is dev.fluwy.app.data.ChatItem.ExpansionRequest -> "🔐 Pedido de acesso: " + (i.group ?: i.tool ?: "")
     is dev.fluwy.app.data.ChatItem.ConnectorProposal -> "🧩 Conector " + i.name
     is dev.fluwy.app.data.ChatItem.UserScriptProposal -> "📜 User Script " + i.name
     is dev.fluwy.app.data.ChatItem.LlmRecovery -> "⚠ Falha do modelo: " + i.category
