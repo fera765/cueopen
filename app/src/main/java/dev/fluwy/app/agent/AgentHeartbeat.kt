@@ -162,6 +162,7 @@ internal fun AgentRunner.startHeartbeatCycle(agent: AgentProfile): Job {
                 ExecutionLedger.annotate(
                     sid,
                     agentId = a.id,
+                    model = after.modelUsed?.takeIf { it.isNotBlank() } ?: store.settings.model,
                     stopReason = when {
                         watchdogTimedOut -> "watchdog"
                         cycleFailed -> "erro"

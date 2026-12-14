@@ -154,4 +154,15 @@ private fun OnboardingPermissions() {
             else TextButton({ walking = false; attempted += p.id; p.request() }) { Text("Permitir", color = c.accent) }
         }
     }
+    Spacer(Modifier.height(16.dp))
+    // Fabricantes agressivos (Xiaomi/Samsung/Oppo…): autostart + isenção de bateria, com deep-link para as otimizações.
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.surface).padding(12.dp)) {
+        Text("Marcas que fecham apps sozinhas", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(6.dp))
+        Text(dev.fluwy.app.prompts.Prompts.text("fluwy.onboarding_background"), style = MaterialTheme.typography.bodyMedium, color = c.ink3)
+        Spacer(Modifier.height(8.dp))
+        TextButton({ open(android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS), appDetails) }) {
+            Text("Abrir otimização de bateria", color = c.accent)
+        }
+    }
 }

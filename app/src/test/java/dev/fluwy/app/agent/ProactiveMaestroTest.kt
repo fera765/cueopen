@@ -135,6 +135,50 @@ class ProactiveMaestroTest {
         assertEquals(setOf(ProactiveMaestro.Category.ORGANIZAR, ProactiveMaestro.Category.RASCUNHO), p.allowed)
     }
 
+    @Test fun usoDiarioPersisteEReseta() {
+        // Mesmo dia: carrega o que estava salvo nas Settings (uso e ids tratados).
+        val mesmo = ProactiveMaestro.carryOver("2026-12-14", 2, 1_234, listOf("x", "y"), "2026-12-14")
+        assertEquals(2, mesmo.usage.actions)
+        assertEquals(1_234, mesmo.usage.tokens)
+        assertEquals(setOf("x", "y"), mesmo.handled)
+        // Dia diferente (virada) ou primeiro uso: zera uso e ids tratados.
+        val novo = ProactiveMaestro.carryOver("2026-12-13", 2, 1_234, listOf("x", "y"), "2026-12-14")
+        assertEquals(0, novo.usage.actions)
+        assertEquals(0, novo.usage.tokens)
+        assertTrue(novo.handled.isEmpty())
+        assertEquals("2026-12-14", novo.day)
+        val vazio = ProactiveMaestro.carryOver("", 0, 0, emptyList(), "2026-12-14")
+        assertEquals(0, vazio.usage.actions)
+        assertTrue(vazio.handled.isEmpty())
+    }
+
+    @Test fun pesquisaSempreProposta() {
+        // Mesmo liberada e marcada como reversível/baixo risco, pesquisa nunca vira Act: só proposta.
+        val permComPesquisa = ProactiveMaestro.Permission(
+            enabled = true,
+            allowed = setOf(ProactiveMaestro.Category.PESQUISA, ProactiveMaestro.Category.ORGANIZAR),
+            maxActionsPerDay = 5, maxTokensPerDay = 100_000,
+        )
+        val d = ProactiveMaestro.decide(cand(category = "pesquisa"), permComPesquisa, ProactiveMaestro.Usage())
+        assertTrue(d is ProactiveMaestro.Decision.Propose)
+    }
+
+    @Test fun executoresReversiveisSaoAcoesQuandoLiberados() {
+        // Reversibilidade pela política: ORGANIZAR, ARQUIVO e AGENDA (reversíveis, baixo risco) viram Act quando liberados.
+        val perm = ProactiveMaestro.Permission(
+            enabled = true,
+            allowed = setOf(ProactiveMaestro.Category.ORGANIZAR, ProactiveMaestro.Category.ARQUIVO, ProactiveMaestro.Category.AGENDA),
+            maxActionsPerDay = 5, maxTokensPerDay = 100_000,
+        )
+        listOf("organizar", "arquivo", "agenda").forEach { cat ->
+            val d = ProactiveMaestro.decide(cand(id = "c-$cat", category = cat, tokens = 0), perm, ProactiveMaestro.Usage())
+            assertTrue("categoria $cat deveria ser Act", d is ProactiveMaestro.Decision.Act)
+        }
+        // Se marcada como irreversível, qualquer uma volta a ser proposta (defesa da política).
+        assertTrue(ProactiveMaestro.decide(cand(category = "arquivo", reversible = false), perm, ProactiveMaestro.Usage())
+            is ProactiveMaestro.Decision.Propose)
+    }
+
     @Test fun relatorio_mostra_feito_e_proposta_com_motivo() {
         val records = listOf(
             ProactiveMaestro.ActionRecord(1, "a", "organizar", "Arrumar a pasta", "Estava bagunçada", "feito", "Permitido", 120),

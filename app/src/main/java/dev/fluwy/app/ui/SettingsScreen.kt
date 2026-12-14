@@ -249,8 +249,15 @@ fun SettingsNetworkScreen(nav: NavController) = SettingsPage(nav, "Rede e proxy"
                     fontSize = 12.sp, color = c.ink2
                 )
                 dev.fluwy.app.agent.ProactiveMaestro.Category.entries.forEach { category ->
+                    val soProp = category == dev.fluwy.app.agent.ProactiveMaestro.Category.PESQUISA
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(category.label, Modifier.weight(1f), fontSize = 14.sp, color = c.ink)
+                        Column(Modifier.weight(1f)) {
+                            Text(category.label, fontSize = 14.sp, color = c.ink)
+                            if (soProp) Text(
+                                "Pesquisa usa o modelo e gasta tokens, e não é reversível: mesmo ligada, o Fluwy só propõe e espera a sua aprovação.",
+                                fontSize = 11.sp, color = c.ink3,
+                            )
+                        }
                         Switch(
                             checked = category.id in st.settings.proactiveAllowedCategories,
                             onCheckedChange = { on ->

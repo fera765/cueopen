@@ -21,5 +21,8 @@ internal object DefaultsFluwyApp {
             "Junte estes resumos parciais (em ordem) num único resumo em pt-BR de \"{{title}}\": objetivo, o que foi feito, resultados, pendências e estado atual.\n\n{{parts}}"),
         d("fluwy.confirm_needed", "Fluwy · configuração exige confirmação", "Resposta quando uma configuração sensível é alterada sem confirmed=true.",
             "Nada mudou. {{key}}: {{old}} → {{new}} é sensível. Pergunte ao usuário com ask_question e, se ele aprovar, repita com confirmed=true."),
+        d("fluwy.onboarding_background", "Onboarding · segundo plano em fabricantes agressivos",
+            "Orientação no onboarding sobre autostart e isenção de bateria em aparelhos Xiaomi/Samsung/Oppo etc.",
+            "Alguns fabricantes (Xiaomi/MIUI, Samsung, Oppo, Vivo, Huawei, OnePlus, Realme) fecham apps em segundo plano de forma agressiva. Para o agente continuar trabalhando com o app fora da tela, abra as otimizações de bateria e marque o Fluwy como “Sem restrições” / “Não otimizar”, e, se o seu aparelho tiver, ligue o “Início automático” (autostart) do Fluwy. Sem isso, o sistema pode encerrar as tarefas quando a tela desliga."),
     )
 }

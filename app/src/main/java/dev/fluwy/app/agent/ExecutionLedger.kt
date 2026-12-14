@@ -23,7 +23,7 @@ object ExecutionLedger {
         val startedAt: Long, val endedAt: Long? = null, val result: String = "", val ops: List<Op> = emptyList(),
         // Observabilidade (RunTrace): metadados da execução, sem conteúdo. Defaults mantêm runs antigos legíveis.
         val agentId: String = "", val tokensIn: Long = 0, val tokensOut: Long = 0,
-        val costUsd: Double = 0.0, val stopReason: String = "",
+        val costUsd: Double = 0.0, val stopReason: String = "", val model: String = "",
     )
 
     /** Ferramentas de leitura cujo resultado pode ser reaproveitado na mesma execução (mesmos argumentos). */
@@ -86,6 +86,7 @@ object ExecutionLedger {
         tokensOut: Long? = null,
         costUsd: Double? = null,
         stopReason: String? = null,
+        model: String? = null,
     ) {
         val r = live[sessionId] ?: return
         live[sessionId] = r.copy(
@@ -94,6 +95,7 @@ object ExecutionLedger {
             tokensOut = tokensOut?.takeIf { it > 0 } ?: r.tokensOut,
             costUsd = costUsd?.takeIf { it > 0 } ?: r.costUsd,
             stopReason = stopReason?.takeIf { it.isNotBlank() } ?: r.stopReason,
+            model = model?.takeIf { it.isNotBlank() } ?: r.model,
         )
     }
 
@@ -107,8 +109,9 @@ object ExecutionLedger {
         tokensOut: Long? = null,
         costUsd: Double? = null,
         stopReason: String? = null,
+        model: String? = null,
     ) {
-        annotate(sessionId, agentId, tokensIn, tokensOut, costUsd, stopReason)
+        annotate(sessionId, agentId, tokensIn, tokensOut, costUsd, stopReason, model)
         val r = live[sessionId] ?: return
         val done = r.copy(state = state, endedAt = System.currentTimeMillis(), result = result.take(400))
         persist(done)

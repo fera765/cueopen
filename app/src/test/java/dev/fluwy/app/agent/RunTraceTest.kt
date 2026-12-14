@@ -59,6 +59,20 @@ class RunTraceTest {
         assertEquals(2.25, recorded.costUsd, 0.0001)
     }
 
+    @Test fun estimativaUsaPrecoPorModeloQuandoCustoAusente() {
+        // Sem custo no ledger (costUsd == 0), a estimativa usa o preço por milhão (que o chamador resolve pelo run.model).
+        assertEquals("", run().model) // novo campo Run.model tem default vazio (runs antigos continuam legíveis)
+        val semCusto = run(costUsd = 0.0).copy(model = "anthropic/claude")
+        assertEquals("anthropic/claude", semCusto.model)
+        val estimado = RunTrace.fromRun(semCusto, pricePerMillionIn = 3.0, pricePerMillionOut = 15.0)
+        assertEquals(10.5, estimado.costUsd, 0.0001) // 1M×3 + 0,5M×15
+        // Com custo já registrado, a estimativa por preço do modelo é ignorada.
+        val registrado = RunTrace.fromRun(semCusto.copy(costUsd = 2.25), pricePerMillionIn = 3.0, pricePerMillionOut = 15.0)
+        assertEquals(2.25, registrado.costUsd, 0.0001)
+        // Sem preço (modelo fora do catálogo): custo estimado fica 0, sem explodir.
+        assertEquals(0.0, RunTrace.fromRun(semCusto).costUsd, 0.0001)
+    }
+
     @Test fun motivo_de_parada_por_estado_e_explicito() {
         assertEquals("erro", RunTrace.fromRun(run(state = "ERROR")).stopReason)
         assertEquals("em_andamento", RunTrace.fromRun(run(state = "RUNNING")).stopReason)

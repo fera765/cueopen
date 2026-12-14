@@ -102,11 +102,24 @@ object Scheduler {
     }
 }
 
+/** Palavras que, no título, sugerem que a conversa é sobre marcar compromisso/evento (candidata AGENDA). */
+private val AGENDA_HINTS = listOf("agenda", "reunião", "reuniao", "evento", "compromisso", "marcar", "agendar", "calendário", "calendario")
+
+/** Título derivado (curto) a partir da primeira mensagem do usuário, para sessões sem título (candidata ORGANIZAR). */
+private fun derivedTitle(s: dev.fluwy.app.data.Session): String {
+    val first = s.items.filterIsInstance<dev.fluwy.app.data.ChatItem.User>().firstOrNull()?.text?.trim().orEmpty()
+    return first.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().trim().take(48).ifBlank { "Conversa sem título" }
+}
+
 /**
  * Candidatas proativas levantadas deterministicamente da revisão de sessões (sem chamada ao modelo,
- * custo zero de tokens). Só duas, ambas reversíveis e de baixo risco:
- * - decisão esperando há mais de 12 h → lembrete (notificação);
- * - tarefa travada em erro → rascunho de investigação (nota desativada na base de conhecimento).
+ * custo zero de tokens). Todas reversíveis e de baixo risco:
+ * - LEMBRETE: decisão esperando há mais de 12 h → notificação;
+ * - RASCUNHO: tarefa travada em erro → rascunho de investigação (nota desativada na base de conhecimento);
+ * - ORGANIZAR: sessão sem título com conteúdo → definir um título derivado da 1ª mensagem (reversível: volta a vazio);
+ * - ARQUIVO: sessão DONE antiga sem cópia → snapshot em KnowledgeItem desativado (padrão do RASCUNHO);
+ * - AGENDA: conversa sobre compromisso sem nota de agenda → rascunho de agenda desativado (NUNCA cria evento real).
+ * PESQUISA não entra: exige modelo/tokens e não é reversível, então só é proposta (ver ProactiveMaestro.Category.PESQUISA).
  * O id carrega sessão + updatedAt: a mesma situação não é tratada duas vezes, e uma mudança
  * nova na sessão gera candidata nova. Quem decide executar/propor é a política do dev.fluwy.app.agent.ProactiveMaestro.
  */
@@ -116,30 +129,47 @@ private fun proactiveCandidates(app: FluwyApp, now: Long = now()): List<dev.fluw
             !s.webApiBuilder && !s.connectorBuilder && !s.scriptBuilder &&
             !s.title.startsWith("[Worker ", ignoreCase = true) && !s.title.startsWith("[Workflow]")
     }
+    val knowledgeTitles = app.store.state.value.knowledge.map { it.title }.toSet()
+    fun cand(prefix: String, s: dev.fluwy.app.data.Session, category: dev.fluwy.app.agent.ProactiveMaestro.Category, title: String, reason: String) =
+        dev.fluwy.app.agent.ProactiveMaestro.Candidate("$prefix:${s.id}:${s.updatedAt}", category.id, title, reason)
+
     val waiting = sessions
         .filter { it.status == dev.fluwy.app.data.SessionStatus.WAITING_USER && now - it.updatedAt >= 12 * 3_600_000L }
         .sortedBy { it.updatedAt }
-        .map { s ->
-            dev.fluwy.app.agent.ProactiveMaestro.Candidate(
-                id = "lembrete:${s.id}:${s.updatedAt}",
-                category = dev.fluwy.app.agent.ProactiveMaestro.Category.LEMBRETE.id,
-                title = "Lembrar da decisão pendente em “${s.title.ifBlank { "Sem título" }}”",
-                reason = "A conversa está esperando a sua decisão há mais de 12 horas.",
-            )
-        }
+        .map { s -> cand("lembrete", s, dev.fluwy.app.agent.ProactiveMaestro.Category.LEMBRETE,
+            "Lembrar da decisão pendente em “${s.title.ifBlank { "Sem título" }}”",
+            "A conversa está esperando a sua decisão há mais de 12 horas.") }
     val stuck = sessions
         .filter { it.status == dev.fluwy.app.data.SessionStatus.ERROR }
         .sortedBy { it.updatedAt }
-        .map { s ->
-            dev.fluwy.app.agent.ProactiveMaestro.Candidate(
-                id = "rascunho:${s.id}:${s.updatedAt}",
-                category = dev.fluwy.app.agent.ProactiveMaestro.Category.RASCUNHO.id,
-                title = "Rascunho de investigação de “${s.title.ifBlank { "Sem título" }}”",
-                reason = "A tarefa travou em erro; deixo um rascunho desativado com o contexto para você revisar.",
-            )
-        }
-    return (waiting + stuck).take(10)
+        .map { s -> cand("rascunho", s, dev.fluwy.app.agent.ProactiveMaestro.Category.RASCUNHO,
+            "Rascunho de investigação de “${s.title.ifBlank { "Sem título" }}”",
+            "A tarefa travou em erro; deixo um rascunho desativado com o contexto para você revisar.") }
+    val untitled = sessions
+        .filter { it.title.isBlank() && it.items.any { i -> i is dev.fluwy.app.data.ChatItem.User } }
+        .sortedBy { it.updatedAt }
+        .map { s -> cand("organizar", s, dev.fluwy.app.agent.ProactiveMaestro.Category.ORGANIZAR,
+            "Dar um título para a conversa sem nome",
+            "A conversa está sem título; derivo um da primeira mensagem (dá para apagar depois).") }
+    val archivable = sessions
+        .filter { it.status == dev.fluwy.app.data.SessionStatus.DONE && now - it.updatedAt >= 7 * 24 * 3_600_000L &&
+            "Arquivo — ${s0Title(it)}" !in knowledgeTitles }
+        .sortedBy { it.updatedAt }
+        .map { s -> cand("arquivo", s, dev.fluwy.app.agent.ProactiveMaestro.Category.ARQUIVO,
+            "Arquivar cópia de “${s.title.ifBlank { "Sem título" }}”",
+            "Conversa concluída há mais de 7 dias sem cópia; guardo um snapshot desativado na base de conhecimento.") }
+    val agenda = sessions
+        .filter { s -> AGENDA_HINTS.any { s.title.contains(it, ignoreCase = true) } &&
+            "Rascunho de agenda — ${s.title.ifBlank { "Sem título" }}" !in knowledgeTitles }
+        .sortedBy { it.updatedAt }
+        .map { s -> cand("agenda", s, dev.fluwy.app.agent.ProactiveMaestro.Category.AGENDA,
+            "Preparar rascunho de agenda de “${s.title.ifBlank { "Sem título" }}”",
+            "A conversa fala de compromisso; deixo um rascunho de agenda desativado (não crio evento de verdade).") }
+    return (waiting + stuck + untitled + archivable + agenda).take(10)
 }
+
+/** Título usado para a cópia de arquivo de uma sessão (precisa bater com o executor de ARQUIVO). */
+private fun s0Title(s: dev.fluwy.app.data.Session): String = s.title.ifBlank { "Sem título" }
 
 /**
  * Executor conservador do maestro: só as duas ações reversíveis de [proactiveCandidates], e só
@@ -191,6 +221,58 @@ private fun executeProactive(
                 )
             )
             dev.fluwy.app.agent.ProactiveMaestro.Outcome(true, summary = "Rascunho salvo desativado na base de conhecimento.")
+        }
+        dev.fluwy.app.agent.ProactiveMaestro.Category.ORGANIZAR -> {
+            // Reversível: só dá nome a quem está sem título; se já tem, não mexe. Desfazer = apagar o título.
+            if (session.title.isNotBlank())
+                return dev.fluwy.app.agent.ProactiveMaestro.Outcome(true, summary = "A conversa já tinha título; não mexi.")
+            val novo = derivedTitle(session)
+            app.store.editSession(session.id) { if (it.title.isBlank()) it.copy(title = novo) else it }
+            dev.fluwy.app.agent.ProactiveMaestro.Outcome(true, summary = "Título definido: “$novo” (dá para apagar quando quiser).")
+        }
+        dev.fluwy.app.agent.ProactiveMaestro.Category.ARQUIVO -> {
+            // Reversível: cópia desativada na base de conhecimento (nunca entra no contexto); desfazer = apagar.
+            val title = "Arquivo — ${s0Title(session)}"
+            if (app.store.state.value.knowledge.any { it.title == title })
+                return dev.fluwy.app.agent.ProactiveMaestro.Outcome(true, summary = "Cópia já existia; não dupliquei.")
+            val snapshot = session.items.takeLast(40)
+                .mapNotNull { i ->
+                    when (i) {
+                        is dev.fluwy.app.data.ChatItem.User -> "Você: " + i.text.take(300)
+                        is dev.fluwy.app.data.ChatItem.Assistant -> "Fluwy: " + i.text.take(300)
+                        else -> null
+                    }
+                }.joinToString("\n")
+            app.store.upsertKnowledge(
+                dev.fluwy.app.data.KnowledgeItem(
+                    title = title,
+                    content = buildString {
+                        append("Cópia de arquivo criada pelo Fluwy proativo (desativada: não entra no contexto até você ativar).\n\n")
+                        append("Conversa concluída: ").append(s0Title(session)).append('\n')
+                        if (snapshot.isNotBlank()) append('\n').append(snapshot)
+                    },
+                    enabled = false,
+                )
+            )
+            dev.fluwy.app.agent.ProactiveMaestro.Outcome(true, summary = "Snapshot arquivado desativado na base de conhecimento.")
+        }
+        dev.fluwy.app.agent.ProactiveMaestro.Category.AGENDA -> {
+            // Reversível e seguro: só uma NOTA de agenda desativada; nunca cria evento real no calendário.
+            val title = "Rascunho de agenda — ${s0Title(session)}"
+            if (app.store.state.value.knowledge.any { it.title == title })
+                return dev.fluwy.app.agent.ProactiveMaestro.Outcome(true, summary = "Rascunho de agenda já existia; não dupliquei.")
+            app.store.upsertKnowledge(
+                dev.fluwy.app.data.KnowledgeItem(
+                    title = title,
+                    content = buildString {
+                        append("Rascunho de agenda criado pelo Fluwy proativo (desativado; NÃO é um evento real no calendário).\n\n")
+                        append("Conversa: ").append(s0Title(session)).append('\n')
+                        append("\nPróximos passos sugeridos: abrir a conversa, confirmar data/hora e, só então, criar o evento de verdade.")
+                    },
+                    enabled = false,
+                )
+            )
+            dev.fluwy.app.agent.ProactiveMaestro.Outcome(true, summary = "Rascunho de agenda salvo desativado (sem criar evento).")
         }
         else -> dev.fluwy.app.agent.ProactiveMaestro.Outcome(false, summary = "Ainda não tenho um executor seguro para essa categoria; fica como proposta.")
     }

@@ -307,6 +307,7 @@ class AgentRunner(
                     ExecutionLedger.end(
                         sessionId, st?.status?.name ?: "STOPPED", lastAns?.text.orEmpty(),
                         agentId = st?.agentId,
+                        model = st?.modelUsed?.takeIf { it.isNotBlank() } ?: store.settings.model,
                         tokensIn = ((st?.tokensIn ?: markIn) - markIn).coerceAtLeast(0),
                         tokensOut = ((st?.tokensOut ?: markOut) - markOut).coerceAtLeast(0),
                         costUsd = ((st?.costUsd ?: markCost) - markCost).coerceAtLeast(0.0),

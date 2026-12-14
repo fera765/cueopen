@@ -36,7 +36,11 @@ object ProactiveMaestro {
         ORGANIZAR("organizar", "Organizar e arrumar"),
         LEMBRETE("lembrete", "Criar lembretes"),
         RASCUNHO("rascunho", "Preparar rascunhos"),
-        PESQUISA("pesquisa", "Pesquisar e resumir"),
+
+        /** Pesquisar e resumir. **Só propõe, nunca executa sozinho:** uma pesquisa real exige chamar o modelo
+         *  (consome tokens imprevisíveis) e não é reversível, então não há executor determinístico seguro —
+         *  o maestro sempre a devolve como proposta para a sua aprovação, mesmo liberada nas permissões. */
+        PESQUISA("pesquisa", "Pesquisar e resumir (só propõe)"),
         ARQUIVO("arquivo", "Arquivar cópias e backups"),
         AGENDA("agenda", "Preparar agenda (sem confirmar)");
 
@@ -111,6 +115,8 @@ object ProactiveMaestro {
             return Decision.Propose(candidate, "Risco ${if (candidate.risk == Risk.MEDIUM) "médio" else "alto"}: só executo sozinho o que é de baixo risco.")
         val category = Category.of(candidate.category)
             ?: return Decision.Propose(candidate, "Categoria “${candidate.category}” não é liberável para ação proativa.")
+        if (category == Category.PESQUISA)
+            return Decision.Propose(candidate, "Pesquisa exige o modelo e não é reversível: só proponho, nunca executo sozinho.")
         if (!permission.enabled || category !in permission.allowed)
             return Decision.Propose(candidate, "Fora das permissões que você registrou para o Fluwy proativo.")
         if (usage.actions >= permission.maxActionsPerDay)
@@ -213,13 +219,22 @@ object ProactiveMaestro {
         return Brief(headline, sb.toString().trim(), needsDecision = decision.isNotEmpty() || stuck.isNotEmpty())
     }
 
-    // Uso proativo do dia em memória (reinicia com o app; persistir é ponto de integração nas Settings).
-    private var usageDay: String = ""
-    private var usageToday = Usage()
-    private val handledIds = mutableSetOf<String>()
+    /** Teto de ids já tratados que guardamos nas Settings (anti-repetição) — os mais recentes vencem. */
+    const val MAX_HANDLED_IDS = 200
 
     private fun dayKey(now: Long): String =
         java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(now))
+
+    /** Estado diário do uso proativo: uso acumulado e ids já tratados, para o dia [day]. */
+    data class DailyState(val day: String, val usage: Usage, val handled: Set<String>)
+
+    /**
+     * Carrega o uso do dia a partir do que está persistido (Settings). Mesmo dia: mantém uso e ids tratados;
+     * dia diferente (ou primeiro uso): zera tudo. Função pura — não toca em I/O — para ser testável.
+     */
+    fun carryOver(savedDay: String, savedActions: Int, savedTokens: Long, savedHandled: Collection<String>, today: String): DailyState =
+        if (today == savedDay) DailyState(today, Usage(savedActions, savedTokens), savedHandled.toSet())
+        else DailyState(today, Usage(), emptySet())
 
     /**
      * Chamado pelo loop periódico. Respeita a cadência e o opt-in; posta o brief no chat do Fluwy e notifica.
@@ -250,7 +265,10 @@ object ProactiveMaestro {
         if (candidates.isNotEmpty()) {
             synchronized(this) {
                 val day = dayKey(now)
-                if (day != usageDay) { usageDay = day; usageToday = Usage(); handledIds.clear() }
+                // Uso do dia persistido nas Settings; reseta quando o dia virou (lógica pura em carryOver).
+                val carried = carryOver(cfg.proactiveUsageDay, cfg.proactiveUsageActions, cfg.proactiveUsageTokens, cfg.proactiveHandledIds, day)
+                var usageToday = carried.usage
+                val handledIds = carried.handled.toMutableSet()
                 for (decision in plan(candidates, permission, usageToday, handledIds)) {
                     val c = decision.candidate
                     when (decision) {
@@ -275,6 +293,16 @@ object ProactiveMaestro {
                             }
                         }
                     }
+                }
+                // Grava o uso do dia e os ids tratados (limitados aos mais recentes) de volta nas Settings.
+                val handledList = handledIds.toList().takeLast(MAX_HANDLED_IDS)
+                app.store.updateSettings {
+                    it.copy(
+                        proactiveUsageDay = day,
+                        proactiveUsageActions = usageToday.actions,
+                        proactiveUsageTokens = usageToday.tokens,
+                        proactiveHandledIds = handledList,
+                    )
                 }
             }
         }

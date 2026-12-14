@@ -388,6 +388,8 @@ internal fun InstallConnectorCard(s: ChatItem.Step, sessionId: String?, nav: and
 @Composable
 internal fun ExecutionsDialog(sessionId: String, onDismiss: () -> Unit) {
     val c = Fluwy.c
+    val ctx = LocalContext.current
+    val app = dev.fluwy.app.FluwyApp.instance
     val runs = remember { dev.fluwy.app.agent.ExecutionLedger.history(sessionId).reversed() }
     val fmt = remember { java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.getDefault()) }
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Execuções") }, text = {
@@ -411,7 +413,25 @@ internal fun ExecutionsDialog(sessionId: String, onDismiss: () -> Unit) {
                 }
             }
         }
-    }, confirmButton = { TextButton(onDismiss) { Text("Fechar") } })
+    }, confirmButton = { TextButton(onDismiss) { Text("Fechar") } },
+    dismissButton = {
+        if (runs.isNotEmpty()) TextButton({
+            // Monta os traces (metadados, sem conteúdo); sem custo registrado, estima pelo preço do modelo da execução.
+            val traces = runs.map { r ->
+                val price = if (r.costUsd == 0.0) dev.fluwy.app.llm.ModelPricing.priceFor(app.store, r.model) else null
+                dev.fluwy.app.agent.RunTrace.fromRun(
+                    r,
+                    pricePerMillionIn = price?.first ?: 0.0,
+                    pricePerMillionOut = price?.second ?: 0.0,
+                )
+            }
+            val json = dev.fluwy.app.agent.RunTrace.exportJson(traces)
+            val send = Intent(Intent.ACTION_SEND).setType("application/json")
+                .putExtra(Intent.EXTRA_SUBJECT, "Traces de execução do Fluwy")
+                .putExtra(Intent.EXTRA_TEXT, json)
+            runCatching { ctx.startActivity(Intent.createChooser(send, "Exportar traces")) }
+        }) { Text("Exportar traces", color = c.accent) }
+    })
 }
 
 /** Enquanto a resposta em áudio é gerada (no lugar do card da ferramenta). */
