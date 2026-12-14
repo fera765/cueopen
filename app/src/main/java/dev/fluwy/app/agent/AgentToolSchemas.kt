@@ -796,6 +796,13 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
                 put("hint", str("Dica ou placeholder opcional, ex.: começa com sk_"))
             }, listOf("name", "label")))
         }, listOf("fields")))
+    add(tool("request_tools",
+        "Pede ao usuário a liberação de um grupo de ferramentas (group) ou de uma ferramenta avulsa (tool) que está fora do seu escopo. Cria um card para o usuário decidir; nada é concedido sem o 'sim' dele. Use só quando faltar algo essencial para a tarefa e continue com o que já tem enquanto aguarda.",
+        buildJsonObject {
+            put("group", str("Grupo de ferramentas pedido (opcional), ex.: channels, connectors"))
+            put("tool", str("Ferramenta avulsa pedida (opcional), ex.: mcp_... ou uic_..."))
+            put("reason", str("Por que isso é necessário para a tarefa, em uma frase"))
+        }))
     add(tool("finish", dev.fluwy.app.prompts.Prompts.render("tool.finish"), buildJsonObject {
         put("summary", str("Resumo do resultado: o que foi feito e o que o usuário recebe")); put("files", strArray("Caminhos dos arquivos entregues"))
     }, listOf("summary")))

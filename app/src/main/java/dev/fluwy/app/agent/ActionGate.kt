@@ -1,5 +1,9 @@
 package dev.fluwy.app.agent
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import java.text.Normalizer
 
 /**
@@ -41,6 +45,13 @@ object ActionGate {
 
     fun isHighRisk(category: Category, bulk: Boolean = false): Boolean =
         category in HIGH_RISK || (bulk && category == Category.SEND)
+
+    /**
+     * Política "Liberada" (POLICY_ALLOW) de conector só pode pular o card quando a ação NÃO é alto risco.
+     * Rotineiro (category null) ou categoria sem alto risco: pode seguir sem card. Alto risco: sempre pede.
+     */
+    fun mcpBypassAllowed(category: Category?, bulk: Boolean = false): Boolean =
+        category == null || !isHighRisk(category, bulk)
 
     /** Política efetiva: bloqueio vence tudo; alto risco sempre pergunta; o resto segue modo/categorias. */
     fun policy(mode: String?, confirm: List<String>?, block: List<String>?, category: Category, bulk: Boolean = false): Policy = when {
@@ -148,4 +159,29 @@ object ActionGate {
         if ((tool == "browser_click" || tool == "device_accessibility_click") && !label.isNullOrBlank())
             "$tool|${host.orEmpty()}|${norm(label).trim().take(80)}"
         else "$tool|$normArgs"
+
+    /**
+     * Chaves de confirmação do modelo que NÃO entram na chave da aprovação: a chamada "sem confirmed"
+     * e a "confirmed=true" são a MESMA ação e devem casar com o mesmo card (senão o 2º disparo gera um
+     * segundo card).
+     */
+    val APPROVAL_IGNORED_ARGS: Set<String> = setOf("confirmed", "confirm")
+
+    /**
+     * Canoniza os argumentos JSON para a chave de aprovação (chaves ordenadas), REMOVENDO do objeto de
+     * topo as chaves de confirmação do modelo ([APPROVAL_IGNORED_ARGS]). Assim a chamada "sem confirmed"
+     * e a "confirmed=true" produzem a mesma chave e casam com o mesmo card. Pura/testável (JVM).
+     */
+    fun approvalArgs(rawArgsJson: String): String {
+        fun canon(e: JsonElement): String = when (e) {
+            is JsonObject -> e.entries.sortedBy { it.key }.joinToString(",", "{", "}") { "\"" + it.key + "\":" + canon(it.value) }
+            is JsonArray -> e.joinToString(",", "[", "]") { canon(it) }
+            else -> e.toString()
+        }
+        return runCatching {
+            val el = Json.parseToJsonElement(rawArgsJson)
+            val cleaned = if (el is JsonObject) JsonObject(el.filterKeys { it !in APPROVAL_IGNORED_ARGS }) else el
+            canon(cleaned)
+        }.getOrElse { rawArgsJson.trim() }
+    }
 }

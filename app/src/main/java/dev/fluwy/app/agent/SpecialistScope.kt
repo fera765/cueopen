@@ -39,7 +39,7 @@ object SpecialistScope {
     val NEVER_GROUPS: Set<String> = setOf("agents", "build", "self", "skills", "connector_builder", "app")
 
     /** Ferramentas de controle sempre presentes para o worker reportar e encerrar. */
-    val CONTROL_TOOLS: Set<String> = setOf("finish", "ask_user", "update_plan", "complete_step", "skill_load", "section_done", "team_peer_message")
+    val CONTROL_TOOLS: Set<String> = setOf("finish", "ask_user", "update_plan", "complete_step", "skill_load", "section_done", "team_peer_message", "request_tools")
 
     /** Grupos padrão de um especialista sem declaração própria: trabalho de leitura/produção, sem dinheiro/aparelho/agenda. */
     val DEFAULT_GROUPS: Set<String> = setOf("core", "files_extra", "plan", "memory", "browser", "web_extra", "ui", "pages")

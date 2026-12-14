@@ -288,6 +288,23 @@ sealed class ChatItem {
         val suggestAuto: Boolean = false,
     ) : ChatItem()
 
+    /**
+     * Pedido de ampliação de escopo do especialista/worker (SpecialistScope.ExpansionRequest):
+     * o worker pede um grupo ou ferramenta extra e o pai/usuário decide no card. O modelo nunca
+     * se auto-concede: a concessão só vale com aprovação humana registrada.
+     */
+    @Serializable
+    data class ExpansionRequest(
+        override val id: String = newId(),
+        override val time: Long = now(),
+        val sessionId: String,
+        val group: String? = null,
+        val tool: String? = null,
+        val reason: String = "",
+        /** pending | approved | denied */
+        val state: String = "pending",
+    ) : ChatItem()
+
     @Serializable
     data class Error(
         override val id: String = newId(),
@@ -295,6 +312,16 @@ sealed class ChatItem {
         val text: String,
     ) : ChatItem()
 }
+
+/** Registro de auditoria de uma concessão de escopo aprovada pela pessoa para um especialista/worker. */
+@Serializable
+data class ScopeGrant(
+    val at: Long,
+    val by: String,
+    val group: String? = null,
+    val tool: String? = null,
+    val reason: String = "",
+)
 
 @Serializable
 data class SelectOption(val id: String, val label: String, val sub: String = "")
@@ -317,7 +344,16 @@ data class QuestionSpec(
 data class SecureField(val name: String, val label: String, val type: String = "password", val required: Boolean = true, val hint: String = "")
 
 @Serializable
-data class PlanPhase(val title: String, val done: Boolean = false)
+data class PlanPhase(
+    val title: String,
+    val done: Boolean = false,
+    /** Critério objetivo de "pronto" desta fase (o que comprova que ela foi concluída). */
+    val criterion: String = "",
+    /** Índices de fases das quais esta depende (devem estar concluídas antes). */
+    val dependsOn: List<Int> = emptyList(),
+    /** Evidência registrada da conclusão (arquivo, link, resultado). */
+    val evidence: String = "",
+)
 
 /** Mensagem crua no formato OpenAI/OpenRouter, preservada para continuar a conversa. */
 @Serializable
@@ -388,6 +424,12 @@ data class Session(
     val toolLedger: ToolLedger = ToolLedger(),
     /** Chat do estúdio de vídeo (Fluwy Video): recebe a persona do HyperFrames, header e splash. Chat comum no mais. */
     val videoMode: Boolean = false,
+    /** Grupos de ferramentas concedidos a este especialista/worker por aprovação humana (ampliação de escopo). */
+    val grantedGroups: List<String> = emptyList(),
+    /** Ferramentas avulsas concedidas a este especialista/worker por aprovação humana. */
+    val grantedTools: List<String> = emptyList(),
+    /** Auditoria das concessões de escopo aprovadas (quem, quando, o quê, por quê). */
+    val scopeGrants: List<ScopeGrant> = emptyList(),
 )
 
 /** Alvo único de um chat de "edição com IA": [kind] = webapi|skill|workflow|connector; [id] = slug/nome/id. */
@@ -704,6 +746,14 @@ data class Settings(
     /** Orçamento diário do maestro proativo: ações executadas e tokens gastos por dia. */
     val proactiveMaxActionsPerDay: Int = 3,
     val proactiveMaxTokensPerDay: Long = 50_000,
+    /** Dia (yyyy-MM-dd) do orçamento proativo em curso; zera os contadores quando muda. */
+    val proactiveUsageDay: String = "",
+    /** Ações do maestro proativo já executadas no dia corrente. */
+    val proactiveUsageActions: Int = 0,
+    /** Tokens gastos pelo maestro proativo no dia corrente. */
+    val proactiveUsageTokens: Long = 0,
+    /** Ids de itens/sessões que o maestro proativo já tratou (para não repetir). */
+    val proactiveHandledIds: List<String> = emptyList(),
     /** Modelo de transcrição de áudio (endpoint OpenAI-compatível /audio/transcriptions). Ex.: "whisper-1" (OpenAI),
      *  "whisper-large-v3" (Groq). Usado pela ferramenta transcribe_audio do agente. */
     val sttModel: String = "whisper-1",

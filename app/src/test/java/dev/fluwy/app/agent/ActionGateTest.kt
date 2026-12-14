@@ -111,4 +111,31 @@ class ActionGateTest {
         org.junit.Assert.assertEquals(ActionGate.Policy.ASK, ActionGate.policy("ask", listOf("send"), null, cat))
         org.junit.Assert.assertEquals(ActionGate.Policy.ASK, ActionGate.policy("auto", listOf("purchase"), null, cat))
     }
+
+    // Item 2 — POLICY_ALLOW ("Liberada") só pula o card quando NÃO é alto risco.
+    @Test fun mcpAllowBypassaRotineiro() {
+        // Rotineiro: sem categoria sensível, ou categoria de envio simples (não alto risco).
+        assertTrue(ActionGate.mcpBypassAllowed(null, bulk = false))
+        assertTrue(ActionGate.mcpBypassAllowed(Category.SEND, bulk = false))
+    }
+
+    @Test fun mcpAllowNaoBypassaAltoRisco() {
+        // Alto risco nunca é liberado pelo "Liberada": segue sempre para o card.
+        assertFalse(ActionGate.mcpBypassAllowed(Category.PURCHASE, bulk = false))
+        assertFalse(ActionGate.mcpBypassAllowed(Category.TRANSFER, bulk = false))
+        assertFalse(ActionGate.mcpBypassAllowed(Category.DELETE, bulk = false))
+        assertFalse(ActionGate.mcpBypassAllowed(Category.ACCOUNT, bulk = false))
+        // Envio em massa também é alto risco.
+        assertFalse(ActionGate.mcpBypassAllowed(Category.SEND, bulk = true))
+    }
+
+    // Item 3 — a chave de aprovação ignora o `confirmed` afirmado pelo modelo (card único).
+    @Test fun approvalKeyIgnoraConfirmed() {
+        val semConfirmed = ActionGate.approvalKey("mcp_x__pay", ActionGate.approvalArgs("{\"x\":1}"), null, null)
+        val comConfirmed = ActionGate.approvalKey("mcp_x__pay", ActionGate.approvalArgs("{\"x\":1,\"confirmed\":true}"), null, null)
+        assertEquals(semConfirmed, comConfirmed)
+        // `confirm` também é ignorado; outros argumentos continuam diferenciando a chave.
+        assertEquals(semConfirmed, ActionGate.approvalKey("mcp_x__pay", ActionGate.approvalArgs("{\"x\":1,\"confirm\":false}"), null, null))
+        org.junit.Assert.assertNotEquals(semConfirmed, ActionGate.approvalKey("mcp_x__pay", ActionGate.approvalArgs("{\"x\":2}"), null, null))
+    }
 }

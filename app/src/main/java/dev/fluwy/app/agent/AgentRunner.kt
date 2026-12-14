@@ -500,7 +500,9 @@ class AgentRunner(
         // Política por ferramenta do conector (como no Executor): "ask" sempre pede aprovação; "allow" nunca pede
         // (decisão registrada pelo usuário em Conectores › Permissões, não afirmação do modelo).
         val mcpPolicy = if (call.name.startsWith("mcp_")) dev.fluwy.app.connectors.Connectors.policyFor(store, call.name) else null
-        if (mcpPolicy == dev.fluwy.app.connectors.Connectors.POLICY_ALLOW) return null
+        // POLICY_ALLOW ("Liberada") NÃO é mais atalho antes de classificar: uma ferramenta MCP de alto
+        // risco marcada como liberada continuava passando sem card. A decisão de bypass agora é tomada
+        // DEPOIS de classificar (ver ActionGate.mcpBypassAllowed), e só o rotineiro escapa do card.
         // Sem atalho para o modo "auto": alto risco (transferência, compra/pagamento, exclusão,
         // conta e envio em massa) sempre passa pelo ActionGate e pede aprovação humana registrada.
         // O rotineiro continua automático — quem decide é ActionGate.policy, depois de classificar.
@@ -555,8 +557,10 @@ class AgentRunner(
         val policy = ActionGate.policy(agent?.confirmMode, agent?.confirmCategories, agent?.blockCategories, category, bulk)
         if (policy == ActionGate.Policy.BLOCK)
             return ToolResult(dev.fluwy.app.prompts.Prompts.render("gate.blocked", mapOf<String, Any?>("category" to category.label)))
+        // "Liberada" só pula o card quando NÃO é alto risco; alto risco liberado segue sempre para o card.
+        if (mcpPolicy == dev.fluwy.app.connectors.Connectors.POLICY_ALLOW && ActionGate.mcpBypassAllowed(category, bulk)) return null
         if (mcpPolicy != dev.fluwy.app.connectors.Connectors.POLICY_ASK && policy == ActionGate.Policy.AUTO) return null
-        val key = ActionGate.approvalKey(call.name, normArgs(call.argsJson), label, host)
+        val key = ActionGate.approvalKey(call.name, ActionGate.approvalArgs(call.argsJson), label, host)
         val now = System.currentTimeMillis()
         val recent = sess.items.filterIsInstance<ChatItem.Approval>()
             .filter { it.callKey == key && now - it.time < ActionGate.DECISION_TTL_MS }

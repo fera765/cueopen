@@ -102,6 +102,14 @@ fun TimelineItem(item: ChatItem, onOpenComputer: (String) -> Unit, onOpenMedia: 
         is ChatItem.SecureForm -> SecureFormCard(item, sessionId)
         is ChatItem.Approval -> ApprovalCard(item, sessionId)
         is ChatItem.SectionSetup -> SectionSetupCard(item, sessionId, nav)
+        is ChatItem.ExpansionRequest -> InfoRow(
+            Icons.Rounded.ErrorOutline,
+            "Pedido de ampliação de escopo do especialista" +
+                (item.group?.let { " · grupo $it" } ?: "") + (item.tool?.let { " · ferramenta $it" } ?: "") +
+                (if (item.reason.isNotBlank()) ": ${item.reason}" else "") +
+                (if (item.state == "approved") " (aprovado)" else ""),
+            Fluwy.c.ink2,
+        )
     }
 }
 

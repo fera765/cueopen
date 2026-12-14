@@ -197,6 +197,7 @@ internal suspend fun AgentRunner.runTool(
         "webapi_get" -> return webApiGet(s("api"))
         "webapi_list", "webapi_call", "webapi_test", "webapi_save", "webapi_probe", "webapi_inspect", "webapi_promote" -> return webApiToolWithPill(sessionId, call.name, a)
         "userscript_test", "userscript_propose" -> return userscriptTool(sessionId, call.name, a)
+        "request_tools" -> return ToolResult(requestExpansion(sessionId, s("group").ifBlank { null }, s("tool").ifBlank { null }, s("reason")))
         "team_review" -> return ToolResult(teamReview(sessionId, s("task_id"), s("verdict"), s("note")))
         "team_message" -> return ToolResult(teamMessage(sessionId, s("agent"), s("message")))
         "team_stop" -> return ToolResult(teamStop(sessionId, s("agent"), s("reason")))

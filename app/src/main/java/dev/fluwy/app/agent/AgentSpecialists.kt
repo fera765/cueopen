@@ -56,8 +56,8 @@ private fun AgentRunner.stepFor(step: ChatItem.Step, role: String, r: QuickSkill
  */
 internal fun AgentRunner.specialistToolScope(
     session: dev.fluwy.app.data.Session,
-    grantedGroups: Set<String> = emptySet(),
-    grantedTools: Set<String> = emptySet(),
+    grantedGroups: Set<String> = session.grantedGroups.toSet(),
+    grantedTools: Set<String> = session.grantedTools.toSet(),
 ): SpecialistScope.ToolScope? {
     if (!SpecialistScope.isSpecialist(session)) return null
     val pkg = SpecialistScope.skillOf(session)
