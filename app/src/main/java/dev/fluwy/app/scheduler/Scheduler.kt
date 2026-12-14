@@ -108,10 +108,9 @@ object Scheduler {
  * - decisão esperando há mais de 12 h → lembrete (notificação);
  * - tarefa travada em erro → rascunho de investigação (nota desativada na base de conhecimento).
  * O id carrega sessão + updatedAt: a mesma situação não é tratada duas vezes, e uma mudança
- * nova na sessão gera candidata nova. Quem decide executar/propor é a política do maestro.
+ * nova na sessão gera candidata nova. Quem decide executar/propor é a política do dev.fluwy.app.agent.ProactiveMaestro.
  */
 private fun proactiveCandidates(app: FluwyApp, now: Long = now()): List<dev.fluwy.app.agent.ProactiveMaestro.Candidate> {
-    val maestro = dev.fluwy.app.agent.ProactiveMaestro
     val sessions = app.store.state.value.sessions.filter { s ->
         !dev.fluwy.app.data.FluwyChat.isFluwy(s.id) && s.sectionId == null && s.squadParentId == null &&
             !s.webApiBuilder && !s.connectorBuilder && !s.scriptBuilder &&
@@ -121,9 +120,9 @@ private fun proactiveCandidates(app: FluwyApp, now: Long = now()): List<dev.fluw
         .filter { it.status == dev.fluwy.app.data.SessionStatus.WAITING_USER && now - it.updatedAt >= 12 * 3_600_000L }
         .sortedBy { it.updatedAt }
         .map { s ->
-            maestro.Candidate(
+            dev.fluwy.app.agent.ProactiveMaestro.Candidate(
                 id = "lembrete:${s.id}:${s.updatedAt}",
-                category = maestro.Category.LEMBRETE.id,
+                category = dev.fluwy.app.agent.ProactiveMaestro.Category.LEMBRETE.id,
                 title = "Lembrar da decisão pendente em “${s.title.ifBlank { "Sem título" }}”",
                 reason = "A conversa está esperando a sua decisão há mais de 12 horas.",
             )
@@ -132,9 +131,9 @@ private fun proactiveCandidates(app: FluwyApp, now: Long = now()): List<dev.fluw
         .filter { it.status == dev.fluwy.app.data.SessionStatus.ERROR }
         .sortedBy { it.updatedAt }
         .map { s ->
-            maestro.Candidate(
+            dev.fluwy.app.agent.ProactiveMaestro.Candidate(
                 id = "rascunho:${s.id}:${s.updatedAt}",
-                category = maestro.Category.RASCUNHO.id,
+                category = dev.fluwy.app.agent.ProactiveMaestro.Category.RASCUNHO.id,
                 title = "Rascunho de investigação de “${s.title.ifBlank { "Sem título" }}”",
                 reason = "A tarefa travou em erro; deixo um rascunho desativado com o contexto para você revisar.",
             )
@@ -153,15 +152,14 @@ private fun executeProactive(
     permission: dev.fluwy.app.agent.ProactiveMaestro.Permission,
     candidate: dev.fluwy.app.agent.ProactiveMaestro.Candidate,
 ): dev.fluwy.app.agent.ProactiveMaestro.Outcome {
-    val maestro = dev.fluwy.app.agent.ProactiveMaestro
-    val category = maestro.Category.of(candidate.category)
+    val category = dev.fluwy.app.agent.ProactiveMaestro.Category.of(candidate.category)
     if (category == null || category !in permission.allowed)
-        return maestro.Outcome(false, summary = "Categoria não liberada nas suas permissões proativas.")
+        return dev.fluwy.app.agent.ProactiveMaestro.Outcome(false, summary = "Categoria não liberada nas suas permissões proativas.")
     val sessionId = candidate.id.split(":").getOrNull(1)
     val session = app.store.state.value.sessions.firstOrNull { it.id == sessionId }
-        ?: return maestro.Outcome(false, summary = "A conversa dessa ação não existe mais.")
+        ?: return dev.fluwy.app.agent.ProactiveMaestro.Outcome(false, summary = "A conversa dessa ação não existe mais.")
     return when (category) {
-        maestro.Category.LEMBRETE -> {
+        dev.fluwy.app.agent.ProactiveMaestro.Category.LEMBRETE -> {
             dev.fluwy.app.notify.NotificationCenter.post(
                 title = "Decisão pendente no Fluwy",
                 text = "“${session.title.ifBlank { "Sem título" }}” está esperando a sua decisão.",
@@ -172,12 +170,12 @@ private fun executeProactive(
                 routeLabel = "Abrir a conversa",
                 perChatFocus = true,
             )
-            maestro.Outcome(true, summary = "Lembrete enviado.")
+            dev.fluwy.app.agent.ProactiveMaestro.Outcome(true, summary = "Lembrete enviado.")
         }
-        maestro.Category.RASCUNHO -> {
+        dev.fluwy.app.agent.ProactiveMaestro.Category.RASCUNHO -> {
             val title = "Rascunho de investigação — ${session.title.ifBlank { "Sem título" }}"
             if (app.store.state.value.knowledge.any { it.title == title })
-                return maestro.Outcome(true, summary = "Rascunho já existia; não dupliquei.")
+                return dev.fluwy.app.agent.ProactiveMaestro.Outcome(true, summary = "Rascunho já existia; não dupliquei.")
             val lastError = session.items.filterIsInstance<dev.fluwy.app.data.ChatItem.Error>()
                 .lastOrNull()?.text?.take(600).orEmpty()
             app.store.upsertKnowledge(
@@ -192,9 +190,9 @@ private fun executeProactive(
                     enabled = false,
                 )
             )
-            maestro.Outcome(true, summary = "Rascunho salvo desativado na base de conhecimento.")
+            dev.fluwy.app.agent.ProactiveMaestro.Outcome(true, summary = "Rascunho salvo desativado na base de conhecimento.")
         }
-        else -> maestro.Outcome(false, summary = "Ainda não tenho um executor seguro para essa categoria; fica como proposta.")
+        else -> dev.fluwy.app.agent.ProactiveMaestro.Outcome(false, summary = "Ainda não tenho um executor seguro para essa categoria; fica como proposta.")
     }
 }
 

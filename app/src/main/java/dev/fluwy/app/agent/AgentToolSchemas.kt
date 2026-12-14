@@ -426,7 +426,7 @@ internal fun AgentRunner.tools(agentIn: AgentProfile?, allowMultiAgent: Boolean 
         put("fact", str("O fato, em uma frase autossuficiente. Pode citar notas relacionadas como [[Título]]"))
         put("scope", buildJsonObject { put("type", "string"); put("enum", buildJsonArray { listOf("global", "agent", "project").forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }); put("description", "global = todos; agent = Agent atual; project = seção/projeto/time explicitamente relacionado") })
         put("tags", strArray("Palavras-chave"))
-        put("title", str("Título curto da nota (2 a 5 palavras), ex.: Tom · design")); put("kind", enumStr("Categoria da nota", MemoryGraph.KINDS))); put("links", strArray("Notas relacionadas já existentes: título ou id (de memory_search)"))
+        put("title", str("Título curto da nota (2 a 5 palavras), ex.: Tom · design")); put("kind", enumStr("Categoria da nota", MemoryGraph.KINDS)); put("links", strArray("Notas relacionadas já existentes: título ou id (de memory_search)"))
     }, listOf("fact")))
     add(tool("notes_read", "Lê o NOTES.md desta tarefa (memória de trabalho escrita com notes_write). Use após uma compactação de contexto para recuperar achados, caminhos e próximos passos. Para fatos de longo prazo use memory_search.", buildJsonObject {}))
     add(tool("knowledge_search", "Busca nos documentos que o usuário cadastrou em Conhecimento (políticas, catálogos, manuais) e devolve os trechos mais relevantes, do mais ao menos relevante. Use quando a resposta depender desse material.", buildJsonObject {
