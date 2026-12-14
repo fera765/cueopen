@@ -108,7 +108,7 @@ class ToolSearchAndRepairTest {
             buildJsonObject { put("type", "function"); put("function", buildJsonObject { put("name", "uic_eduzz_vendas"); put("description", "Lista as vendas da Eduzz") }) },
             buildJsonObject { put("type", "function"); put("function", buildJsonObject { put("name", "mcp_github__create_issue"); put("description", "Create a GitHub issue") }) },
         ))
-        val hits = ToolSearch.search("vendas eduzz", ToolSearch.docs(extra) { loadNameOf(it, setOf("eduzz")) }, 3)
+        val hits = ToolSearch.search("vendas eduzz", ToolSearch.docs(extra, { loadNameOf(it, setOf("eduzz")) }), 3)
         assertEquals("uic_eduzz_vendas", hits.first().name)
         assertEquals("connector:eduzz", hits.first().group)
         assertEquals("mcp:github", loadNameOf("mcp_github__create_issue", emptySet()))
