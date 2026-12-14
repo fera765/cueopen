@@ -875,6 +875,8 @@ class AgentRunner(
         const val NETWORK_MAX_WAIT_MS = 12 * 3_600_000L
         /** Falhas seguidas de file_edit no mesmo arquivo antes de exigir uma releitura. */
         const val MAX_EDIT_FAILS = 2
+        /** Teto de linhas por arquivo: acima disso, file_write/file_edit avisam o agente para dividir o arquivo. */
+        const val MAX_FILE_LINES = 800
         /** Depois disso, um snapshot de browser arquivado é tratado como antigo e não é relido sem pedido explícito. */
         const val STALE_SNAPSHOT_MINUTES = 3L
         const val MEMBER_SLOW_MINUTES = 30L

@@ -160,8 +160,10 @@ internal suspend fun AgentRunner.workspaceTools(inv: ToolInvocation): String? = 
                             val syntaxWarn = SyntaxCheck.problem(target.name, runCatching { target.readText() }.getOrNull())
                                 ?.let { "\n⚠ O arquivo foi salvo, mas está com sintaxe inválida: $it. Corrija antes de usá-lo." }.orEmpty()
                             val lines = target.useLines { it.count() }
+                            val rel = target.relativeTo(root.canonicalFile).path
+                            val tooLong = if (lines > MAX_FILE_LINES) "\n\n" + dev.fluwy.app.prompts.Prompts.render("eng.file_too_long", mapOf("path" to rel, "lines" to lines.toString())) else ""
                             val preview = runCatching { target.useLines { seq -> seq.take(10).joinToString("\n") } }.getOrDefault("")
-                            "OK: ${if (append) "conteúdo acrescentado" else "arquivo salvo"} (${target.relativeTo(root.canonicalFile).path}) — ${target.length()} bytes, $lines linhas.$syntaxWarn\n[Prévia das primeiras 10 linhas]\n$preview"
+                            "OK: ${if (append) "conteúdo acrescentado" else "arquivo salvo"} ($rel) — ${target.length()} bytes, $lines linhas.$syntaxWarn\n[Prévia das primeiras 10 linhas]\n$preview$tooLong"
                         }
                     }
                 }
@@ -213,8 +215,10 @@ internal suspend fun AgentRunner.workspaceTools(inv: ToolInvocation): String? = 
                             editFails.remove(key); noteFileSeen(sessionId, target)
                             val mode = if (result.strategy == "exact") "literal" else "whitespace"
                             val diff = if (mode == "whitespace") runCatching { dev.fluwy.app.files.EditDiff.brief(beforeEdit.second.orEmpty(), target.readText()) }.getOrDefault("") else ""
+                            val editLines = runCatching { target.useLines { it.count() } }.getOrDefault(0)
+                            val tooLong = if (editLines > MAX_FILE_LINES) "\n\n" + dev.fluwy.app.prompts.Prompts.render("eng.file_too_long", mapOf("path" to rel, "lines" to editLines.toString())) else ""
                             "OK: ${target.relativeTo(workspace).path}: ${result.replacements} ocorrência(s) substituída(s) ($mode)." +
-                                (if (diff.isBlank()) "" else "\nold_text diferia do arquivo só em espaços/quebras de linha; confira o resultado:\n$diff")
+                                (if (diff.isBlank()) "" else "\nold_text diferia do arquivo só em espaços/quebras de linha; confira o resultado:\n$diff") + tooLong
                         }
                         }
                     }

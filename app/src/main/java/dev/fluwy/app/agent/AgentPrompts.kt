@@ -414,6 +414,9 @@ internal fun AgentRunner.systemPrompt(
     }.let { base ->
         // Persona HyperFrames: só no chat fixo de vídeo — agente 100% focado em criar vídeo.
         if (session.videoMode) base + "\n\n" + dev.fluwy.app.prompts.Prompts.render("hyperframes.persona") else base
+    }.let { base ->
+        // Convenções de engenharia (estrutura de pastas, DI, git, limite de 800 linhas): chats de trabalho, não os fixos.
+        if (!dev.fluwy.app.data.FluwyChat.isFluwy(session.id) && !session.videoMode) base + "\n\n" + dev.fluwy.app.prompts.Prompts.render("eng.conventions") else base
     }
 }
 
