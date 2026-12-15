@@ -387,8 +387,13 @@ class AgentRunner(
         // Sem internet não é falha do modelo: não gasta as rodadas de retomada e volta sozinho assim que a rede voltar.
         val network = category == dev.fluwy.app.llm.LlmRecovery.Category.NETWORK
         val round = (autoResumeRound[sessionId] ?: 0) + (if (network) 0 else 1)
+        // Modo persistente: esgotadas as rodadas normais, categorias recuperáveis-por-espera (ex.: APP_CAP, que
+        // classifica como RATE_LIMIT) continuam retomando sozinhas com atraso longo, até PERSIST_MAX_ROUNDS;
+        // QUOTA/permanentes ainda retornam null (param de persistentResumeDelayMillis) → fica aguardando o usuário.
         val wait = if (network) NETWORK_RETRY_HINT_MS
-            else dev.fluwy.app.llm.LlmRecovery.autoResumeDelayMillis(round, category) ?: run { autoResumeRound.remove(sessionId); return null }
+            else dev.fluwy.app.llm.LlmRecovery.autoResumeDelayMillis(round, category)
+                ?: persistentResumeDelayMillis(sessionId, category, round)
+                ?: run { autoResumeRound.remove(sessionId); return null }
         if (!network) autoResumeRound[sessionId] = round
         val wakeAt = System.currentTimeMillis() + wait
         store.editSession(sessionId) { it.copy(status = SessionStatus.SLEEPING, wakeAt = wakeAt,

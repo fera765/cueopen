@@ -333,6 +333,7 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
                 if (++steps >= maxSteps) {
                     val partial = truncatedOutput.partialText().trim()
                     if (partial.isNotBlank()) store.addItem(sessionId, ChatItem.Assistant(text = partial, final = false))
+                    if (persistOrWait(sessionId, "resposta cortada no limite de passos")) return
                     store.addItemUnique(sessionId, ChatItem.Error(text = "A resposta foi cortada e o limite de passos foi atingido. Preservei o trecho parcial; envie continuar para retomar."))
                     store.editSession(sessionId) { it.copy(status = SessionStatus.WAITING_USER) }
                     return
@@ -342,6 +343,7 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
             val partial = truncatedOutput.partialText().trim()
             if (partial.isNotBlank()) store.addItem(sessionId, ChatItem.Assistant(text = partial, final = false))
             runCatching { dev.fluwy.app.diag.ErrorLog.log("agent", "Texto LLM truncado sem continuação útil; trecho parcial preservado.", sessionId, "llm") }
+            if (persistOrWait(sessionId, "truncamento repetido sem continuação útil")) return
             store.addItemUnique(sessionId, ChatItem.Error(text = "O modelo repetiu o trecho truncado ou atingiu o limite seguro de continuação. Preservei o texto parcial; envie continuar ou reduza o pedido."))
             store.editSession(sessionId) { it.copy(status = SessionStatus.WAITING_USER) }
             return
@@ -398,6 +400,7 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
                     dev.fluwy.app.prompts.Prompts.render("loop.16", mapOf<String, Any?>("lb" to "{{")))) }
                 if (++steps >= maxSteps) {
                     if (store.session(sessionId)?.continuous == true) { sleepAndWake(sessionId, 60, "pausa após $maxSteps passos"); steps = 0 }
+                    else if (persistOrWait(sessionId, "limite de $maxSteps passos atingido")) return
                     else { store.addItemUnique(sessionId, ChatItem.Error(text = "Limite de $maxSteps passos atingido. Envie \"continue\" para seguir.")); store.editSession(sessionId) { it.copy(status = SessionStatus.WAITING_USER) }; return }
                 }
                 continue
@@ -464,6 +467,8 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
         val resultLong = round.resultLong
         if (repeatedToolFailure != null && repeatedFileFailure == null) {
             runCatching { dev.fluwy.app.diag.ErrorLog.log("agent", "A mesma chamada de $repeatedToolFailure foi repetida depois de falhar; turno encerrado. Último erro: ${round.repeatedToolError}", sessionId, repeatedToolFailure) }
+            // MANTÉM WAITING_USER de propósito: aqui o agente repetiu a MESMA chamada que já falhou (sem progresso).
+            // Retomar sozinho reproduziria a mesma chamada e viraria laço; o usuário precisa ajustar o pedido/modelo.
             store.addItemUnique(sessionId, ChatItem.Error(text = "Parei: o agente repetiu $repeatedToolFailure com os mesmos argumentos de uma chamada que já falhou (último erro: ${round.repeatedToolError.lineSequence().firstOrNull().orEmpty().take(160)}). Ajuste o pedido ou troque de modelo e envie continuar."))
             store.editSession(sessionId) { it.copy(status = SessionStatus.WAITING_USER) }
             return
@@ -476,6 +481,7 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
         }
         if (repeatedFileFailure != null) {
             runCatching { dev.fluwy.app.diag.ErrorLog.log("agent", "Falhas determinísticas de arquivo repetidas; loop interrompido.", sessionId, "file") }
+            if (persistOrWait(sessionId, "falhas repetidas de arquivo")) return
             store.addItemUnique(sessionId, ChatItem.Error(text = "Interrompi novas tentativas de arquivo após falhas repetidas sem progresso. Liste um diretório válido ou forneça o arquivo ausente e envie continuar."))
             store.editSession(sessionId) { it.copy(status = SessionStatus.WAITING_USER) }
             return
@@ -615,6 +621,7 @@ internal suspend fun AgentRunner.loop(sessionId: String, maxStepsOverride: Int? 
         }
         if (steps >= maxSteps) {
             if (store.session(sessionId)?.continuous == true) { sleepAndWake(sessionId, 60, "pausa automática após $maxSteps passos"); steps = 0; continue }
+            if (persistOrWait(sessionId, "limite de $maxSteps passos atingido")) return
             store.addItemUnique(sessionId, ChatItem.Error(text = "Limite de $maxSteps passos atingido. Envie \"continue\" para seguir."))
             store.editSession(sessionId) { it.copy(status = SessionStatus.WAITING_USER) }
             return

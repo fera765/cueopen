@@ -704,6 +704,12 @@ data class Settings(
     val activeProvider: String = "",
     /** Provedores alternativos em ordem: entram quando o ativo falha (limite ou erro após 3 tentativas). */
     val fallbackProviders: List<String> = emptyList(),
+    /**
+     * Modo persistente: o Fluwy retoma o trabalho sozinho após limites/erros recuperáveis (ex.: teto de uso do plano,
+     * instabilidade do provedor), sem precisar clicar "continuar". Respeita sempre o teto absoluto de segurança
+     * (AgentRunBudget) e continua parando em erros que dependem do usuário (chave inválida, sem crédito, aprovação).
+     */
+    val persistentMode: Boolean = true,
     /** Client ID público do app OAuth registrado pelo usuário (login por código), por provedor. */
     val oauthClients: Map<String, String> = emptyMap(),
     /** Renovação do login por código, por provedor: [refresh_token, expira_em_ms]. */

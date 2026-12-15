@@ -20,4 +20,19 @@ class ProviderChainTest {
             savedProviders = s.savedProviders + ("opencode-go" to listOf("k2", "https://opencode.ai/inference/go/openai/v1", "glm-5", "", "")))
         assertEquals("opencode-go::glm-5", ProviderChain.fallback(other))
     }
+
+    @Test fun `empty chain falls back to the fast model when distinct from the main model`() {
+        val noConfig = Settings(model = "big-model", fastModel = "fast-model", fallbackModel = "", fallbackProviders = emptyList())
+        assertEquals("fast-model", ProviderChain.fallback(noConfig))
+    }
+
+    @Test fun `empty chain does not fall back when fast model equals the main model`() {
+        val same = Settings(model = "only-model", fastModel = "only-model", fallbackModel = "", fallbackProviders = emptyList())
+        assertEquals("", ProviderChain.fallback(same))
+    }
+
+    @Test fun `configured fallback wins over the automatic fast model`() {
+        val configured = Settings(model = "big-model", fastModel = "fast-model", fallbackModel = "alt-model", fallbackProviders = emptyList())
+        assertEquals("alt-model", ProviderChain.fallback(configured))
+    }
 }

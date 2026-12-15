@@ -13,6 +13,22 @@ class AgentRunBudgetTest {
         progress: Long = 0,
     ) = AgentRunBudget.Snapshot(steps, elapsedMs, tokens, cost, progress)
 
+    @Test fun shouldPersistSoComModoLigadoEOrcamentoOk() {
+        assertTrue(AgentRunBudget.shouldPersist(persistent = true, budgetOk = true))
+        assertEquals(false, AgentRunBudget.shouldPersist(persistent = false, budgetOk = true))
+        assertEquals(false, AgentRunBudget.shouldPersist(persistent = true, budgetOk = false))
+        assertEquals(false, AgentRunBudget.shouldPersist(persistent = false, budgetOk = false))
+    }
+
+    @Test fun absoluteExceededPorCustoTokensEPassos() {
+        assertEquals(false, AgentRunBudget.absoluteExceeded(snap(steps = 10, tokens = 100, cost = 1.0)))
+        assertTrue(AgentRunBudget.absoluteExceeded(snap(cost = AgentRunBudget.ABSOLUTE_MAX_COST_USD)))
+        assertTrue(AgentRunBudget.absoluteExceeded(snap(steps = AgentRunBudget.ABSOLUTE_MAX_STEPS)))
+        // Sem preço conhecido (cost = null): tokens viram o proxy do teto.
+        assertTrue(AgentRunBudget.absoluteExceeded(snap(tokens = AgentRunBudget.ABSOLUTE_MAX_TOKENS, cost = null)))
+        assertEquals(false, AgentRunBudget.absoluteExceeded(snap(tokens = AgentRunBudget.ABSOLUTE_MAX_TOKENS, cost = 1.0)))
+    }
+
     @Test fun overrideDeWorkerEFluxoERespeitado() {
         assertEquals(1000, AgentRunBudget.effectiveMaxSteps(WorkerLimits.MAX_STEPS))
         assertEquals(40, AgentRunBudget.effectiveMaxSteps(40))

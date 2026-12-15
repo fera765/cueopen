@@ -267,6 +267,17 @@ internal fun AgentRunner.sandboxHomeFile(sessionId: String, raw: String): java.i
             val skills = dev.fluwy.app.FluwyApp.instance.skills.root.canonicalFile
             return@runCatching sandbox.hostFile(p, sessionId).canonicalFile.takeIf { it.path == skills.path || it.path.startsWith(skills.path + java.io.File.separator) }
         }
+        // HyperFrames pré-provisionado em /root/hyperframes (filesDir/hyperframes) e workspaces de todos os chats em
+        // /root/chats/<id> (chat-environments): são mounts reais fora do /root desta conversa, então o bind genérico
+        // abaixo não os alcança. Libera LEITURA dentro de cada raiz (o resolver só é usado por file_read/list/search).
+        if (p == "/root/hyperframes" || p.startsWith("/root/hyperframes/")) {
+            val base = sandbox.hostFile("/root/hyperframes", sessionId).canonicalFile
+            return@runCatching sandbox.hostFile(p, sessionId).canonicalFile.takeIf { it.path == base.path || it.path.startsWith(base.path + java.io.File.separator) }
+        }
+        if (p == "/root/chats" || p.startsWith("/root/chats/")) {
+            val base = sandbox.hostFile("/root/chats", sessionId).canonicalFile
+            return@runCatching sandbox.hostFile(p, sessionId).canonicalFile.takeIf { it.path == base.path || it.path.startsWith(base.path + java.io.File.separator) }
+        }
         val home = sandbox.hostFile("/root", sessionId).canonicalFile
         sandbox.hostFile(p, sessionId).canonicalFile.takeIf { it.path == home.path || it.path.startsWith(home.path + java.io.File.separator) }
     }.getOrNull()

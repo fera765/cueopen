@@ -33,6 +33,7 @@ object AppSettingsPolicy {
         Spec("fastModel", "Modelo rápido (títulos, resumos)", false, { it.fastModel }) { s, v -> model(v, false).map { s.copy(fastModel = it) } },
         Spec("fallbackModel", "Modelo alternativo em limite de requisições (vazio = desligado)", false, { it.fallbackModel }) { s, v -> model(v, true).map { s.copy(fallbackModel = it) } },
         Spec("disableThinking", "Desliga o raciocínio estendido do modelo", false, { it.disableThinking.toString() }) { s, v -> bool(v).map { s.copy(disableThinking = it) } },
+        Spec("persistentMode", "Modo persistente: retoma sozinho após limites/erros recuperáveis, sem clicar continuar", false, { it.persistentMode.toString() }) { s, v -> bool(v).map { s.copy(persistentMode = it) } },
         Spec("sttModel", "Modelo de transcrição de áudio (ex.: whisper-1, whisper-large-v3)", false, { it.sttModel }) { s, v -> Result.success(s.copy(sttModel = v.trim().ifBlank { "whisper-1" })) },
         Spec("theme", "Tema: SYSTEM, LIGHT ou DARK", false, { it.theme.name }) { s, v ->
             ThemeMode.entries.firstOrNull { it.name.equals(v.trim(), true) }?.let { Result.success(s.copy(theme = it)) }

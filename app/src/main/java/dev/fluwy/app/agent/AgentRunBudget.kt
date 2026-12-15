@@ -78,6 +78,19 @@ object AgentRunBudget {
     fun effectiveMaxSteps(maxStepsOverride: Int?): Int =
         maxStepsOverride?.coerceAtLeast(1) ?: ABSOLUTE_MAX_STEPS
 
+    /** Teto absoluto de segurança estourado por passos/tempo/custo/tokens (mesma regra de [evaluate]). */
+    fun absoluteExceeded(s: Snapshot): Boolean =
+        s.steps >= ABSOLUTE_MAX_STEPS ||
+            s.elapsedMs >= ABSOLUTE_MAX_MS ||
+            (s.costUsd != null && s.costUsd >= ABSOLUTE_MAX_COST_USD) ||
+            (s.costUsd == null && s.tokensUsed >= ABSOLUTE_MAX_TOKENS)
+
+    /**
+     * Regra pura da retomada persistente (ver AgentPersistence/scheduleAutoResume): só continua sozinho quando o
+     * modo persistente está ligado E o orçamento absoluto ainda permite. Isolada aqui para teste JVM puro.
+     */
+    fun shouldPersist(persistent: Boolean, budgetOk: Boolean): Boolean = persistent && budgetOk
+
     fun evaluate(s: Snapshot, state: State): Verdict {
         val absolute = buildSet {
             if (s.steps >= ABSOLUTE_MAX_STEPS) add(Trigger.PASSOS)

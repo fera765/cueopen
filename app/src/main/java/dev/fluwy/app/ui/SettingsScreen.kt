@@ -172,6 +172,8 @@ fun SettingsAiScreen(nav: NavController) = SettingsPage(nav, "IA e uso") {
     }
     KitHeader("Execução")
     KitGroup {
+        KitToggle("Modo persistente (continua sozinho)", s.persistentMode, Icons.Rounded.Bolt, KitHue.Green,
+            "O Fluwy retoma automaticamente após limites/erros recuperáveis (teto do plano, provedor instável), sem precisar clicar continuar. Respeita o teto absoluto de segurança.") { v -> app.store.updateSettings { it.copy(persistentMode = v) } }
         KitBlock {
             Row { Text("Passos por execução", Modifier.weight(1f), fontWeight = FontWeight.Medium); Text("Ilimitado", color = c.ink3) }
             Text("Sem teto de passos: o agente vai até concluir a tarefa. O que evita desperdício são os guardas de loop (repetição sem progresso) e o orçamento de tokens, não um limite de passos.", fontSize = 12.sp, color = c.ink2)
